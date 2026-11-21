@@ -48,6 +48,12 @@ export const writeMapSidecar = async (
     }
     mapObj.sourceRoot = ''
   }
+  // The parent directory may not exist yet: the compiled .js (and its
+  // mkdir) can still be in flight in the WriteQueue batch flush when the
+  // sidecar write starts (flushPath no-ops when the batch consumed the
+  // entry). writeCompiledFile mkdirs for the same reason — mirror it here
+  // so writeAtomic's open() can never ENOENT on a cold cache.
+  await fs.mkdirp(path.dirname(tmpFileAbs), { recursive: true })
   await writeAtomic(tmpFileAbs + '.map', JSON.stringify(mapObj))
   return true
 }
