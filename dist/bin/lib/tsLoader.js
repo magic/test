@@ -43,6 +43,12 @@ const getCompileModule = () => {
 }
 // Track files currently being loaded to prevent circular dependency hangs
 const currentlyLoading = new Set()
+// In-flight .svelte.js compilations, keyed by resolved source path. Concurrent
+// workers resolving the same rune-bearing module (e.g. svelte-maplibre's
+// context.svelte.js) on a cold cache must share ONE compilation: without this
+// guard, 50+ workers can race to compile the same file, and some may load raw
+// uncompiled source with bare `$state` before any compilation completes.
+const svelteJsPendingPromises = new Map()
 // Bound remote module fetches with a hard timeout. A half-dead remote build
 // server (accepts TCP, never responds) would otherwise hang the fetch
 // forever — in a worker that never posts or exits, which stalls the whole
@@ -645,13 +651,24 @@ const resolveImpl = async (specifier, context, nextResolve) => {
     }
     // Handle .svelte.js files with Svelte 5 runes
     if (svelteAvailable && specifier.endsWith('.svelte.js') && context.parentURL) {
-      const parentDir = path.dirname(new URL(context.parentURL).pathname)
-      const resolvedPath = path.resolve(parentDir, specifier)
+      // Handle file:// URL specifiers (e.g. from compiled component imports)
+      let resolvedPath
+      if (specifier.startsWith('file://')) {
+        resolvedPath = new URL(specifier).pathname
+      } else {
+        const parentDir = path.dirname(new URL(context.parentURL).pathname)
+        resolvedPath = path.resolve(parentDir, specifier)
+      }
       if (await fs.exists(resolvedPath)) {
         const source = await fs.readFile(resolvedPath, 'utf-8')
         const hasRune = hasSvelteRunes(source)
         if (hasRune) {
-          try {
+          const dedupKey = resolvedPath
+          const existing = svelteJsPendingPromises.get(dedupKey)
+          if (existing) {
+            return existing
+          }
+          const compilePromise = (async () => {
             const compiler = await getCompileModule()
             const result = compiler.compileModule(source, { filename: resolvedPath })
             const jsCode = String(result.js.code)
@@ -659,10 +676,13 @@ const resolveImpl = async (specifier, context, nextResolve) => {
             const transformed = transformForNode(processed, resolvedPath)
             const importUrl = pathToFileURL(await writeTempFile(resolvedPath, transformed)).href
             return { url: importUrl, shortCircuit: true }
-          } catch {
-            // Pre-compiled Svelte files may contain `import * as $` which Svelte 5 rejects
-            // Fall through to let Node.js handle it
-          }
+          })()
+          svelteJsPendingPromises.set(dedupKey, compilePromise)
+          compilePromise.then(
+            () => svelteJsPendingPromises.delete(dedupKey),
+            () => svelteJsPendingPromises.delete(dedupKey),
+          )
+          return compilePromise
         }
       }
     }
@@ -971,7 +991,10 @@ const loadImplInner = async (url, context, nextLoad) => {
       // coverage offsets (taken against the in-memory source) get remapped
       // with the on-disk file's source map and show up as phantom uncovered
       // statements/branches/functions, including ranges past EOF.
-      if (filePath.startsWith(path.join(getCwd(), CACHE_DIR) + path.sep)) {
+      if (
+        filePath.startsWith(path.join(getCwd(), CACHE_DIR) + path.sep) ||
+        filePath.startsWith(path.join(getCwd(), CACHE_DIR, 'node_modules_processed') + path.sep)
+      ) {
         return {
           format: 'module',
           source,
