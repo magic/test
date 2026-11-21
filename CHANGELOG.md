@@ -1,5 +1,9 @@
 ### Changelog
 
+#### 0.3.61
+
+- fix: race condition when compiling svelte files
+
 #### 0.3.60
 
 - remove @magic-modules/pre from maybeInjectMagic lib handling
