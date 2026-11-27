@@ -80,9 +80,9 @@
     "@magic-modules/no-spy": "0.0.9",
     "@magic-modules/pre": "0.0.12",
     "@magic-themes/docs": "0.0.15",
-    "@magic/core": "0.0.161",
-    "@magic/format": "0.0.82",
-    "@magic/lint": "0.0.6",
+    "@magic/core": "0.0.165",
+    "@magic/format": "0.0.83",
+    "@magic/lint": "0.0.7",
     "@types/node": "26.6.11",
     "svelte": "5.59.2"
   },
@@ -95,6 +95,6 @@
   },
   "engineStrict": true,
   "allowScripts": {
-    "@swc/core@1.15.47": true
+    "@swc/core@1.16.22": true
   }
 }
