@@ -26,9 +26,9 @@ type FileCheck =
   | { file: string; ok: false; error: unknown }
 
 /**
- * Run the type check for every collected .d.ts file up front (in parallel, one
- * in-memory TypeScript program per file). Doing this at collection time -
- * rather than lazily inside the test functions - means:
+ * Run the type check for every collected .d.ts file up front (one in-memory
+ * TypeScript program per file, checked one at a time). Doing this at
+ * collection time - rather than lazily inside the test functions - means:
  *
  * - the specific diagnostics are known before the run starts, so they can be
  *   baked into each test's `info`. The final summary is the only place failure
@@ -37,17 +37,28 @@ type FileCheck =
  * - the test functions themselves become trivial (read a precomputed verdict
  *   and throw/return), so they never touch the compiler at execution time and
  *   cannot hit a per-test timeout on the multi-second program build.
+ *
+ * Files are checked sequentially with an event-loop yield in between:
+ * checkDtsFile's heavy part (TypeScript program build + semantic diagnostics)
+ * is synchronous. With Promise.all, every file's read resolves first and all
+ * continuations then run back to back in one microtask flush - the event
+ * loop never runs in between, which starves signal dispatch (Ctrl+C hangs
+ * for minutes on large .d.ts sets), timers, and all other I/O. A
+ * setImmediate per file bounds the worst-case signal latency to a single
+ * file's check time.
  */
 const checkAll = async (files: string[], root: string): Promise<FileCheck[]> => {
-  return Promise.all(
-    files.map(async (file): Promise<FileCheck> => {
-      try {
-        return { file, ok: true, result: await checkDtsFile(file, root) }
-      } catch (error) {
-        return { file, ok: false, error }
-      }
-    }),
-  )
+  const results: FileCheck[] = []
+  for (const file of files) {
+    try {
+      const result = await checkDtsFile(file, root)
+      results.push({ file, ok: true, result })
+    } catch (error) {
+      results.push({ file, ok: false, error })
+    }
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return results
 }
 
 const checkErrorMessage = (error: unknown, relFile: string): string =>
