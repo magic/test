@@ -365,7 +365,11 @@ const run = async () => {
     }
   }
 
-  childProcess = await cli.spawn(cmd, argv, { env: spawnEnv })
+  // detached: the child becomes the leader of its own process group (POSIX),
+  // so the shutdown handlers below can signal the child and all of its
+  // descendants with process.kill(-child.pid). Without it the child shares
+  // our group and is not a leader, making kill(-child.pid) fail with ESRCH.
+  childProcess = await cli.spawn(cmd, argv, { env: spawnEnv, detached: true })
 
   // Wait for the child and adopt its exit code. Without ref() the parent
   // exits immediately after spawn and reports 0 no matter what unit.js did.
@@ -403,19 +407,40 @@ const run = async () => {
   })
 }
 
+/**
+ * Send a signal to the child runner and everything below it. The child is
+ * spawned `detached`, so on POSIX it leads its own process group and
+ * process.kill(-pid) reaches the child plus all descendants. On Windows
+ * there are no process groups, so kill(-pid) fails and the fallback kills
+ * the child directly (its own shutdown then cleans up its workers).
+ */
+const signalChildTree = (signal: NodeJS.Signals): void => {
+  if (!childProcess) {
+    return
+  }
+  const pid = childProcess.pid
+  childProcess = null
+  if (!pid) {
+    return
+  }
+  try {
+    process.kill(-pid, signal)
+  } catch {
+    // No process groups (Windows) or the group already gone: fall back to
+    // the child directly.
+    try {
+      process.kill(pid, signal)
+    } catch {
+      // child already gone
+    }
+  }
+}
+
 const gracefulShutdown = async () => {
   log.warn('Received shutdown signal, aborting tests...')
 
   if (childProcess) {
-    const pid = childProcess.pid
-    if (pid) {
-      try {
-        process.kill(-pid, 'SIGTERM')
-      } catch {
-        // process group already gone
-      }
-    }
-    childProcess = null
+    signalChildTree('SIGTERM')
   } else {
     await isolation.terminateAllWorkers()
     await abort()
@@ -427,15 +452,7 @@ const forceShutdown = async () => {
   log.warn('Forcing shutdown...')
 
   if (childProcess) {
-    const pid = childProcess.pid
-    if (pid) {
-      try {
-        process.kill(-pid, 'SIGKILL')
-      } catch {
-        // process group already gone
-      }
-    }
-    childProcess = null
+    signalChildTree('SIGKILL')
   } else {
     process.exitCode = 137
   }
@@ -451,9 +468,12 @@ const shutdown = async (force = false) => {
     await forceShutdown()
   } else {
     await gracefulShutdown()
+    // Escalate if the child ignores SIGTERM. unref'd: once the child is
+    // gone there is no escalation left to do, and the timer must not keep
+    // the process alive (or overwrite the exit code) after a clean stop.
     setTimeout(() => {
       shutdown(true)
-    }, 5000)
+    }, 5000).unref()
   }
 }
 
