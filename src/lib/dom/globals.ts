@@ -268,6 +268,15 @@ export const initGlobals = (): { window: HappyWindow; document: HappyDocument } 
     define(globalThis, 'InputEvent', window!.InputEvent)
     define(globalThis, 'TouchEvent', window!.TouchEvent)
     define(globalThis, 'PointerEvent', window!.PointerEvent)
+    define(globalThis, 'ErrorEvent', window!.ErrorEvent)
+    define(globalThis, 'WheelEvent', window!.WheelEvent)
+    define(globalThis, 'FocusEvent', window!.FocusEvent)
+    define(globalThis, 'ProgressEvent', window!.ProgressEvent)
+    define(globalThis, 'AnimationEvent', window!.AnimationEvent)
+    define(globalThis, 'TransitionEvent', window!.TransitionEvent)
+    define(globalThis, 'PopStateEvent', window!.PopStateEvent)
+    define(globalThis, 'HashChangeEvent', window!.HashChangeEvent)
+    define(globalThis, 'UIEvent', window!.UIEvent)
     return {
       window,
       document,
@@ -300,6 +309,15 @@ export const initGlobals = (): { window: HappyWindow; document: HappyDocument } 
   define(globalThis, 'InputEvent', window!.InputEvent)
   define(globalThis, 'TouchEvent', window!.TouchEvent)
   define(globalThis, 'PointerEvent', window!.PointerEvent)
+  define(globalThis, 'ErrorEvent', window!.ErrorEvent)
+  define(globalThis, 'WheelEvent', window!.WheelEvent)
+  define(globalThis, 'FocusEvent', window!.FocusEvent)
+  define(globalThis, 'ProgressEvent', window!.ProgressEvent)
+  define(globalThis, 'AnimationEvent', window!.AnimationEvent)
+  define(globalThis, 'TransitionEvent', window!.TransitionEvent)
+  define(globalThis, 'PopStateEvent', window!.PopStateEvent)
+  define(globalThis, 'HashChangeEvent', window!.HashChangeEvent)
+  define(globalThis, 'UIEvent', window!.UIEvent)
 
   define(globalThis, 'FormData', window!.FormData)
   define(globalThis, 'File', window!.File)
