@@ -554,6 +554,67 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
   return null
 }
 
+/**
+ * Resolve a RELATIVE specifier whose parent lives inside CACHE_DIR against
+ * the original source location. The cache layout mirrors the source layout
+ * (getCacheRelPath: `cwd-relative` under CACHE_DIR, `node_modules_processed`
+ * for the node_modules mirror), so a sibling that doesn't exist in the cache
+ * (e.g. `../stateLock.js` from CACHE_DIR/test/lib/state/) maps 1:1 back into
+ * the real tree.
+ *
+ * Without this, collector-transformed test files (written to CACHE_DIR by
+ * readRecursive.importFile when resolveSvelteOnlyExports rewrites them) lose
+ * all of their relative imports: Node resolves them against the cache dir,
+ * finds nothing, and the whole test file fails with ERR_MODULE_NOT_FOUND.
+ *
+ * Returns the resolved source path, or null when the parent is not a
+ * mappable cache path (e.g. 'outside/' anchored absolute paths) or the
+ * target does not exist — the caller falls through to normal resolution.
+ */
+const resolveCacheRelative = async (
+  parentURL: string,
+  specifier: string,
+): Promise<string | null> => {
+  const cacheRoot = path.join(process.cwd(), CACHE_DIR)
+  const cacheRelDir = path.relative(cacheRoot, path.dirname(new URL(parentURL).pathname))
+  if (cacheRelDir === 'outside' || cacheRelDir.startsWith('outside' + path.sep)) {
+    return null
+  }
+  let sourceDir: string
+  if (cacheRelDir === 'node_modules_processed') {
+    sourceDir = path.join(process.cwd(), 'node_modules')
+  } else if (cacheRelDir.startsWith('node_modules_processed' + path.sep)) {
+    const relDir = path.dirname(cacheRelDir.slice('node_modules_processed'.length + 1))
+    sourceDir = path.join(process.cwd(), 'node_modules', ...relDir.split(path.sep))
+  } else {
+    sourceDir = path.join(process.cwd(), cacheRelDir)
+  }
+  const base = path.resolve(sourceDir, specifier)
+  const candidates = [
+    base,
+    base + '.ts',
+    base + '.js',
+    base + '.mjs',
+    base + '.svelte.ts',
+    base + '.svelte.js',
+    base + '.svelte',
+    base.replace(/\.js$/, '.ts'),
+    base.replace(/\.js$/, '.mjs'),
+    path.join(base, 'index.ts'),
+    path.join(base, 'index.js'),
+    path.join(base, 'index.mjs'),
+    path.join(base, 'index.svelte.ts'),
+    path.join(base, 'index.svelte.js'),
+    path.join(base, 'index.svelte'),
+  ]
+  for (const candidate of [...new Set(candidates)]) {
+    if (await fs.exists(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
 const resolveImpl = async (
   specifier: string,
   context: { parentURL?: string },
@@ -642,6 +703,29 @@ const resolveImpl = async (
       const entry = await resolveRealPackageEntry(specifier)
       if (entry) {
         return { url: pathToFileURL(entry).href, shortCircuit: true }
+      }
+    }
+
+    // Relative imports from files living inside CACHE_DIR (transformed test
+    // files written by the collector, compiled components) resolve against
+    // the cache mirror, which lacks the original tree's siblings. Map the
+    // specifier back to the original source location (cache layout mirrors
+    // the source layout) and resolve there.
+    if (
+      context.parentURL &&
+      context.parentURL.startsWith('file://') &&
+      specifier.startsWith('.') &&
+      !specifier.startsWith('file:')
+    ) {
+      const sourcePath = await resolveCacheRelative(context.parentURL, specifier)
+      if (sourcePath) {
+        if (sourcePath.endsWith('.svelte')) {
+          const importUrl = await compileSvelteFile(sourcePath)
+          if (importUrl) {
+            return { url: importUrl, shortCircuit: true }
+          }
+        }
+        return { url: pathToFileURL(sourcePath).href, shortCircuit: true }
       }
     }
 
