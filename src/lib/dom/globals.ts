@@ -340,6 +340,50 @@ export const initGlobals = (): { window: HappyWindow; document: HappyDocument } 
   define(globalThis, 'HTMLCanvasElement', window.HTMLCanvasElement)
   createCanvasPolyfill()
 
+  // Browser globals that libraries reference as bare identifiers (maplibre-gl
+  // reads devicePixelRatio without a `window.` prefix). Missing from here they
+  // are ReferenceErrors that abort Svelte mounts.
+  define(globalThis, 'devicePixelRatio', window.devicePixelRatio)
+
+  // happy-dom's Animation.cancel() throws an AbortError when called on a
+  // finished animation (e.g. from an onfinish handler). Browsers never throw
+  // from cancel(), and Svelte's transitions call cancel() inside onfinish to
+  // drop the dummy delay animation — an uncaught throw there escapes happy-
+  // dom's event dispatch and crashes the whole test process. Swallow it.
+  const animationProto = (window!.Animation?.prototype ?? null) as {
+    cancel?: () => void
+  } | null
+  if (animationProto?.cancel) {
+    const origCancel = animationProto.cancel
+    animationProto.cancel = function (this: { finished?: Promise<unknown> }) {
+      try {
+        // happy-dom rejects animation.finished on cancel(). Browsers do too,
+        // but the browser flows that matter (Svelte transitions) don't await
+        // it, so the rejection is unhandled — and the runner's
+        // unhandledRejection handler exits the whole process. Attach a no-op
+        // catch so the rejection can never escape.
+        const finished = this?.finished as Promise<unknown> | undefined
+        if (finished && typeof finished.catch === 'function') {
+          finished.catch(() => {})
+        }
+        origCancel.call(this)
+      } catch {
+        // match browser behavior: cancel() never throws
+      }
+    }
+  }
+
+  // Svelte transition functions (fade/blur/...) call the BARE global
+  // getComputedStyle when an out-transition starts at unmount. window has it,
+  // but without this alias the call is a ReferenceError that kills the test.
+  define(
+    globalThis,
+    'getComputedStyle',
+    (window!.getComputedStyle as unknown as (el: unknown, pseudo?: string | null) => unknown).bind(
+      window!,
+    ),
+  )
+
   define(globalThis, 'TextEncoder', window!.TextEncoder)
   define(globalThis, 'TextDecoder', window!.TextDecoder)
   define(globalThis, 'atob', window!.atob)
