@@ -125,11 +125,13 @@ export const type = async (target, text, delay = 0) => {
   }
 }
 export const input = (target, value) => {
-  Object.defineProperty(target, 'value', { value, writable: false, configurable: true })
+  // writable: browsers' value is assignable; strict-mode handlers
+  // (e.g. input transform hooks) that write currentTarget.value must not throw
+  Object.defineProperty(target, 'value', { value, writable: true, configurable: true })
   target.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }))
 }
 export const change = (target, value) => {
-  Object.defineProperty(target, 'value', { value, writable: false, configurable: true })
+  Object.defineProperty(target, 'value', { value, writable: true, configurable: true })
   target.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }))
 }
 export const blur = (target, selector) => {
@@ -320,7 +322,7 @@ export const volumeChange = target => {
   target.dispatchEvent(new Event('volumechange', { bubbles: true, cancelable: false }))
 }
 export const checked = target => {
-  Object.defineProperty(target, 'checked', { value: true, writable: false, configurable: true })
+  Object.defineProperty(target, 'checked', { value: true, writable: true, configurable: true })
   target.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }))
 }
 export const getEventClass = eventName => {

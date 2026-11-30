@@ -67,7 +67,10 @@ const importFile = async filePath => {
       if (is.ownProp(m, 'default')) {
         return m.default
       } else {
-        return m
+        // No default export: this is a side-effect helper (DOM shims, shared
+        // fixtures, locks) rather than a test suite. Return undefined so the
+        // collector skips it instead of failing the run with E_EMPTY_SUITE.
+        return undefined
       }
     } else {
       return mod
