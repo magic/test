@@ -71,7 +71,7 @@
     "@magic/types": "0.1.42",
     "@napi-rs/canvas": "1.2.1",
     "happy-dom": "21.0.4",
-    "oxc-parser": "0.160.0",
+    "oxc-parser": "0.161.0",
     "typescript": "npm:@typescript/typescript6"
   },
   "devDependencies": {
