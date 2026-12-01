@@ -18,6 +18,13 @@ export {
   tryCatch,
 } from './lib/index.js'
 export { initDOM, getDocument, getWindow } from './lib/dom/index.js'
+export {
+  createFakeWebGL2Context,
+  initWebGL,
+  initWorkerShim,
+  initMaplibre,
+  type InitMaplibreOptions,
+} from './lib/dom/index.js'
 export * from './types.js'
 export declare const log: import('@magic/log').Log
 export declare const isProd: boolean

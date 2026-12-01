@@ -249,6 +249,27 @@ export const initGlobals = () => {
   // reads devicePixelRatio without a `window.` prefix). Missing from here they
   // are ReferenceErrors that abort Svelte mounts.
   define(globalThis, 'devicePixelRatio', window.devicePixelRatio)
+  // maplibre-gl's prefersReducedMotion getter probes the BARE `matchMedia`
+  // global. Svelte effects that call map.easeTo()/flyTo() hit it mid-flush —
+  // without the alias the ReferenceError aborts the whole state update, so a
+  // `{#if map}` update never reaches the DOM.
+  define(globalThis, 'matchMedia', window.matchMedia.bind(window))
+  // maplibre constructs ImageData bare when decoding tile pixel data.
+  define(globalThis, 'ImageData', window.ImageData)
+  // maplibre probes `Document.prototype.body` via getOwnPropertyDescriptor
+  // (not a plain property read); happy-dom only defines `body` further up the
+  // prototype chain. Install an own accessor delegating to the inherited
+  // getter.
+  if (!Object.getOwnPropertyDescriptor(window.Document.prototype, 'body')) {
+    const parent = Object.getPrototypeOf(window.Document.prototype)
+    const real = parent && Object.getOwnPropertyDescriptor(parent, 'body')
+    Object.defineProperty(window.Document.prototype, 'body', {
+      configurable: true,
+      get() {
+        return real?.get ? real.get.call(this) : null
+      },
+    })
+  }
   // happy-dom's Animation.cancel() throws an AbortError when called on a
   // finished animation (e.g. from an onfinish handler). Browsers never throw
   // from cancel(), and Svelte's transitions call cancel() inside onfinish to

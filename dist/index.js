@@ -21,6 +21,12 @@ export {
   tryCatch,
 } from './lib/index.js'
 export { initDOM, getDocument, getWindow } from './lib/dom/index.js'
+export {
+  createFakeWebGL2Context,
+  initWebGL,
+  initWorkerShim,
+  initMaplibre,
+} from './lib/dom/index.js'
 export * from './types.js'
 // Auto-initialize DOM for all tests - makes HTMLInputElement, etc. available globally
 // This enables instanceof checks to work in plain JS unit tests

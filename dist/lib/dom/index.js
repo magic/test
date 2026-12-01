@@ -1,6 +1,9 @@
 export {} from './types.js'
 export { parsePngDimensions, createImagePolyfill } from './image.js'
 export { createCanvasPolyfill } from './canvas.js'
+export { createFakeWebGL2Context, initWebGL } from './webgl.js'
+export { initWorkerShim } from './worker.js'
+export { initMaplibre } from './maplibre.js'
 import { initGlobals, hasTrackedTimerGlobals } from './globals.js'
 export { initGlobals, hasTrackedTimerGlobals }
 export const initDOM = () => {
