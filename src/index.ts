@@ -27,6 +27,13 @@ export {
 } from './lib/index.js'
 
 export { initDOM, getDocument, getWindow } from './lib/dom/index.js'
+export {
+  createFakeWebGL2Context,
+  installFakeWebGL2,
+  installWorkerShim,
+  initMaplibre,
+  type InitMaplibreOptions,
+} from './lib/dom/index.js'
 
 export * from './types.js'
 
