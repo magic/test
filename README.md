@@ -9,7 +9,7 @@ fast.
 [agent skill](./MAGIC-TEST-SKILL.md) — a ready-to-use skill that teaches coding
 agents how to write and debug tests for your project with this runner
 (copy `MAGIC-TEST-SKILL.md` into your agent's skill directory, e.g.
-`~/.agents/skill/MAGIC-TEST-SKILL.md`).
+`~/.agents/skills/magic-test/SKILL.md`).
 
 [html docs](https://magic.github.io/test)
 
@@ -158,7 +158,7 @@ example output, from this repository, lots of worker tests:
 (passing test files are silent if -p is passed)
 
 ```
-### Testing package: @magic/test@0.3.57
+### Testing package: @magic/test@0.3.63
 
 Ran 2940 tests in 11.1s. Passed 2940/2940 100%
 ```
@@ -1745,7 +1745,7 @@ they read types from the tsconfig.json of the tested repository.
 
 make runs faster:
 
-**Use the `-p` flag for development:**
+**Use the `-p` flag for production mode (fast, no coverage):**
 
 ```bash
 # Fast mode - no coverage, only shows failures and result summary
