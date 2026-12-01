@@ -7,19 +7,29 @@
 // shapes than the DOM lib types describe (that is the point of the file).
 import { parentPort } from 'node:worker_threads'
 
-if (!parentPort) throw new Error('worker-preamble: not running in a worker thread')
+if (!parentPort) {
+  throw new Error('worker-preamble: not running in a worker thread')
+}
 
 const listeners = { message: [], error: [], messageerror: [] }
 
 parentPort.on('message', data => {
   const ev = { data }
-  for (const cb of listeners.message.slice()) cb(ev)
-  if (globalThis.onmessage) globalThis.onmessage(ev)
+  for (const cb of listeners.message.slice()) {
+    cb(ev)
+  }
+  if (globalThis.onmessage) {
+    globalThis.onmessage(ev)
+  }
 })
 parentPort.on('messageerror', err => {
   const ev = { error: err }
-  for (const cb of listeners.error.slice()) cb(ev)
-  if (globalThis.onerror) globalThis.onerror(ev)
+  for (const cb of listeners.error.slice()) {
+    cb(ev)
+  }
+  if (globalThis.onerror) {
+    globalThis.onerror(ev)
+  }
 })
 
 globalThis.addEventListener = (type, cb) => {

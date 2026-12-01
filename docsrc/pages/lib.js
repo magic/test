@@ -662,6 +662,8 @@ initMaplibre(import.meta.url)
     li(
       'initWorkerShim(workerBundlePath) - installs a globalThis.Worker backed by node:worker_threads; every new Worker(url) runs workerBundlePath inside an emulated Web Worker scope (the worker entry is generated once per bundle in os.tmpdir()). No-op when a Worker global already exists.',
     ),
-    li('initMaplibre(import.meta.url) - both of the above in one call; resolves the maplibre worker bundle automatically.'),
+    li(
+      'initMaplibre(import.meta.url) - both of the above in one call; resolves the maplibre worker bundle automatically.',
+    ),
   ]),
 ]

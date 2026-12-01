@@ -67,11 +67,15 @@ class WorkerShim {
         type: 'module',
       } as ConstructorParameters<typeof NodeWorker>[1])
       this.#w.on('message', data => {
-        for (const cb of (this.#listeners.message ?? []).slice()) cb({ data })
+        for (const cb of (this.#listeners.message ?? []).slice()) {
+          cb({ data })
+        }
         this.onmessage?.({ data })
       })
       this.#w.on('error', err => {
-        for (const cb of (this.#listeners.error ?? []).slice()) cb({ error: err })
+        for (const cb of (this.#listeners.error ?? []).slice()) {
+          cb({ error: err })
+        }
         this.onerror?.({ error: err })
       })
       this.#w.on('exit', code => {
@@ -119,7 +123,9 @@ class WorkerShim {
  */
 export const initWorkerShim = (workerBundlePath: string): void => {
   const g = globalThis as { Worker?: unknown }
-  if (typeof g.Worker !== 'undefined') return
+  if (typeof g.Worker !== 'undefined') {
+    return
+  }
   WORKER_BUNDLE_PATH = path.resolve(workerBundlePath)
   g.Worker = WorkerShim
 }
