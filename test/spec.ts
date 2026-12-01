@@ -648,8 +648,8 @@ const spec = {
   getDocument: 'fn',
   getWindow: 'fn',
   createFakeWebGL2Context: 'fn',
-  installFakeWebGL2: 'fn',
-  installWorkerShim: 'fn',
+  initWebGL: 'fn',
+  initWorkerShim: 'fn',
   initMaplibre: 'fn',
 
   // @magic/test has assertions
