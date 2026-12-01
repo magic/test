@@ -647,6 +647,10 @@ const spec = {
   initDOM: 'fn',
   getDocument: 'fn',
   getWindow: 'fn',
+  createFakeWebGL2Context: 'fn',
+  installFakeWebGL2: 'fn',
+  installWorkerShim: 'fn',
+  initMaplibre: 'fn',
 
   // @magic/test has assertions
   has: [
