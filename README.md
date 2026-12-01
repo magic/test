@@ -1190,14 +1190,15 @@ Available: `has.not.property`, `has.not.properties`, `has.not.any`, `has.not.nes
 
 - Core: `document`, `window`, `self`, `navigator`, `location`, `history`
 - DOM types: `Node`, `Element`, `HTMLElement`, `SVGElement`, `Document`, `DocumentFragment`
-- Events: `Event`, `CustomEvent`, `MouseEvent`, `KeyboardEvent`, `InputEvent`, `TouchEvent`, `PointerEvent`
+- Events: `Event`, `CustomEvent`, `MouseEvent`, `KeyboardEvent`, `InputEvent`, `TouchEvent`, `PointerEvent`, `ErrorEvent`, `WheelEvent`, `FocusEvent`, `ProgressEvent`, `AnimationEvent`, `TransitionEvent`, `PopStateEvent`, `HashChangeEvent`, `UIEvent`
 - Forms: `FormData`, `File`, `FileList`, `Blob`
 - Networking: `URL`, `URLSearchParams`, `XMLHttpRequest`, `fetch`, `WebSocket`
 - Storage: `Storage`, `sessionStorage`, `localStorage`
 - Observers: `MutationObserver`, `IntersectionObserver`, `ResizeObserver`
 - File APIs: `FileReader`, `AbortController`, `AbortSignal`
 - Streams: `ReadableStream`, `WritableStream`, `TransformStream`
-- Misc: `DOMParser`, `XMLSerializer`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`
+- Misc: `DOMParser`, `XMLSerializer`, `TextEncoder`, `TextDecoder`, `atob`, `btoa`, `ImageData`
+- Bare globals for libraries (read without a `window.` prefix by maplibre-gl / Svelte transitions): `devicePixelRatio`, `matchMedia`, `getComputedStyle`
 - Timers: `setTimeout`, `setInterval`, `requestAnimationFrame`
 
 **DOM Utilities:**
@@ -1218,6 +1219,20 @@ initDOM()
 - `new Image()` - Parses PNG data URLs to extract dimensions
 - `canvas.getContext('2d')` - Returns node-canvas context
 - `canvas.toDataURL()` - Serializes canvas to data URL
+
+**MapLibre / WebGL + Worker Shims:**
+
+happy-dom has no WebGL and no Web Workers. `initMaplibre` makes a real maplibre-gl `Map` constructible in the test DOM — a fake GL context plus a worker polyfill that runs the project's maplibre worker bundle in a `node:worker_threads` thread:
+
+```javascript
+import { initMaplibre } from '@magic/test'
+
+initMaplibre(import.meta.url)
+```
+
+- `initWebGL()` - patches `canvas.getContext('webgl2' | 'webgl')` to return a fake context: satisfies maplibre's capability probes, every other GL call is a no-op (Proxy). `createFakeWebGL2Context(canvas)` exposes the factory directly.
+- `initWorkerShim(workerBundlePath)` - installs a `globalThis.Worker` backed by `node:worker_threads`; every `new Worker(url)` runs `workerBundlePath` inside an emulated Web Worker scope (the worker entry is generated once per bundle in `os.tmpdir()`). No-op when a `Worker` global already exists.
+- `initMaplibre(import.meta.url)` - both of the above in one call; resolves the maplibre worker bundle automatically.
 
 ###### <a name="lib-svelte"></a>Svelte Testing
 
