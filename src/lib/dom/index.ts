@@ -12,6 +12,12 @@ export { parsePngDimensions, createImagePolyfill } from './image.js'
 
 export { createCanvasPolyfill } from './canvas.js'
 
+export { createFakeWebGL2Context, installFakeWebGL2 } from './webgl.js'
+
+export { installWorkerShim } from './worker.js'
+
+export { initMaplibre, type InitMaplibreOptions } from './maplibre.js'
+
 import { initGlobals, hasTrackedTimerGlobals } from './globals.js'
 
 export { initGlobals, hasTrackedTimerGlobals }
