@@ -650,23 +650,18 @@ initDOM()
   ]),
 
   Pre(`
-import { createRequire } from 'node:module'
 import { initMaplibre } from '@magic/test'
 
-const require_ = createRequire(import.meta.url)
-
-initMaplibre({
-  workerBundle: require_.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs'),
-})
+initMaplibre(import.meta.url)
 `),
 
   ul([
     li(
-      'installFakeWebGL2() - patches canvas.getContext("webgl2" | "webgl") to return a fake context: satisfies maplibre’s capability probes, every other GL call is a no-op (Proxy). createFakeWebGL2Context(canvas) exposes the factory directly.',
+      'initWebGL() - patches canvas.getContext("webgl2" | "webgl") to return a fake context: satisfies maplibre’s capability probes, every other GL call is a no-op (Proxy). createFakeWebGL2Context(canvas) exposes the factory directly.',
     ),
     li(
-      'installWorkerShim(workerBundlePath) - installs a globalThis.Worker backed by node:worker_threads; every new Worker(url) runs workerBundlePath inside an emulated Web Worker scope (the worker entry is generated once per bundle in os.tmpdir()). No-op when a Worker global already exists.',
+      'initWorkerShim(workerBundlePath) - installs a globalThis.Worker backed by node:worker_threads; every new Worker(url) runs workerBundlePath inside an emulated Web Worker scope (the worker entry is generated once per bundle in os.tmpdir()). No-op when a Worker global already exists.',
     ),
-    li('initMaplibre({ workerBundle }) - both of the above in one call.'),
+    li('initMaplibre(import.meta.url) - both of the above in one call; resolves the maplibre worker bundle automatically.'),
   ]),
 ]
