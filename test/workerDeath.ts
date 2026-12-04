@@ -21,20 +21,37 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const unitBin = path.join(repoRoot, 'dist', 'bin', 'unit.js')
 
 // Backstop for worker round-trips in the child runs (post-fix B1 timeout).
-// A busy machine starves the child's workers (they inherit the run's nice'd
-// priority), so the backstop scales with the load — otherwise a slow-but-
-// alive worker trips it before it ever boots and the death is misreported
-// as a round-trip timeout instead of an exit.
-const childBackstopEnv = (): Record<string, string> => ({
-  MAGIC_TEST_WORKER_TIMEOUT_MS: String(8000 * busyScale()),
-})
-
 /**
- * A busy machine starves the child (it inherits this run's nice'd priority),
- * so the child's wall-clock budgets scale with the load: the contract stays
- * tight on an idle machine and is simply "bounded" when the machine is busy.
+ * A busy machine starves the child (it inherits this run's nice'd priority and
+ * fights the rest of the suite for CPU), so the child's worker round-trip
+ * backstop scales with the load — otherwise a slow-but-alive worker trips it
+ * before it ever boots and the death is misreported as a round-trip timeout
+ * instead of an exit. The contract stays tight on an idle machine and is
+ * simply "bounded" when the machine is busy.
  */
 const busyScale = (): number => ((os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 12 : 1)
+
+// Wall-clock budget for a HEALTHY child run, in ms. A dead worker must be
+// reported (not hung), but a healthy child under CPU starvation can
+// legitimately take a while, and its run time is bounded by three terms that
+// ADD (a starved worker can hit the backstop AND a slow termination):
+//   WORKER_BACKSTOP_MS (× scale) — the runner caps each worker round-trip;
+//     this same value is passed to the child as MAGIC_TEST_WORKER_TIMEOUT_MS.
+//   DRAIN_CAP_MS                  — the runner's end-of-run worker-termination
+//     drain (drainIsolationWorkers in run/lib/isolation/worker.ts), fixed.
+//   OVERHEAD_MS                   — test collection, .d.ts generation, report, exit.
+// budgetMs() must cover their sum so a healthy-but-starved child passes; the
+// guard (SIGKILL) sits just above it to catch a genuine hang. The backstop term
+// scales with load (the child's own backstop does); the drain + overhead do not.
+const WORKER_BACKSTOP_MS = 8000
+const DRAIN_CAP_MS = 15000
+const OVERHEAD_MS = 10000
+const budgetMs = (scale: number): number => WORKER_BACKSTOP_MS * scale + DRAIN_CAP_MS + OVERHEAD_MS
+const guardMsFor = (scale: number): number => budgetMs(scale) + 8000
+
+const childBackstopEnv = (): Record<string, string> => ({
+  MAGIC_TEST_WORKER_TIMEOUT_MS: String(WORKER_BACKSTOP_MS * busyScale()),
+})
 
 type ChildResult = {
   code: number | null
@@ -50,9 +67,13 @@ const runChild = async (
   args: string[],
   cwd: string,
   env: Record<string, string> = {},
-  guardMs = 20000,
+  explicitGuardMs?: number,
 ): Promise<ChildResult> => {
   const scale = busyScale()
+  // Death scenarios pass no explicit guard and use the load-scaled death budget
+  // (guardMsFor already folds in the load via the backstop term). The self-spawn
+  // helpers pass their own fixed guard, scaled by load exactly as before.
+  const guardMs = explicitGuardMs === undefined ? guardMsFor(scale) : explicitGuardMs * scale
   const started = Date.now()
   let timedOut = false
   const child = spawn(process.execPath, args, {
@@ -70,7 +91,7 @@ const runChild = async (
   const killTimer = setTimeout(() => {
     timedOut = true
     child.kill('SIGKILL')
-  }, guardMs * scale)
+  }, guardMs)
   // 'close' fires after BOTH process exit and stdio EOF — awaiting 'exit'
   // alone can read the report before the pipe has drained (output-loss
   // flake under load).
@@ -163,7 +184,7 @@ const assertDeathRun = (r: ChildResult, expectedCode: number): boolean =>
   !r.timedOut &&
   r.code === expectedCode &&
   r.out.includes('without posting a result') &&
-  r.ms < 18000 * r.scale
+  r.ms < budgetMs(r.scale)
 
 const deathScenario = async (
   label: 'individual' | 'batch' | 'live-handle',
