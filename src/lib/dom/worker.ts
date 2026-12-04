@@ -13,10 +13,10 @@ import { Worker as NodeWorker } from 'node:worker_threads'
 // spawn one (maplibre's Map constructor) fail without this shim.
 import is from '@magic/types'
 
-// Resolves from whichever copy of this module runs (src or dist) — tsc
-// compiles the preamble to .js and rewriteRelativeImportExtensions rewrites
-// the .ts URL to match.
-const PREAMBLE_URL = new URL('./worker-preamble.ts', import.meta.url)
+// Resolves from whichever copy of this module runs (src or dist) — the
+// .js specifier resolves to the .ts source under the project loader and to
+// the emitted .js under dist.
+const PREAMBLE_URL = new URL('./worker-preamble.js', import.meta.url)
 
 /**
  * The node worker needs a file on disk to import (and the bundle's import
