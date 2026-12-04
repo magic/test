@@ -4,6 +4,9 @@ export const View = () => [
   h2({}, '0.3.65'),
   ul([
     li(
+      'feat(cli): --filter/--files/-f restricts a run to specific test files and/or dirs (repeatable; union of all matches) - e.g. t -p -f test/lib/caches or t -p -f test/lib/caches/cache.ts; the auto-generated .d.ts type-check suites are skipped while a filter is active, and invalid paths (missing, outside test/, non-test extension, .d.ts) fail fast with a clear error; note: when passing -f through npm run, prefix with -- (npm run test -- -f ...) or npm silently swallows the flag and runs the full suite',
+    ),
+    li(
       'feat: refactor(imports): use #lib path alias across src/ and test/sveltekit.ts — replaced all relative ../../lib/ imports with the #lib/ package alias for cleaner imports and better IDE resolution',
     ),
     li(
