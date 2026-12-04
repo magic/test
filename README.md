@@ -721,7 +721,7 @@ environment variables read by @magic/test:
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `MAGIC_TEST_WORKERS`                  | max parallel workers (same as `--workers`)                                                                                                             |
 | `MAGIC_TEST_VERBOSE`                  | set to `1` for verbose output (same as `-l`)                                                                                                           |
-| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                           |
+| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                          |
 | `MAGIC_TEST_ERROR_LENGTH`             | error string limit, `0` = unlimited (same as `--error-length`)                                                                                         |
 | `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                  |
 | `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (shows error length limits)                                                                                        |
