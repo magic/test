@@ -6,6 +6,8 @@
  * recursive directory walker for the `--all` mode.
  */
 
+import type { Dirent } from 'node:fs'
+
 import path from 'node:path'
 
 import fs from '@magic/fs'
@@ -156,7 +158,7 @@ export class FileFilter {
   async globAll(): Promise<string[]> {
     const found: string[] = []
     const walk = async (dir: string): Promise<void> => {
-      let entries: fs.Dirent[]
+      let entries: Dirent[]
       try {
         entries = await fs.promises.readdir(dir, { withFileTypes: true })
       } catch {

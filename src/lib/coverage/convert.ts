@@ -210,13 +210,13 @@ const resolveSourcePath = (
     : path.resolve(path.dirname(generatedPath), candidate)
 }
 
-const loadScriptSources = (
+const loadScriptSources = async (
   generatedPath: string,
   rawMap: RawSourceMap | null,
-  readSource: (p: string) => string | null,
+  readSource: (p: string) => Promise<string | null>,
   transpiledRaw: string | null,
-): ScriptSources | null => {
-  const raw = transpiledRaw !== null ? transpiledRaw : readSource(generatedPath)
+): Promise<ScriptSources | null> => {
+  const raw = transpiledRaw !== null ? transpiledRaw : await readSource(generatedPath)
   if (raw === null) return null
   const transpiled = new CovSource(raw)
 
@@ -245,7 +245,7 @@ const loadScriptSources = (
     const origPath = resolveSourcePath(rawMap, src, generatedPath)
     const fromContent = rawMap.sourcesContent?.[i]
     const origRaw =
-      fromContent !== undefined && fromContent !== null ? fromContent : readSource(origPath)
+      fromContent !== undefined && fromContent !== null ? fromContent : await readSource(origPath)
     if (origRaw === null) {
       // original source not readable: skip this source entirely
       continue
@@ -329,7 +329,7 @@ export interface ConvertOptions {
    */
   transpiledSource?: string | null
   /** reads a source file, null when it cannot be read */
-  readSource: (p: string) => string | null
+  readSource: (p: string) => Promise<string | null>
   /** when true, files failing this check are dropped after remapping */
   excludeAfterRemap?: (p: string) => boolean
 }
@@ -338,7 +338,10 @@ export interface ConvertOptions {
  * Converts one V8 script coverage to a set of Istanbul file coverages
  * (one per original source file).
  */
-export const convertScript = (script: V8ScriptCoverage, opts: ConvertOptions): FileCoverage[] => {
+export const convertScript = async (
+  script: V8ScriptCoverage,
+  opts: ConvertOptions,
+): Promise<FileCoverage[]> => {
   const generatedPath = script.url.startsWith('file://')
     ? (() => {
         try {
@@ -352,7 +355,7 @@ export const convertScript = (script: V8ScriptCoverage, opts: ConvertOptions): F
       : null
   if (!generatedPath) return []
 
-  const sources = loadScriptSources(
+  const sources = await loadScriptSources(
     generatedPath,
     opts.sourceMap,
     opts.readSource,

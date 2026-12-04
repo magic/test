@@ -27,10 +27,11 @@ export default [
 
       const result = await convertScript(script, {
         sourceMap: null,
-        readSource: p => {
+        readSource: async p => {
           if (p.endsWith('test.js')) {
             return 'function testFunction() { return 42; }'
           }
+
           return ''
         },
       })
@@ -81,7 +82,7 @@ export default [
       const result = await convertScript(script, {
         sourceMap: rawMap,
         transpiledSource: 'function main() { return 42; }',
-        readSource: p => {
+        readSource: async p => {
           if (p.includes('main.ts')) return 'export function main() { return 42; }'
           if (p.includes('bundle.js')) return 'function main() { return 42; }'
           return ''
@@ -115,7 +116,7 @@ export default [
 
       const result = await convertScript(script, {
         sourceMap: null,
-        readSource: p => {
+        readSource: async p => {
           if (p.endsWith('block.js')) return 'if (true) { return 1; } else { return 0; }'
           return ''
         },
