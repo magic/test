@@ -1,10 +1,8 @@
 import type { TestCase } from '#src/types.js'
 
-import {
-  convertScript,
-  toIstanbul,
-  V8ScriptCoverage,
-} from '#lib/coverage/convert.js'
+import type { V8ScriptCoverage } from '#lib/coverage/convert.js'
+
+import { convertScript } from '#lib/coverage/convert.js'
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,14 +26,14 @@ export default [
       // Call convertScript with null sourceMap (no source map) and readSource that returns the generated source
       const result = await convertScript(script, {
         sourceMap: null,
-        readSource: (path) => {
+        readSource: (p) => {
           // Return a simple string representation of the file - synchronous
-          if (path.endsWith('test.js')) {
+          if (p.endsWith('test.js')) {
             return 'function testFunction() { return 42; }'
           }
           return ''
         },
-      }
+      })
 
       // Should return a FileCoverage array
       if (!Array.isArray(result) || result.length === 0) {
