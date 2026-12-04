@@ -24,6 +24,15 @@ export { initDOM, getDocument, getWindow } from './lib/dom/index.js'
 export {
   createFakeWebGL2Context,
   initWebGL,
+  FAKE_WEBGPU_FEATURES,
+  FAKE_WEBGPU_LIMITS,
+  createFakeGPUQueue,
+  createFakeWebGPUDevice,
+  createFakeWebGPUAdapter,
+  createFakeWebGPU,
+  createFakeGPUCanvasContext,
+  getSharedFakeWebGPU,
+  initWebGPU,
   initWorkerShim,
   initMaplibre,
 } from './lib/dom/index.js'

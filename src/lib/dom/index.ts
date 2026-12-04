@@ -14,6 +14,19 @@ export { createCanvasPolyfill } from './canvas.js'
 
 export { createFakeWebGL2Context, initWebGL } from './webgl.js'
 
+export {
+  type FakeGPUObject,
+  FAKE_WEBGPU_FEATURES,
+  FAKE_WEBGPU_LIMITS,
+  createFakeGPUQueue,
+  createFakeWebGPUDevice,
+  createFakeWebGPUAdapter,
+  createFakeWebGPU,
+  createFakeGPUCanvasContext,
+  getSharedFakeWebGPU,
+  initWebGPU,
+} from './webgpu.js'
+
 export { initWorkerShim } from './worker.js'
 
 export { initMaplibre, type InitMaplibreOptions } from './maplibre.js'
