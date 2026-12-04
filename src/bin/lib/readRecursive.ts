@@ -300,6 +300,70 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
   return { tests, fileCount: processedCount }
 }
 
+/**
+ * Import a single explicitly selected test file (via --filter) using the same
+ * keying/defines logic as the directory walk
+ */
+export const readSingleTestFile = async (
+  absFilePath: string,
+  onProgress?: ProgressCallback,
+): Promise<ReadResult> => {
+  const testDir = path.join(process.cwd(), 'test')
+  const fileP = absFilePath.replace(testDir, '')
+  const tests: TestSuites = {}
+  const errors: LoadError[] = []
+  let processedCount = 0
+
+  const testDefines = await loadTestDefines(process.cwd())
+  try {
+    await applyTestDefines(absFilePath, testDefines)
+    const test = await importFile(absFilePath)
+    if (test !== undefined) {
+      tests[fileP] = test as TestCollection
+      processedCount = 1
+    }
+  } catch (err) {
+    const error = is.error(err) ? err : new Error(String(err))
+    errors.push({ file: fileP, error })
+  }
+
+  if (onProgress) {
+    onProgress(processedCount)
+  }
+  reportLoadErrors(errors)
+  return { tests, fileCount: processedCount }
+}
+
+/**
+ * Collect tests from explicit --filter paths (files and/or dirs under
+ * test/). Directory roots recurse like a normal walk (including the
+ * index.js/ts shortcut); file roots import that single file.
+ */
+export const readTestPaths = async (
+  filePaths: string[],
+  onProgress?: ProgressCallback,
+): Promise<ReadResult> => {
+  const testDir = path.join(process.cwd(), 'test')
+  let tests: TestSuites = {}
+  let fileCount = 0
+
+  for (const p of filePaths) {
+    const abs = path.isAbsolute(p) ? path.resolve(p) : path.resolve(process.cwd(), p)
+    let stat: import('node:fs').Stats | undefined
+    try {
+      stat = await fs.stat(abs)
+    } catch {
+      continue
+    }
+    const result = stat.isDirectory()
+      ? await readRecursiveImpl(path.relative(testDir, abs), onProgress)
+      : await readSingleTestFile(abs, onProgress)
+    tests = { ...tests, ...result.tests }
+    fileCount += result.fileCount
+  }
+
+  return { tests, fileCount }
+}
 
 export const readRecursive = async (
   dir = '',
