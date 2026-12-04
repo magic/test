@@ -7,6 +7,7 @@ import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { initDOM } from '../../lib/dom/index.js'
+import { toImportError } from '../../lib/importError.js'
 import {
   resolveSvelteOnlyExports,
   writeTempFile,
@@ -74,22 +75,10 @@ const importFile = async (filePath: string): Promise<unknown> => {
       return mod
     }
   } catch (err) {
-    // Node caches failed ESM evaluations: when several test files import the
-    // same broken module they all reject with the SAME Error instance.
-    // Wrap it in a fresh error instead of mutating, so each file's message
-    // stays independent (mutating the shared instance would prepend
-    // "Failed to import test file: X" once per file and pollute every
-    // reported error).
-    const original = is.error(err) ? err : new Error(String(err))
-    const error = new Error(`Failed to import test file: ${filePath}\n${original.message}`)
-    if (is.ownProp(original, 'code')) {
-      ;(error as { code?: string }).code = (original as { code?: string }).code
-    }
-    error.cause = original
     if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
       console.error('Import error details for', filePath, err)
     }
-    throw error
+    throw toImportError(filePath, err)
   }
 }
 
