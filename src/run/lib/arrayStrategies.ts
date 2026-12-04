@@ -12,12 +12,12 @@
  * - runParallelArray:    no isolation needed → plain parallel execution.
  * -------------------------------------------------------------------------- */
 
-import type { Store } from '#lib/store.js'
+import type { Store } from '../../lib/store.js'
 import type { Suite, WrappedTest, Snapshot, TestResult, TestObject, Test } from '../../types.js'
 
 import is from '@magic/types'
 
-import { getWorkerPool } from '#lib/workerPool.js'
+import { getWorkerPool } from '../../lib/workerPool.js'
 import { isolation } from '../isolation.js'
 import { runTest } from '../test.js'
 import { handleWorkerError } from './handleWorkerError.js'

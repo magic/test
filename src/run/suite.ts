@@ -16,7 +16,7 @@ import error from '@magic/error'
 import log from '@magic/log'
 import is from '@magic/types'
 
-import { beginTimerScope } from '#lib/dom/globals.js'
+import { beginTimerScope } from '../lib/dom/globals.js'
 import {
   getFNS,
   ERRORS,
@@ -25,8 +25,8 @@ import {
   testImportsMutableModuleState,
   testUsesFixedPorts,
   testUsesSharedFiles,
-} from '#lib/index.js'
-import { Store } from '#lib/store.js'
+} from '../lib/index.js'
+import { Store } from '../lib/store.js'
 import { isolation } from './isolation.js'
 import {
   handleSuiteHooks,

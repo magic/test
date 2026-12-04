@@ -9,8 +9,8 @@ import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 
-import * as stats from '#lib/stats/index.js'
-import { RESULTS_FILE_ENV } from '#lib/stats/resultsFile.js'
+import * as stats from '../lib/stats/index.js'
+import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
 import { abort } from '../run.js'
 import { isolation } from '../run/isolation.js'
 

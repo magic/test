@@ -2,7 +2,7 @@ import type { WrappedTest, TestResult } from '../../types.js'
 
 import log from '@magic/log'
 
-import { getTestKey, cleanError, ERRORS } from '#lib/index.js'
+import { getTestKey, cleanError, ERRORS } from '../../lib/index.js'
 import { createFailResult } from './index.js'
 
 export const handleWorkerError = (
