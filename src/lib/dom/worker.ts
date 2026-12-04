@@ -1,9 +1,3 @@
-// A `Worker` polyfill over `node:worker_threads` for DOM tests: each
-// `new Worker(url)` spawns a real worker thread that runs the project's
-// browser worker bundle (e.g. maplibre-gl's worker script) inside an
-// emulated Web Worker scope (worker-preamble.mjs, first import of the
-// generated entry). happy-dom has no workers, so browser libraries that
-// spawn one (maplibre's Map constructor) fail without this shim.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -11,9 +5,17 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker as NodeWorker } from 'node:worker_threads'
 
+// A `Worker` polyfill over `node:worker_threads` for DOM tests: each
+// `new Worker(url)` spawns a real worker thread that runs the project's
+// browser worker bundle (e.g. maplibre-gl's worker script) inside an
+// emulated Web Worker scope (worker-preamble.ts, first import of the
+// generated entry). happy-dom has no workers, so browser libraries that
+// spawn one (maplibre's Map constructor) fail without this shim.
+
 // Resolves from whichever copy of this module runs (src or dist) — tsc
-// emits the .mjs preamble to dist untouched.
-const PREAMBLE_URL = new URL('./worker-preamble.mjs', import.meta.url)
+// compiles the preamble to .js and rewriteRelativeImportExtensions rewrites
+// the .ts URL to match.
+const PREAMBLE_URL = new URL('./worker-preamble.ts', import.meta.url)
 
 /**
  * The node worker needs a file on disk to import (and the bundle's import
