@@ -9,10 +9,10 @@
 
 import type { SourceMapCache, V8FunctionCoverage, V8Range, V8ScriptCoverage } from './types.js'
 
-import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 interface LoadResult {

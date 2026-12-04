@@ -4,10 +4,10 @@
 import './lib/registerLoader.js'
 import type { TestSuites } from '../types.js'
 
-import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import type { CustomError } from '@magic/error'
+import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 

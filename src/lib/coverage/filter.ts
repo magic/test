@@ -6,8 +6,9 @@
  * recursive directory walker for the `--all` mode.
  */
 
-import fs from 'node:fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 const SEP = '/'
 
