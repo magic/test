@@ -35,6 +35,7 @@ var __rewriteRelativeImportExtension =
     }
     return path
   }
+import is from '@magic/types'
 let kitReady = null
 const makeMockState = () => ({
   getClientAddress: () => '127.0.0.1',
@@ -93,7 +94,7 @@ const loadKit = () => {
       } catch {
         return null
       }
-      if (!mod || typeof mod.with_request_store !== 'function') {
+      if (!mod || !is.function(mod.with_request_store)) {
         return null
       }
       const kit = mod

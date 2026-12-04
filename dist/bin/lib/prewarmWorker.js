@@ -17,6 +17,8 @@ var __rewriteRelativeImportExtension =
     }
     return path
   }
+import { parentPort, workerData } from 'node:worker_threads'
+
 /**
  * Prewarm worker: imports a slice of component graphs.
  *
@@ -28,7 +30,7 @@ var __rewriteRelativeImportExtension =
  * Prewarm is best-effort: import failures are reported, never fatal — the
  * real test (with a full DOM) will surface genuine errors.
  */
-import { parentPort, workerData } from 'node:worker_threads'
+import is from '@magic/types'
 const main = async () => {
   const urls = workerData.urls ?? []
   const results = []
@@ -37,7 +39,7 @@ const main = async () => {
       await import(__rewriteRelativeImportExtension(url))
       results.push({ url, ok: true })
     } catch (e) {
-      results.push({ url, ok: false, error: e instanceof Error ? e.message : String(e) })
+      results.push({ url, ok: false, error: is.instance(e, Error) ? e.message : String(e) })
     }
   }
   parentPort?.postMessage(results)

@@ -17,6 +17,7 @@
  * construction, pipeline creation and draw-call paths, not for asserting
  * on output.
  */
+import is from '@magic/types'
 const ADAPTER_INFO = {
   vendor: 'FakeGPU',
   architecture: '',
@@ -96,7 +97,7 @@ const withFallback = target =>
       if (prop in t) {
         return t[prop]
       }
-      if (typeof prop === 'string' && prop !== 'then') {
+      if (is.string(prop) && prop !== 'then') {
         return () => {}
       }
       return undefined
@@ -532,7 +533,7 @@ export const initWebGPU = () => {
       enumerable: true,
     })
   }
-  if (typeof HTMLCanvasElement === 'undefined') {
+  if (is.undefined(HTMLCanvasElement)) {
     return
   }
   const proto = HTMLCanvasElement.prototype

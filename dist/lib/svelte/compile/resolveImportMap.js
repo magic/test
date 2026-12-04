@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import fs from '@magic/fs'
+import is from '@magic/types'
 
 import { getCwd } from '../../../constants.js'
 import { existsCached } from '../../caches/pathCache.js'
@@ -58,13 +59,13 @@ export const resolveImportMapSpecifier = async (specifier, pkgJsonPath) => {
     const pkgRaw = await fs.readFile(pkgJsonPath, 'utf-8')
     const pkg = JSON.parse(pkgRaw)
     const imports = pkg.imports
-    if (!imports || typeof imports !== 'object') {
+    if (!imports || !is.object(imports)) {
       return null
     }
     let target
     let suffix
     // 1) Exact match: "#client": "./src/internal/client.js"
-    if (typeof imports[specifier] === 'string') {
+    if (is.string(imports[specifier])) {
       target = imports[specifier]
     } else {
       // 2) Wildcard match, longest prefix wins:
@@ -74,7 +75,7 @@ export const resolveImportMapSpecifier = async (specifier, pkgJsonPath) => {
       //    to "./src/lib/forms/Button.svelte"
       let bestLen = -1
       for (const [key, value] of Object.entries(imports)) {
-        if (typeof value !== 'string') {
+        if (!is.string(value)) {
           continue
         }
         if (key.endsWith('*')) {

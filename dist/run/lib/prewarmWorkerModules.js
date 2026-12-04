@@ -32,41 +32,13 @@ var __rewriteRelativeImportExtension =
   }
 import path from 'node:path'
 
-import is from '@magic/types'
-
 import { getCwd } from '../../constants.js'
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
 import {
   resolveImportMapSpecifier,
   findNearestPackageJson,
 } from '../../lib/svelte/compile/resolveImportMap.js'
-const collectComponents = (node, out, seen) => {
-  if (is.array(node)) {
-    if (seen.has(node)) {
-      return
-    }
-    seen.add(node)
-    for (const item of node) {
-      collectComponents(item, out, seen)
-    }
-    return
-  }
-  if (is.objectNative(node)) {
-    if (seen.has(node)) {
-      return
-    }
-    seen.add(node)
-    const { component } = node
-    if (is.string(component)) {
-      out.add(component)
-    } else if (is.array(component) && is.string(component[0])) {
-      out.add(component[0])
-    }
-    for (const value of Object.values(node)) {
-      collectComponents(value, out, seen)
-    }
-  }
-}
+import { collectComponentPaths } from '../../lib/svelte/compile/warmComponentCompiles.js'
 const resolveComponentPath = async componentPath => {
   try {
     if (componentPath.startsWith('#')) {
@@ -85,7 +57,7 @@ const resolveComponentPath = async componentPath => {
  */
 export const prewarmWorkerModules = async tests => {
   const refs = new Set()
-  collectComponents(tests, refs, new WeakSet())
+  collectComponentPaths(tests, refs, new WeakSet())
   for (const ref of refs) {
     try {
       const resolved = await resolveComponentPath(ref)

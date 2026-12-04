@@ -56,7 +56,7 @@ const sanitizeValue = (value, seen) => {
     }
     return out
   }
-  if (value instanceof ArrayBuffer) {
+  if (is.instance(value, ArrayBuffer)) {
     return value.slice()
   }
   if (ArrayBuffer.isView(value)) {

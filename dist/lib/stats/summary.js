@@ -24,8 +24,8 @@ export const formatRunSummary = summary => {
  * Silently no-ops when the file is missing or unreadable (crash, Ctrl-C) so a
  * partial run still prints whatever coverage it produced.
  */
-export const summary = resultsFile => {
-  const runSummary = readRunSummary(resultsFile)
+export const summary = async resultsFile => {
+  const runSummary = await readRunSummary(resultsFile)
   if (!runSummary) {
     return
   }

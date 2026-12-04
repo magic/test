@@ -120,6 +120,16 @@ class CovSource {
     return Math.min(l.start + relCol, l.end)
   }
 }
+/**
+ * Fallback used whenever the script has no readable original source: treat the
+ * generated source as the original. Kept as a single helper so the three
+ * fallback branches in loadScriptSources stay in lockstep.
+ */
+const fallbackScriptSources = (generatedPath, transpiled) => ({
+  originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
+  transpiled,
+  map: null,
+})
 const resolveSourcePath = (raw, sourcePath, generatedPath) => {
   if (!sourcePath) return generatedPath
   if (sourcePath.startsWith('file://')) {
@@ -136,25 +146,17 @@ const resolveSourcePath = (raw, sourcePath, generatedPath) => {
     ? candidate
     : path.resolve(path.dirname(generatedPath), candidate)
 }
-const loadScriptSources = (generatedPath, rawMap, readSource, transpiledRaw) => {
-  const raw = transpiledRaw !== null ? transpiledRaw : readSource(generatedPath)
+const loadScriptSources = async (generatedPath, rawMap, readSource, transpiledRaw) => {
+  const raw = transpiledRaw !== null ? transpiledRaw : await readSource(generatedPath)
   if (raw === null) return null
   const transpiled = new CovSource(raw)
   if (!rawMap) {
-    return {
-      originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
-      transpiled,
-      map: null,
-    }
+    return fallbackScriptSources(generatedPath, transpiled)
   }
   const map = decodeSourceMap(rawMap)
   if (!map) {
     // undecodable map: fall back to treating the generated source as original
-    return {
-      originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
-      transpiled,
-      map: null,
-    }
+    return fallbackScriptSources(generatedPath, transpiled)
   }
   const originals = new Map()
   const sources = rawMap.sources
@@ -163,7 +165,7 @@ const loadScriptSources = (generatedPath, rawMap, readSource, transpiledRaw) => 
     const origPath = resolveSourcePath(rawMap, src, generatedPath)
     const fromContent = rawMap.sourcesContent?.[i]
     const origRaw =
-      fromContent !== undefined && fromContent !== null ? fromContent : readSource(origPath)
+      fromContent !== undefined && fromContent !== null ? fromContent : await readSource(origPath)
     if (origRaw === null) {
       // original source not readable: skip this source entirely
       continue
@@ -175,11 +177,7 @@ const loadScriptSources = (generatedPath, rawMap, readSource, transpiledRaw) => 
   }
   if (originals.size === 0) {
     // no readable original: report on the generated source instead
-    return {
-      originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
-      transpiled,
-      map: null,
-    }
+    return fallbackScriptSources(generatedPath, transpiled)
   }
   return { originals, transpiled, map }
 }
@@ -229,7 +227,7 @@ const remapRange = (script, range) => {
  * Converts one V8 script coverage to a set of Istanbul file coverages
  * (one per original source file).
  */
-export const convertScript = (script, opts) => {
+export const convertScript = async (script, opts) => {
   const generatedPath = script.url.startsWith('file://')
     ? (() => {
         try {
@@ -242,7 +240,7 @@ export const convertScript = (script, opts) => {
       ? script.url
       : null
   if (!generatedPath) return []
-  const sources = loadScriptSources(
+  const sources = await loadScriptSources(
     generatedPath,
     opts.sourceMap,
     opts.readSource,
@@ -436,7 +434,7 @@ const findNearestContainer = (item, map, getLoc) => {
 const addHits = (aHits, bHits) => {
   if (is.number(aHits) && is.number(bHits)) {
     return aHits + bHits
-  } else if (Array.isArray(aHits) && Array.isArray(bHits)) {
+  } else if (is.array(aHits) && is.array(bHits)) {
     return aHits.map((a, i) => (a || 0) + (bHits[i] || 0))
   }
   return aHits
@@ -524,36 +522,51 @@ export const mergeFileCoverage = (map, fc) => {
     existing.all = false
     return
   }
-  const [s, statementMap] = mergeProp(
+  /**
+   * Merge one coverage section (statements, functions, branches) using
+   * istanbul position-based semantics. Mutates `existing` in place.
+   */
+  const mergeCoverageSection = (targetHits, targetMap, sourceHits, sourceMap, itemKey, getLoc) => {
+    const [hits, mergedMap] = mergeProp(
+      targetHits,
+      toMap(targetMap),
+      sourceHits,
+      toMap(sourceMap),
+      itemKey,
+      getLoc,
+    )
+    return { hits, map: fromMap(mergedMap) }
+  }
+  const s = mergeCoverageSection(
     existing.s,
-    toMap(existing.statementMap),
+    existing.statementMap,
     fc.s,
-    toMap(fc.statementMap),
+    fc.statementMap,
     item => keyFromLoc(item),
     item => item,
   )
-  existing.s = s
-  existing.statementMap = fromMap(statementMap)
-  const [f, fnMap] = mergeProp(
+  existing.s = s.hits
+  existing.statementMap = s.map
+  const f = mergeCoverageSection(
     existing.f,
-    toMap(existing.fnMap),
+    existing.fnMap,
     fc.f,
-    toMap(fc.fnMap),
+    fc.fnMap,
     item => keyFromLoc(item.loc),
     item => item.loc,
   )
-  existing.f = f
-  existing.fnMap = fromMap(fnMap)
-  const [b, branchMap] = mergeProp(
+  existing.f = f.hits
+  existing.fnMap = f.map
+  const b = mergeCoverageSection(
     existing.b,
-    toMap(existing.branchMap),
+    existing.branchMap,
     fc.b,
-    toMap(fc.branchMap),
+    fc.branchMap,
     item => keyFromLoc(item.locations[0]),
     item => item.locations[0],
   )
-  existing.b = b
-  existing.branchMap = fromMap(branchMap)
+  existing.b = b.hits
+  existing.branchMap = b.map
 }
 const toMap = rec => {
   const m = new Map()

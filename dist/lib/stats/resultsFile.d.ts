@@ -14,6 +14,6 @@ export interface RunSummary {
   totalDuration: string
 }
 /** Writes the run summary as JSON, creating parent directories as needed. */
-export declare const writeRunSummary: (file: string, summary: RunSummary) => void
+export declare const writeRunSummary: (file: string, summary: RunSummary) => Promise<void>
 /** Reads a run summary, null when the file is missing, corrupt or partial. */
-export declare const readRunSummary: (file: string) => RunSummary | null
+export declare const readRunSummary: (file: string) => Promise<RunSummary | null>

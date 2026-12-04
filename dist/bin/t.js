@@ -89,26 +89,30 @@ npm run test -- -f test/lib/caches
  * - paths must exist and live inside {cwd}/test
  * - file paths must be .ts/.js/.mjs (not .d.ts)
  */
-export const normalizeFilterPaths = (values, cwd) => {
+export const normalizeFilterPaths = async (values, cwd) => {
   const testDir = path.join(cwd, 'test')
-  return values.map(f => {
-    const abs = path.isAbsolute(f) ? path.resolve(f) : path.resolve(cwd, f)
-    if (!fs.existsSync(abs)) {
-      throw new Error(`--filter path does not exist: ${f}`)
-    }
-    if (abs !== testDir && !abs.startsWith(testDir + path.sep)) {
-      throw new Error(`--filter path must be inside test/: ${f}`)
-    }
-    if (fs.statSync(abs).isFile()) {
-      if (abs.endsWith('.d.ts')) {
-        throw new Error(`--filter does not support .d.ts files: ${f}`)
+  return await Promise.all(
+    values.map(async f => {
+      const abs = path.isAbsolute(f) ? path.resolve(f) : path.resolve(cwd, f)
+      const absExists = await fs.exists(abs)
+      if (!absExists) {
+        throw new Error(`--filter path does not exist: ${f}`)
       }
-      if (!/\.(ts|js|mjs)$/.test(abs)) {
-        throw new Error(`--filter file must be .ts, .js or .mjs: ${f}`)
+      if (abs !== testDir && !abs.startsWith(testDir + path.sep)) {
+        throw new Error(`--filter path must be inside test/: ${f}`)
       }
-    }
-    return abs
-  })
+      const absStat = await fs.stat(abs)
+      if (absStat.isFile()) {
+        if (abs.endsWith('.d.ts')) {
+          throw new Error(`--filter does not support .d.ts files: ${f}`)
+        }
+        if (!/\.(ts|js|mjs)$/.test(abs)) {
+          throw new Error(`--filter file must be .ts, .js or .mjs: ${f}`)
+        }
+      }
+      return abs
+    }),
+  )
 }
 /**
  * Effective CPU nice value for the unit.js child process: --nice flag /
@@ -237,7 +241,8 @@ const run = async () => {
     }
     const filterValues = (is.array(filterArgs) ? filterArgs : [filterArgs]).map(String)
     try {
-      process.env.MAGIC_TEST_PATHS = JSON.stringify(normalizeFilterPaths(filterValues, cwd))
+      const paths = await normalizeFilterPaths(filterValues, cwd)
+      process.env.MAGIC_TEST_PATHS = JSON.stringify(paths)
     } catch (e) {
       log.error(is.error(e) ? e.message : String(e))
       process.exit(1)
@@ -445,10 +450,10 @@ const shutdown = async (force = false) => {
 // Only run the CLI when executed directly (node dist/bin/t.js). Importing
 // this module (e.g. from tests) must not spawn the child runner or install
 // global signal handlers.
-// fs.realpathSync resolves symlinks so the check works when the bin is invoked
+// fs.realpath resolves symlinks so the check works when the bin is invoked
 // via a symlinked node_modules (e.g. pnpm, npm workspaces).
 const isMain =
-  process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+  process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 if (isMain) {
   run()
   process

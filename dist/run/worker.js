@@ -9,7 +9,7 @@ import { runSingleTestFromFileInWorker, importFileInWorker, makeSafeClone } from
 import { prewarmWorkerModules } from './lib/prewarmWorkerModules.js'
 import '../bin/lib/registerLoader.js'
 const setupSuite = async suiteSnapshot => {
-  if (suiteSnapshot && typeof suiteSnapshot === 'object' && 'props' in suiteSnapshot) {
+  if (suiteSnapshot && is.object(suiteSnapshot) && 'props' in suiteSnapshot) {
     restoreFromSnapshot(suiteSnapshot)
   }
   const tests = await importFileInWorker(workerData.testFileUrl)

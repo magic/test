@@ -6,10 +6,10 @@
  * grouped by URL, functions by root range, and matching functions are merged
  * structurally with range trees (counts are summed over matching spans).
  */
-import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 /** ascending startOffset, then descending endOffset (pre-order) */
 const compareRangeCovs = (a, b) => {

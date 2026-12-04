@@ -21,6 +21,7 @@ import is from '@magic/types'
 
 import { loadTestDefines, parseDefineValue } from '../../bin/lib/loadTestDefines.js'
 import { initDOM } from '../../lib/dom/index.js'
+import { toImportError } from '../../lib/importError.js'
 import { getViteDefine } from '../../lib/svelte/viteConfig/index.js'
 export const importFileInWorker = async filePath => {
   try {
@@ -31,7 +32,7 @@ export const importFileInWorker = async filePath => {
     }
     const g = globalThis
     for (const [key, value] of Object.entries(defines)) {
-      g[key] = typeof value === 'string' ? parseDefineValue(value) : value
+      g[key] = is.string(value) ? parseDefineValue(value) : value
     }
     // Ensure DOM globals exist in this worker before importing the test
     // file: files that only type-import @magic/test never trigger the index
@@ -43,16 +44,7 @@ export const importFileInWorker = async filePath => {
     }
     return mod
   } catch (err) {
-    // Node caches failed ESM evaluations: several test files importing the
-    // same broken module reject with the SAME Error instance. Wrap instead of
-    // mutating so each file's message stays independent.
-    const original = is.error(err) ? err : new Error(String(err))
-    const error = new Error(`Failed to import test file: ${filePath}\n${original.message}`)
-    if (is.ownProp(original, 'code')) {
-      error.code = original.code
-    }
-    error.cause = original
-    throw error
+    throw toImportError(filePath, err)
   }
 }
 //# sourceMappingURL=importFileInWorker.js.map

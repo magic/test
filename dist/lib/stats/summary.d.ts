@@ -11,4 +11,4 @@ export declare const formatRunSummary: (summary: RunSummary) => string[]
  * Silently no-ops when the file is missing or unreadable (crash, Ctrl-C) so a
  * partial run still prints whatever coverage it produced.
  */
-export declare const summary: (resultsFile: string) => void
+export declare const summary: (resultsFile: string) => Promise<void>

@@ -1,6 +1,6 @@
-import fs from 'node:fs'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 /**
  * Env var t.ts sets on the unit.js child: instead of printing the final run
@@ -10,14 +10,14 @@ import is from '@magic/types'
  */
 export const RESULTS_FILE_ENV = 'MAGIC_TEST_RESULTS_FILE'
 /** Writes the run summary as JSON, creating parent directories as needed. */
-export const writeRunSummary = (file, summary) => {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(summary))
+export const writeRunSummary = async (file, summary) => {
+  await fs.mkdirp(path.dirname(file))
+  await fs.writeFile(file, JSON.stringify(summary))
 }
 /** Reads a run summary, null when the file is missing, corrupt or partial. */
-export const readRunSummary = file => {
+export const readRunSummary = async file => {
   try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const data = JSON.parse(await fs.readFile(file, 'utf8'))
     const d = is.objectNative(data) ? data : null
     if (d && is.int(d.all) && is.int(d.pass) && is.string(d.duration)) {
       return {

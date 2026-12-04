@@ -24,7 +24,7 @@ const getCanvasModule = () => {
     canvasModule = mod
     return mod
   } catch (e) {
-    canvasLoadError = e instanceof Error ? e : new Error(String(e))
+    canvasLoadError = is.instance(e, Error) ? e : new Error(String(e))
     throw canvasLoadError
   }
 }

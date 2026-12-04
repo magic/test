@@ -22,7 +22,7 @@ export interface ConvertOptions {
    */
   transpiledSource?: string | null
   /** reads a source file, null when it cannot be read */
-  readSource: (p: string) => string | null
+  readSource: (p: string) => Promise<string | null>
   /** when true, files failing this check are dropped after remapping */
   excludeAfterRemap?: (p: string) => boolean
 }
@@ -33,7 +33,7 @@ export interface ConvertOptions {
 export declare const convertScript: (
   script: V8ScriptCoverage,
   opts: ConvertOptions,
-) => FileCoverage[]
+) => Promise<FileCoverage[]>
 /**
  * Merges one FileCoverage into a map of FileCoverage keyed by path, using
  * istanbul-lib-coverage merge semantics (position-based matching, container

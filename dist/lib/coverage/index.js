@@ -5,9 +5,9 @@
  * merges them, remaps them through the source maps Node cached in the
  * same files and prints a text report. No external dependencies.
  */
-import fs from 'node:fs'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { convertScript, mergeFileCoverage } from './convert.js'
@@ -15,12 +15,12 @@ import { FileFilter } from './filter.js'
 import { loadCoverage } from './v8read.js'
 const readCache = new Map()
 /** reads a source file, null when it cannot be read */
-const readSource = p => {
+const readSource = async p => {
   const cached = readCache.get(p)
   if (cached !== undefined) return cached
   let result
   try {
-    result = fs.readFileSync(p, 'utf8')
+    result = await fs.readFile(p, 'utf8')
   } catch {
     result = null
   }
@@ -32,10 +32,10 @@ const readSource = p => {
  * or inline source map for a file. Used when Node's source-map cache has no
  * entry for a script (v8-to-istanbul falls back to the same lookup).
  */
-const getSourceMapFromFile = filePath => {
+const getSourceMapFromFile = async filePath => {
   let raw
   try {
-    raw = fs.readFileSync(filePath, 'utf8')
+    raw = await fs.readFile(filePath, 'utf8')
   } catch {
     return null
   }
@@ -58,7 +58,7 @@ const getSourceMapFromFile = filePath => {
   if (ref && ref[1]) {
     const mapPath = path.resolve(path.dirname(filePath), ref[1].trim())
     try {
-      const data = JSON.parse(fs.readFileSync(mapPath, 'utf8'))
+      const data = JSON.parse(await fs.readFile(mapPath, 'utf8'))
       if (data && is.string(data.mappings)) {
         return data
       }
@@ -69,10 +69,11 @@ const getSourceMapFromFile = filePath => {
   return null
 }
 /** synthesizes the V8 script coverage c8 uses for `--all` empty reports */
-const emptyReportFor = filePath => {
+const emptyReportFor = async filePath => {
   let size = 0
   try {
-    size = fs.statSync(filePath).size
+    const stat = await fs.stat(filePath)
+    size = stat.size
   } catch {
     size = 0
   }
@@ -132,7 +133,7 @@ export const buildCoverageMap = async opts => {
     for (const file of allFiles) {
       if (coveredPaths.has(file)) continue
       toConvert.push({
-        script: emptyReportFor(file),
+        script: await emptyReportFor(file),
         sourceMap: null,
         transpiledSource: null,
       })
@@ -145,9 +146,9 @@ export const buildCoverageMap = async opts => {
     // map on disk, the same way v8-to-istanbul does
     let sourceMap = item.sourceMap
     if (!sourceMap) {
-      sourceMap = getSourceMapFromFile(item.script.url)
+      sourceMap = await getSourceMapFromFile(item.script.url)
     }
-    const results = convertScript(item.script, {
+    const results = await convertScript(item.script, {
       sourceMap,
       transpiledSource: item.transpiledSource,
       readSource,

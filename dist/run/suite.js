@@ -28,7 +28,7 @@ import { runTest } from './test.js'
 /**
  * Type guard to check if an Error has a string `code` property.
  */
-const hasErrorCode = err => typeof err.code === 'string'
+const hasErrorCode = err => is.string(err.code)
 const defaultSuite = {
   pass: 0,
   fail: 0,
@@ -88,7 +88,7 @@ const countTestResults = items => {
     if (!is.objectNative(item)) {
       continue
     }
-    if (Array.isArray(item.tests)) {
+    if (is.array(item.tests)) {
       const sub = countTestResults(item.tests)
       pass += sub.pass
       fail += sub.fail

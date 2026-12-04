@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import fs from '@magic/fs'
 import log from '@magic/log'
@@ -37,9 +38,6 @@ const getPackageName = spec => {
     return null
   }
   return { name, subpath: parts.slice(1).join('/') }
-}
-const pathToFileURL = p => {
-  return new URL(`file://${p}`)
 }
 const tryResolvePath = async (basePath, ...candidates) => {
   // Build all potential paths upfront (JS + MJS variants)

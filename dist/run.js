@@ -209,7 +209,7 @@ export const run = async (tests, options = {}) => {
     await cleanup()
   }
   // Persistent cache saves on each write, no need for explicit save here
-  const allPassed = stats.info(suites, store)
+  const allPassed = await stats.info(suites, store)
   // Print compile trace summary if enabled
   if (isTraceEnabled()) {
     printTraceSummary()

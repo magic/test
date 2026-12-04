@@ -1,18 +1,21 @@
-// A `Worker` polyfill over `node:worker_threads` for DOM tests: each
-// `new Worker(url)` spawns a real worker thread that runs the project's
-// browser worker bundle (e.g. maplibre-gl's worker script) inside an
-// emulated Web Worker scope (worker-preamble.mjs, first import of the
-// generated entry). happy-dom has no workers, so browser libraries that
-// spawn one (maplibre's Map constructor) fail without this shim.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker as NodeWorker } from 'node:worker_threads'
-// Resolves from whichever copy of this module runs (src or dist) — tsc
-// emits the .mjs preamble to dist untouched.
-const PREAMBLE_URL = new URL('./worker-preamble.mjs', import.meta.url)
+
+// A `Worker` polyfill over `node:worker_threads` for DOM tests: each
+// `new Worker(url)` spawns a real worker thread that runs the project's
+// browser worker bundle (e.g. maplibre-gl's worker script) inside an
+// emulated Web Worker scope (worker-preamble.ts, first import of the
+// generated entry). happy-dom has no workers, so browser libraries that
+// spawn one (maplibre's Map constructor) fail without this shim.
+import is from '@magic/types'
+// Resolves from whichever copy of this module runs (src or dist) — the
+// .js specifier resolves to the .ts source under the project loader and to
+// the emitted .js under dist.
+const PREAMBLE_URL = new URL('./worker-preamble.js', import.meta.url)
 /**
  * The node worker needs a file on disk to import (and the bundle's import
  * specifiers must be absolute — they resolve against the entry, which
@@ -111,7 +114,7 @@ class WorkerShim {
  */
 export const initWorkerShim = workerBundlePath => {
   const g = globalThis
-  if (typeof g.Worker !== 'undefined') {
+  if (!is.undefined(g.Worker)) {
     return
   }
   WORKER_BUNDLE_PATH = path.resolve(workerBundlePath)

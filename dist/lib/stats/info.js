@@ -25,11 +25,7 @@ const collectSlowTests = suites => {
       return
     }
     const test = item
-    if (
-      isTestResult(test) &&
-      typeof test.duration === 'number' &&
-      test.duration >= SLOW_TEST_THRESHOLD_MS
-    ) {
+    if (isTestResult(test) && is.number(test.duration) && test.duration >= SLOW_TEST_THRESHOLD_MS) {
       slow.push({
         name: test.name,
         key: test.key,
@@ -53,7 +49,7 @@ const formatDuration = ms => {
 /**
  * Prints test results for a package and its suites.
  */
-export const info = (suites, store, useLogging = true) => {
+export const info = async (suites, store, useLogging = true) => {
   const results = store.get('results')
   if (!results) {
     return true
@@ -138,7 +134,7 @@ export const info = (suites, store, useLogging = true) => {
       // hand it the numbers instead of printing them here. A failed write
       // must not break the run — the parent then just skips the summary.
       try {
-        writeRunSummary(resultsFile, { all, pass, duration, totalDuration })
+        await writeRunSummary(resultsFile, { all, pass, duration, totalDuration })
       } catch (err) {
         log.warn('could not write run summary file:', err)
       }

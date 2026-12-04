@@ -6,6 +6,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import fs from '@magic/fs'
 import log from '@magic/log'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+import is from '@magic/types'
+
 import { getCwd, CACHE_DIR } from '../../../constants.js'
 import { cacheManager } from '../../caches/cache.js'
 import { cache as compileCache } from '../../caches/cache.js'
@@ -33,7 +35,7 @@ import { transformForNode } from './transformForNode.js'
 export { writeTempFile } from './tempFiles.js'
 ddlInitWatchdog()
 // Resolve $app/* imports to shim files
-const shimCache = new Map()
+const shimCache = new LRUCache(50)
 const resolveAppImport = async importPath => {
   const cached = shimCache.get(importPath)
   if (cached !== undefined) {
@@ -383,7 +385,7 @@ const handleJsWithSvelteReexports = async (code, jsFilePath, _sourceDir, visited
           replacement: `export { ${svelteDefaultName} } from '${compiledUrl}'`,
         })
       } catch (e) {
-        if (e instanceof Error && e.message.startsWith('compile timeout')) {
+        if (is.instance(e, Error) && e.message.startsWith('compile timeout')) {
           const degraded = degradedStore.getStore()
           if (degraded) {
             degraded.hit = true
@@ -438,7 +440,7 @@ const handleJsWithSvelteReexports = async (code, jsFilePath, _sourceDir, visited
           })
         }
       } catch (e) {
-        if (e instanceof Error && e.message.startsWith('compile timeout')) {
+        if (is.instance(e, Error) && e.message.startsWith('compile timeout')) {
           const degraded = degradedStore.getStore()
           if (degraded) {
             degraded.hit = true

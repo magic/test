@@ -14,7 +14,7 @@ export const evaluateTestResult = async (res, expect) => {
     if (res !== true) {
       pass = exp === res || exp === true
     }
-  } else if (Array.isArray(expect)) {
+  } else if (is.array(expect)) {
     const hasPredicates = expect.some(f => is.function(f))
     if (hasPredicates) {
       expString = expect

@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+import is from '@magic/types'
+
 import { collectDtsFiles } from './collectDtsFiles.js'
 import { checkDtsFile, summarizeErrors } from './typeCheckDts.js'
 /**
@@ -50,7 +52,7 @@ const checkAll = async (files, root) => {
   return results
 }
 const checkErrorMessage = (error, relFile) =>
-  `d.ts check could not run for ${relFile}: ${error instanceof Error ? error.message : String(error)}`
+  `d.ts check could not run for ${relFile}: ${is.instance(error, Error) ? error.message : String(error)}`
 /**
  * Build the full set of virtual .d.ts test suites for a project.
  *

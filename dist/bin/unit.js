@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Register TypeScript loader before other imports
 import './lib/registerLoader.js'
-import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 
@@ -49,7 +49,7 @@ export const getDtsExcludes = () => {
   }
   try {
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map(String) : []
+    return is.array(parsed) ? parsed.map(String) : []
   } catch {
     log.warn(`Invalid MAGIC_TEST_EXCLUDE, ignoring: ${raw}`)
     return []
@@ -67,7 +67,7 @@ export const getTestPaths = () => {
   }
   try {
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map(String) : []
+    return is.array(parsed) ? parsed.map(String) : []
   } catch {
     log.warn(`Invalid MAGIC_TEST_PATHS, ignoring: ${raw}`)
     return []
@@ -160,7 +160,7 @@ const init = async () => {
     // run() no longer exits the process — the CLI decides the exit code.
     // process.exitCode (not process.exit) lets stdout flush first: a hard
     // exit under load can drop the still-queued report (rare flake).
-    process.exitCode = outcome instanceof Error || (outcome && outcome.failed) ? 1 : 0
+    process.exitCode = is.instance(outcome, Error) || (outcome && outcome.failed) ? 1 : 0
     // The TS loader installs happy-dom globals process-wide (needed for
     // .svelte.ts imports); the per-test/suite timer scopes already swept
     // what tests owned. Whatever is still pending in the process registry
@@ -203,10 +203,10 @@ export const shutdown = async () => {
 // Only run the unit runner and install global handlers when executed
 // directly (node dist/bin/unit.js). Importing this module (e.g. from tests)
 // must not kick off the run or register process-level handlers.
-// fs.realpathSync resolves symlinks so the check works when the bin is invoked
+// fs.realpath resolves symlinks so the check works when the bin is invoked
 // via a symlinked node_modules (e.g. pnpm, npm workspaces).
 const isMain =
-  process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+  process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 if (isMain) {
   init()
   process.on('unhandledRejection', handleError).on('uncaughtException', handleError)
