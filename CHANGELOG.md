@@ -1,5 +1,14 @@
 ### Changelog
 
+#### 0.3.65
+
+- feat: refactor(imports): use #lib path alias across src/ and test/sveltekit.ts — replaced all relative ../../lib/ imports with the #lib/ package alias for cleaner imports and better IDE resolution.
+- fix(dom/webgpu): comment out unused mapped/unmap/destroy in fake buffer — commented out unused mapped tracking and mapAsync/getMappedRange/unmap/destroy methods in the fake GPUBuffer to silence lint warnings.
+- refactor(dts/typeCheckDts): add braces to switch cases in renderProbeLine — wrapped each case in renderProbeLine with {} blocks for consistency and to allow per-case const declarations.
+- test(coverage): expand convert & v8read test cases — added test cases for convertScript with source maps, block coverage, branch mapping, mergeFileCoverage merging logic, and loadCoverage returning sourceMapCache and handling block coverage.
+- test(workerDeath): restructure child backstop/guard budget logic — replaced ad-hoc timeout scaling with an explicit budget model: WORKER_BACKSTOP_MS × load scale + DRAIN_CAP_MS + OVERHEAD_MS, plus an 8s guard.
+- test: add new test files — added test files for coverage filtering/sourcemaps, Svelte compile paths, worker pool saturation, isolation, persistent cache, lib/env branches, timing, WebGPU, and analysis.
+
 #### 0.3.64
 
 - feat: `initMaplibre({ workerBundle })` makes a real maplibre-gl `Map` constructible in the DOM test environment — one call installs a fake WebGL2 context (happy-dom has no WebGL; `installFakeWebGL2` patches `canvas.getContext` so maplibre's capability probes are satisfied and its draw path runs against a no-op Proxy) plus a `Worker` polyfill over `node:worker_threads` (`installWorkerShim`) that runs the project's maplibre-gl worker bundle in a real worker thread inside an emulated Web Worker scope; the per-project `testfix/` shim directories (mapworker-entry.mjs / mapworker-preamble.mjs + inline fake-GL blocks) in downstream projects collapse to `initMaplibre({ workerBundle: require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs') })`; the worker entry is generated once per bundle path in `os.tmpdir()` because the thread needs a file on disk with absolute file: imports (the preamble resolves from whichever src/dist copy of this package runs)
