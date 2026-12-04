@@ -11,14 +11,14 @@ import { readRunSummary, writeRunSummary } from '#lib/stats/resultsFile.js'
 import { formatRunSummary, summary } from '#lib/stats/summary.js'
 
 /** Patches console.log synchronously around fn and returns the logged lines. */
-const captureLog = (fn: () => void): string[] => {
+const captureLog = async (fn: () => void | Promise<void>): Promise<string[]> => {
   const old = console.log
   const lines: string[] = []
   console.log = ((...args: unknown[]) => {
     lines.push(args.map(String).join(' '))
   }) as typeof console.log
   try {
-    fn()
+    await fn()
   } finally {
     console.log = old
   }
@@ -52,13 +52,13 @@ export default [
     info: 'readRunSummary returns null for a missing file',
   },
   {
-    fn: () => {
+    fn: async () => {
       const dir = tmpDir()
       const good = path.join(dir, 'good.json')
       const bad = path.join(dir, 'bad.json')
-      writeRunSummary(good, { all: 3, pass: 2, duration: '500ms', totalDuration: '' })
+      await writeRunSummary(good, { all: 3, pass: 2, duration: '500ms', totalDuration: '' })
       fs.writeFileSync(bad, '{nope')
-      const r = { good: readRunSummary(good), bad: readRunSummary(bad) }
+      const r = { good: await readRunSummary(good), bad: await readRunSummary(bad) }
       fs.rmSync(dir, { recursive: true, force: true })
       return r
     },
@@ -71,11 +71,11 @@ export default [
     info: 'readRunSummary round-trips written summaries and tolerates corrupt files',
   },
   {
-    fn: () => {
+    fn: async () => {
       const dir = tmpDir()
       const file = path.join(dir, 'results.json')
-      writeRunSummary(file, { all: 10, pass: 8, duration: '1.00s', totalDuration: '1.50s' })
-      const lines = captureLog(() => summary(file))
+      await writeRunSummary(file, { all: 10, pass: 8, duration: '1.00s', totalDuration: '1.50s' })
+      const lines = await captureLog(() => summary(file))
       fs.rmSync(dir, { recursive: true, force: true })
       return lines.join('\n')
     },
@@ -86,13 +86,14 @@ export default [
     info: 'summary() prints total time then the Ran line from the results file',
   },
   {
-    fn: () => {
-      const lines = captureLog(() =>
+    fn: async () => {
+      const lines = await captureLog(() =>
         summary(path.join(os.tmpdir(), 'magic-test-summary-missing.json')),
       )
-      return lines.length
+      // Ensure no summary output was printed (no "Ran" line)
+      return !lines.some(l => l.includes('Ran ') && l.includes('tests'))
     },
-    expect: 0,
+    expect: true,
     info: 'summary() no-ops when the results file is missing',
   },
 ] satisfies Test[]

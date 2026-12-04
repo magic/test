@@ -78,7 +78,7 @@ export default [
   // when MAGIC_TEST_RESULTS_FILE is set — the parent (t.ts) prints the
   // summary after the coverage report
   {
-    fn: () => {
+    fn: async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magic-test-info-'))
       const file = path.join(dir, 'results.json')
       const oldEnv = process.env[RESULTS_FILE_ENV]
@@ -94,7 +94,7 @@ export default [
           results: { __PACKAGE_ROOT__: { all: 10, pass: 8 } },
           startTime: [1, 0],
         })
-        info([], store)
+        await info([], store)
       } finally {
         console.log = oldLog
         if (oldEnv === undefined) {
@@ -103,7 +103,7 @@ export default [
           process.env[RESULTS_FILE_ENV] = oldEnv
         }
       }
-      const written = readRunSummary(file)
+      const written = await readRunSummary(file)
       fs.rmSync(dir, { recursive: true, force: true })
       return {
         written,
