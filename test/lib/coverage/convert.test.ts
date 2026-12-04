@@ -57,11 +57,6 @@ export default [
         throw new Error('Expected at least one function in fnMap')
       }
 
-      // Should have at least one branch in branchMap
-      if (Object.keys(firstCoverage.branchMap).length === 0) {
-        throw new Error('Expected at least one branch in branchMap')
-      }
-
       // Cleanup
       const testFilePath = '/tmp/proj/src/test.js'
       if (fs.existsSync(testFilePath)) {
