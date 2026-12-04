@@ -11,6 +11,9 @@ export declare const any: (spec: Record<string, Check>) => (result: unknown) => 
 export declare const nested: (path: string, check: Check) => (result: unknown) => boolean
 type StringCheck = string | ((value: string) => boolean)
 export declare const string: (...substring: StringCheck[]) => (result: unknown) => boolean
+type AffixCheck = string | number | ((value: string) => boolean)
+export declare const start: (...prefixes: AffixCheck[]) => (result: unknown) => boolean
+export declare const end: (...suffixes: AffixCheck[]) => (result: unknown) => boolean
 export declare const at: (index: number, check: Check | Check[]) => (result: unknown) => boolean
 export declare const key: (keyName: string) => (result: unknown) => boolean
 export declare const keys: (keyNames: string[]) => (result: unknown) => boolean
@@ -23,6 +26,8 @@ export declare const not: {
   any: (spec: Record<string, unknown>) => (result: unknown) => boolean
   nested: (path: string, check: unknown) => (result: unknown) => boolean
   string: (...args: StringCheck[]) => (result: unknown) => boolean
+  start: (...args: AffixCheck[]) => (result: unknown) => boolean
+  end: (...args: AffixCheck[]) => (result: unknown) => boolean
   at: (index: number, check: unknown) => (result: unknown) => boolean
   key: (keyName: string) => (result: unknown) => boolean
   keys: (keyNames: string[]) => (result: unknown) => boolean
@@ -36,6 +41,8 @@ export declare const has: {
   any: (spec: Record<string, Check>) => (result: unknown) => boolean
   nested: (path: string, check: Check) => (result: unknown) => boolean
   string: (...substring: StringCheck[]) => (result: unknown) => boolean
+  start: (...prefixes: AffixCheck[]) => (result: unknown) => boolean
+  end: (...suffixes: AffixCheck[]) => (result: unknown) => boolean
   at: (index: number, check: Check | Check[]) => (result: unknown) => boolean
   key: (keyName: string) => (result: unknown) => boolean
   keys: (keyNames: string[]) => (result: unknown) => boolean
@@ -48,6 +55,8 @@ export declare const has: {
     any: (spec: Record<string, unknown>) => (result: unknown) => boolean
     nested: (path: string, check: unknown) => (result: unknown) => boolean
     string: (...args: StringCheck[]) => (result: unknown) => boolean
+    start: (...args: AffixCheck[]) => (result: unknown) => boolean
+    end: (...args: AffixCheck[]) => (result: unknown) => boolean
     at: (index: number, check: unknown) => (result: unknown) => boolean
     key: (keyName: string) => (result: unknown) => boolean
     keys: (keyNames: string[]) => (result: unknown) => boolean

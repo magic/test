@@ -70,6 +70,34 @@ export const string = (...substring) => {
     })
   }
 }
+export const start = (...prefixes) => {
+  return result => {
+    if (!is.string(result) && !is.number(result)) {
+      return false
+    }
+    const strResult = String(result)
+    return prefixes.every(prefix => {
+      if (is.function(prefix)) {
+        return prefix(strResult)
+      }
+      return strResult.startsWith(String(prefix))
+    })
+  }
+}
+export const end = (...suffixes) => {
+  return result => {
+    if (!is.string(result) && !is.number(result)) {
+      return false
+    }
+    const strResult = String(result)
+    return suffixes.every(suffix => {
+      if (is.function(suffix)) {
+        return suffix(strResult)
+      }
+      return strResult.endsWith(String(suffix))
+    })
+  }
+}
 export const at = (index, check) => {
   return result => {
     if (!is.array(result)) {
@@ -138,6 +166,8 @@ export const not = {
   any: negate(any),
   nested: negate(nested),
   string: negate(string),
+  start: negate(start),
+  end: negate(end),
   at: negate(at),
   key: negate(key),
   keys: negate(keys),
@@ -151,6 +181,8 @@ export const has = {
   any,
   nested,
   string,
+  start,
+  end,
   at,
   key,
   keys,
