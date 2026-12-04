@@ -25,14 +25,14 @@ import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 
-import { CACHE_DIR } from '../constants.js'
 import {
   isBeforeAllFile,
   isAfterAllFile,
   beforeAllFileNames,
   afterAllFileNames,
-} from '../lib/hookFiles.js'
-import { stats } from '../lib/index.js'
+} from '#lib/hookFiles.js'
+import { stats } from '#lib/index.js'
+import { CACHE_DIR } from '../constants.js'
 import { evaluateTestResult } from '../run/lib/index.js'
 import { maybeInjectMagic } from './lib/index.js'
 

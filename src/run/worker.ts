@@ -4,7 +4,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 
 import is from '@magic/types'
 
-import { beginTimerScope } from '../lib/dom/globals.js'
+import { beginTimerScope } from '#lib/dom/globals.js'
 import { restoreFromSnapshot } from './isolation.js'
 import { createFailResult } from './lib/index.js'
 import { runSingleTestFromFileInWorker, importFileInWorker, makeSafeClone } from './lib/index.js'

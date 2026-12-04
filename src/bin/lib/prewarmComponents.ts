@@ -24,12 +24,12 @@ import { Worker } from 'node:worker_threads'
 
 import log from '@magic/log'
 
-import { loadManifest, getCachedCompile } from '../../lib/caches/persistentCache.js'
+import { loadManifest, getCachedCompile } from '#lib/caches/persistentCache.js'
 import {
   collectComponentPaths,
   resolveComponentPath,
-} from '../../lib/svelte/compile/warmComponentCompiles.js'
-import { traceStart, traceEnd } from '../../lib/trace/timing.js'
+} from '#lib/svelte/compile/warmComponentCompiles.js'
+import { traceStart, traceEnd } from '#lib/trace/timing.js'
 
 const DEFAULT_PREWARM_WORKERS = 4
 const DEFAULT_PREWARM_TIMEOUT_MS = 120_000

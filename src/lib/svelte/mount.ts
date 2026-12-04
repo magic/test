@@ -9,11 +9,11 @@ import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 
-import { initDOM, getDocument, getWindow, hasTrackedTimerGlobals } from '../../lib/dom/index.js'
+import { initDOM, getDocument, getWindow, hasTrackedTimerGlobals } from '#lib/dom/index.js'
 import {
   findNearestPackageJson,
   resolveImportMapSpecifier,
-} from '../../lib/svelte/compile/resolveImportMap.js'
+} from '#lib/svelte/compile/resolveImportMap.js'
 import { compileSvelteWithWrite } from './compile/index.js'
 import { detectSvelteKitImports, needsSvelteKitContext } from './detect-sveltekit-imports.js'
 import { createContext, runWithContext } from './shims/$app/state.js'

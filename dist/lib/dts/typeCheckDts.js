@@ -89,13 +89,16 @@ const isInertAugmentation = (analysis, symbol) =>
   analysis.isModule && symbol.lines.some(pl => 'from' in pl && pl.from !== 'file')
 const renderProbeLine = (line, fileSpecifier) => {
   switch (line.kind) {
-    case 'importType':
+    case 'importType': {
       return `import type { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`
-    case 'importValue':
+    }
+    case 'importValue': {
       return `import { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`
-    case 'sideEffectImport':
+    }
+    case 'sideEffectImport': {
       return `import '${line.from}'`
-    case 'typeRef':
+    }
+    case 'typeRef': {
       if (line.via === 'globalThis') {
         return `type ${line.alias} = typeof globalThis.${line.target}`
       }
@@ -106,6 +109,7 @@ const renderProbeLine = (line, fileSpecifier) => {
         return `type ${line.alias} = ${target}<${Array.from({ length: line.arity }, () => 'any').join(', ')}>`
       }
       return `type ${line.alias} = ${target}`
+    }
   }
 }
 /**

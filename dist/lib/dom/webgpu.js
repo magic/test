@@ -126,25 +126,25 @@ const createFakeGPUTextureView = (descriptor = {}, texture = {}) =>
  */
 const createFakeGPUBuffer = (descriptor = {}) => {
   const size = descriptor.size ?? 0
-  let mapped = false
+  // let mapped = false
   const buffer = {
     size,
     usage: descriptor.usage ?? 0,
     label: descriptor.label ?? '',
     mapAsync() {
-      mapped = true
+      // mapped = true
       return Promise.resolve()
     },
     getMappedRange(byteOffset = 0, byteLength) {
-      mapped = true
+      // mapped = true
       return new ArrayBuffer(byteLength ?? size - byteOffset)
     },
-    unmap() {
-      mapped = false
-    },
-    destroy() {
-      mapped = false
-    },
+    // unmap() {
+    //   mapped = false
+    // },
+    // destroy() {
+    //   mapped = false
+    // },
   }
   return withFallback(buffer)
 }

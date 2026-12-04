@@ -6,11 +6,11 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import fs from '@magic/fs'
 import is from '@magic/types'
 
-import { initDOM } from '../../lib/dom/index.js'
+import { initDOM } from '#lib/dom/index.js'
 import {
   resolveSvelteOnlyExports,
   writeTempFile,
-} from '../../lib/svelte/compile/resolveSvelteOnlyExports.js'
+} from '#lib/svelte/compile/resolveSvelteOnlyExports.js'
 import { limitedPromiseAllSettled } from './limitedPromiseAllSettled.js'
 import { loadTestDefines, parseDefineValue } from './loadTestDefines.js'
 

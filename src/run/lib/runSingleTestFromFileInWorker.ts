@@ -2,7 +2,7 @@ import type { WrappedTest, TestResult } from '../../types.js'
 
 import is from '@magic/types'
 
-import { getTestKey } from '../../lib/index.js'
+import { getTestKey } from '#lib/index.js'
 import { createFailResult } from './createFailResult.js'
 import { hasTestProperties } from './hasTestProperties.js'
 import { runSingleTestInWorker } from './runSingleTestInWorker.js'
