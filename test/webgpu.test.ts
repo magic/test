@@ -1,3 +1,7 @@
+import type { TestCase } from '#src/types.js'
+
+import { has } from '#lib/has.js'
+import { is } from '#src/index.js'
 import {
   createFakeGPUQueue,
   createFakeWebGPUDevice,
@@ -12,63 +16,56 @@ import {
 
 export default [
   {
-    fn: () => {
-      // Verify all exports are functions / arrays
-      const exports = {
-        createFakeGPUQueue,
-        createFakeWebGPUDevice,
-        createFakeWebGPUAdapter,
-        createFakeWebGPU,
-        createFakeGPUCanvasContext,
-        getSharedFakeWebGPU,
-        initWebGPU,
-        FAKE_WEBGPU_FEATURES,
-        FAKE_WEBGPU_LIMITS,
-      }
-
-      Object.entries(exports).forEach(([name, fn]) => {
-        if (name.startsWith('FAKE_')) {
-          if (!Array.isArray(fn) && typeof fn !== 'object') {
-            throw new Error(`${name} is not an array or object`)
-          }
-        } else {
-          if (typeof fn !== 'function') {
-            throw new Error(`${name} is not a function`)
-          }
-        }
-      })
-      return true
-    },
+    fn: () => ({
+      createFakeGPUQueue,
+      createFakeWebGPUDevice,
+      createFakeWebGPUAdapter,
+      createFakeWebGPU,
+      createFakeGPUCanvasContext,
+      getSharedFakeWebGPU,
+      initWebGPU,
+      FAKE_WEBGPU_FEATURES,
+      FAKE_WEBGPU_LIMITS,
+    }),
+    expect: has.properties({
+      createFakeGPUQueue: is.fn,
+      createFakeWebGPUDevice: is.fn,
+      createFakeWebGPUAdapter: is.fn,
+      createFakeWebGPU: is.fn,
+      createFakeGPUCanvasContext: is.fn,
+      getSharedFakeWebGPU: is.fn,
+      initWebGPU: is.fn,
+      FAKE_WEBGPU_FEATURES: is.arr,
+      FAKE_WEBGPU_LIMITS: is.obj,
+    }),
     info: 'WebGPU exports are present and correct type',
   },
   {
     fn: () => {
-      // Call each factory to ensure they return objects
       const queue = createFakeGPUQueue()
       const device = createFakeWebGPUDevice()
       const adapter = createFakeWebGPUAdapter()
       const gpu = createFakeWebGPU()
-      const canvas = document.createElement('canvas')
-      const context = createFakeGPUCanvasContext(canvas)
+      const context = createFakeGPUCanvasContext(document.createElement('canvas'))
       const shared = getSharedFakeWebGPU()
-
-      // basic shape checks
-      if (typeof queue !== 'object' || queue === null) throw new Error('queue not object')
-      if (typeof device !== 'object' || device === null) throw new Error('device not object')
-      if (typeof adapter !== 'object' || adapter === null) throw new Error('adapter not object')
-      if (typeof gpu !== 'object' || gpu === null) throw new Error('gpu not object')
-      if (typeof context !== 'object' || context === null) throw new Error('context not object')
-      if (typeof shared !== 'object' || shared === null) throw new Error('shared not object')
-      return true
+      return { queue, device, adapter, gpu, context, shared }
     },
+    expect: has.properties({
+      queue: is.obj,
+      device: is.obj,
+      adapter: is.obj,
+      gpu: is.obj,
+      context: is.obj,
+      shared: is.obj,
+    }),
     info: 'WebGPU factory functions return objects',
   },
   {
     fn: () => {
-      // initWebGPU should not throw
       initWebGPU()
       return true
     },
+    expect: true,
     info: 'initWebGPU runs without error',
   },
-]
+] satisfies TestCase[]

@@ -1,5 +1,5 @@
 import type { Worker } from 'node:worker_threads'
-import type { TestCase, TestResult } from '#src/types.js'
+import type { TestCase } from '#src/types.js'
 
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'

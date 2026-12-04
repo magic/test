@@ -1,29 +1,19 @@
 import type { TestCase } from '#src/types.js'
 
 import { buildCoverageMap } from '#lib/coverage/index.js'
+import { is } from '#src/index.js'
 
 export default [
   {
-    fn: async () => {
-      // Verify buildCoverageMap is callable and returns a Promise
-      const opts = {
+    fn: () =>
+      buildCoverageMap({
         tempDir: '/tmp/nonexistent',
         cwd: '/tmp',
         include: ['src/**'],
         exclude: ['test/**'],
         extensions: ['.js', '.ts'],
-      }
-      const result = buildCoverageMap(opts)
-      if (!result || typeof result.then !== 'function') {
-        throw new Error('buildCoverageMap should return a Promise')
-      }
-      const coverageMap = await result
-      if (!(coverageMap instanceof Map)) {
-        throw new Error('buildCoverageMap should return a Map')
-      }
-      return true
-    },
-    expect: true,
-    info: 'buildCoverageMap works correctly',
+      }),
+    expect: (map: unknown) => is.instance(map, Map),
+    info: 'buildCoverageMap resolves to a coverage Map',
   },
 ] satisfies TestCase[]

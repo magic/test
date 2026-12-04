@@ -1,12 +1,14 @@
+import type { TestCase } from '#src/types.js'
+
 import { Worker } from 'node:worker_threads'
 
 export default [
   {
     fn: async () => {
       const worker = new Worker(new URL('./.fixtures/workerScript.mjs', import.meta.url))
-      await new Promise<void>(resolve => worker.on('exit', resolve))
-      return true
+      return new Promise<number>(resolve => worker.on('exit', code => resolve(code)))
     },
-    info: 'spawns a worker and waits for exit',
+    expect: 0,
+    info: 'spawns a worker and waits for a clean exit (code 0)',
   },
-]
+] satisfies TestCase[]

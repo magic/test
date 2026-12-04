@@ -1,3 +1,7 @@
+import type { TestCase } from '#src/types.js'
+
+import { has } from '#lib/has.js'
+import { is } from '#src/index.js'
 import {
   enableTracing,
   disableTracing,
@@ -14,50 +18,56 @@ import {
 
 export default [
   {
-    fn: () => {
-      // Verify exports are functions
-      const exports = {
-        enableTracing,
-        disableTracing,
-        isTracingEnabled,
-        resetTraces,
-        traceStart,
-        traceEnd,
-        traceAsync,
-        printTraceSummary,
-        isTraceEnabled,
-        getTraceSummary,
-        getTraceData,
-      }
-      Object.entries(exports).forEach(([name, fn]) => {
-        if (typeof fn !== 'function') {
-          throw new Error(`${name} is not a function`)
-        }
-      })
-      return true
-    },
+    fn: () => ({
+      enableTracing,
+      disableTracing,
+      isTracingEnabled,
+      resetTraces,
+      traceStart,
+      traceEnd,
+      traceAsync,
+      printTraceSummary,
+      isTraceEnabled,
+      getTraceSummary,
+      getTraceData,
+    }),
+    expect: has.properties({
+      enableTracing: is.fn,
+      disableTracing: is.fn,
+      isTracingEnabled: is.fn,
+      resetTraces: is.fn,
+      traceStart: is.fn,
+      traceEnd: is.fn,
+      traceAsync: is.fn,
+      printTraceSummary: is.fn,
+      isTraceEnabled: is.fn,
+      getTraceSummary: is.fn,
+      getTraceData: is.fn,
+    }),
     info: 'timing exports are functions',
   },
   {
     fn: () => {
-      // Basic sync calls
       enableTracing()
-      if (!isTracingEnabled()) throw new Error('tracing not enabled')
+      const enabled = isTracingEnabled()
       const id = traceStart('test')
-      if (typeof id !== 'string') throw new Error('traceStart did not return string')
       const duration = traceEnd(id)
-      if (typeof duration !== 'number' && duration !== undefined)
-        throw new Error('traceEnd did not return number or undefined')
       printTraceSummary()
       const summary = getTraceSummary()
-      if (typeof summary !== 'object') throw new Error('getTraceSummary not object')
       const data = getTraceData()
-      if (typeof data !== 'object') throw new Error('getTraceData not object')
       disableTracing()
-      if (isTracingEnabled()) throw new Error('tracing still enabled')
+      const disabled = isTracingEnabled()
       resetTraces()
-      return true
+      return { enabled, id, duration, summary, data, disabled }
     },
+    expect: has.properties({
+      enabled: true,
+      id: is.str,
+      duration: is.num,
+      summary: is.arr,
+      data: is.arr,
+      disabled: false,
+    }),
     info: 'timing sync functions work',
   },
-]
+] satisfies TestCase[]

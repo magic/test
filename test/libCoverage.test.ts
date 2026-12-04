@@ -1,4 +1,5 @@
 import * as lib from '#src/index.js'
+import { is, has } from '#src/index.js'
 
 export default [
   {
@@ -37,13 +38,13 @@ export default [
     info: 'ERRORS.E_EMPTY_SUITE constant exists',
   },
   {
-    fn: () => lib.createError('E_TEST_NO_FN', new Error('test fn')),
-    expect: lib.createError,
-    info: 'createError is a function',
+    fn: () => lib.createError('E_TEST_NO_FN', 'test fn'),
+    expect: [is.error, has.property('code', 'E_TEST_NO_FN')],
+    info: 'createError returns an error with the given code',
   },
   {
-    fn: () => lib.version(),
-    expect: [],
-    info: 'version returns array (empty when called without args)',
+    fn: () => lib.version({}, {}),
+    expect: is.arr,
+    info: 'version returns an array (empty for empty lib and spec)',
   },
 ]

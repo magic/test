@@ -1,14 +1,12 @@
+import type { TestCase } from '#src/types.js'
+
+import { is } from '#src/index.js'
 import { compileSvelte } from '#src/lib/svelte/compile/compileSvelte.js'
 
 export default [
   {
-    fn: async () => {
-      // Verify compileSvelte is a function
-      if (typeof compileSvelte !== 'function') {
-        throw new Error('compileSvelte is not a function')
-      }
-      return true
-    },
+    fn: () => compileSvelte,
+    expect: is.fn,
     info: 'compileSvelte is a function',
   },
-]
+] satisfies TestCase[]

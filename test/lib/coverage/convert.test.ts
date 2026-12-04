@@ -5,6 +5,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { convertScript, mergeFileCoverage } from '#lib/coverage/convert.js'
+import { has } from '#lib/has.js'
+import { is } from '#src/index.js'
+
+const nonEmptyObject = (v: unknown): boolean => is.objectNative(v) && Object.keys(v).length > 0
 
 export default [
   {
@@ -31,24 +35,7 @@ export default [
         },
       })
 
-      if (!Array.isArray(result) || result.length === 0) {
-        throw new Error('Expected convertScript to return an array')
-      }
-
-      if (result.length === 0) {
-        throw new Error('Expected at least one FileCoverage in result')
-      }
-
-      const firstCoverage = result[0]
-      if (!firstCoverage || !firstCoverage.path || typeof firstCoverage.s !== 'object') {
-        throw new Error('Expected valid FileCoverage object')
-      }
-
-      const fnMap = firstCoverage.fnMap
-      if (Object.keys(fnMap).length === 0) {
-        throw new Error('Expected at least one function in fnMap')
-      }
-
+      // cleanup any files convertScript may have written
       const testFilePath = '/tmp/proj/src/test.js'
       if (fs.existsSync(testFilePath)) {
         fs.unlinkSync(testFilePath)
@@ -57,9 +44,16 @@ export default [
       if (fs.existsSync(tempDir)) {
         fs.rmSync(tempDir, { recursive: true, force: true })
       }
-      return true
+      return result
     },
-    expect: true,
+    expect: [
+      is.arr,
+      has.at(0, [
+        has.property('path', is.str),
+        has.property('s', is.obj),
+        has.property('fnMap', nonEmptyObject),
+      ]),
+    ],
     info: 'convertScript converts V8ScriptCoverage to FileCoverage with proper properties',
   },
   {
@@ -93,24 +87,12 @@ export default [
           return ''
         },
       })
-
-      if (!Array.isArray(result) || result.length === 0) {
-        throw new Error('Expected convertScript to return an array with source map')
-      }
-
-      const firstCoverage = result[0]
-      if (!firstCoverage || !firstCoverage.path || !firstCoverage.path.includes('main.ts')) {
-        throw new Error('Expected FileCoverage path to include main.ts')
-      }
-
-      const s = firstCoverage.s
-      if (typeof s !== 'object' || Object.keys(s).length === 0) {
-        throw new Error('Expected statement coverage')
-      }
-
-      return true
+      return result[0] ?? null
     },
-    expect: true,
+    expect: has.properties({
+      path: has.string('main.ts'),
+      s: nonEmptyObject,
+    }),
     info: 'convertScript works with source map',
   },
   {
@@ -138,23 +120,9 @@ export default [
           return ''
         },
       })
-
-      if (!Array.isArray(result) || result.length === 0) {
-        throw new Error('Expected convertScript to return an array with block coverage')
-      }
-
-      const firstCoverage = result[0]
-      if (!firstCoverage) {
-        throw new Error('Expected FileCoverage object')
-      }
-      const branchMap = firstCoverage.branchMap
-      if (Object.keys(branchMap).length === 0) {
-        throw new Error('Expected branch coverage in branchMap')
-      }
-
-      return true
+      return result[0] ?? null
     },
-    expect: true,
+    expect: has.property('branchMap', nonEmptyObject),
     info: 'convertScript handles block coverage with branches',
   },
   {
@@ -183,18 +151,9 @@ export default [
       const map = new Map()
       mergeFileCoverage(map, fc1)
       mergeFileCoverage(map, fc2)
-
-      const merged = map.get('/tmp/test.js')
-      if (!merged) {
-        throw new Error('Expected merged coverage')
-      }
-      if (merged.s['0'] !== 3) {
-        throw new Error(`Expected merged count 3, got ${merged.s['0']}`)
-      }
-
-      return true
+      return map.get('/tmp/test.js')
     },
-    expect: true,
+    expect: [is.obj, has.property('s', has.property('0', 3))],
     info: 'mergeFileCoverage merges coverage counts correctly',
   },
   {
@@ -223,21 +182,9 @@ export default [
       const map = new Map()
       mergeFileCoverage(map, fcReal)
       mergeFileCoverage(map, fcEmpty)
-
-      const merged = map.get('/tmp/real.js')
-      if (!merged) {
-        throw new Error('Expected merged coverage')
-      }
-      if (merged.s['0'] !== 5) {
-        throw new Error(`Expected count 5 after empty merge, got ${merged.s['0']}`)
-      }
-      if (merged.all !== false) {
-        throw new Error('Expected all=false after merging real then empty')
-      }
-
-      return true
+      return map.get('/tmp/real.js')
     },
-    expect: true,
+    expect: has.properties({ all: false, s: has.property('0', 5) }),
     info: 'mergeFileCoverage ignores empty report when real coverage exists',
   },
 ] satisfies TestCase[]

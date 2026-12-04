@@ -1,10 +1,14 @@
+import type { TestCase } from '#src/types.js'
+
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { has } from '#lib/has.js'
 import { acquireLock } from '#lib/svelte/compile/acquireLock.js'
 import { computeTempPath, writeTempFile } from '#lib/svelte/compile/tempFiles.js'
 import { CACHE_DIR, getCwd } from '#src/constants.js'
+import { is } from '#src/index.js'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -22,17 +26,15 @@ export default {
       fn: async () => {
         // acquireLock resolves a release function; releasing (even twice) is safe
         const release = await acquireLock(`${base}/lock-a`)
-        if (typeof release !== 'function') {
-          throw new Error('acquireLock did not return a release function')
-        }
         release()
         release()
         // the path is usable again after release
         const release2 = await acquireLock(`${base}/lock-a`)
         release2()
-        return true
+        return { release, release2 }
       },
-      info: 'acquireLock returns an idempotent release function',
+      expect: has.properties({ release: is.fn, release2: is.fn }),
+      info: 'acquireLock returns an idempotent release function and the path is re-acquirable after release',
     },
     {
       fn: async () => {
@@ -46,12 +48,10 @@ export default {
             }),
           ),
         )
-        if (!results.every(Boolean)) {
-          throw new Error('concurrent acquireLock calls did not all resolve')
-        }
         await sleep(10)
-        return true
+        return results
       },
+      expect: [is.arr, is.len.eq(3), has.at(0, true), has.at(1, true), has.at(2, true)],
       info: 'acquireLock never deadlocks concurrent acquirers',
     },
     {
@@ -63,50 +63,27 @@ export default {
         const elapsed = Date.now() - start
         releaseA()
         releaseB()
-        if (elapsed > 100) {
-          throw new Error(`unrelated locks blocked each other (${elapsed}ms)`)
-        }
-        return true
+        return elapsed
       },
+      expect: (ms: number) => is.number(ms) && is.lte(ms, 100),
       info: 'acquireLock does not block across different paths',
     },
     {
-      fn: () => {
-        const inside = path.join(getCwd(), 'src', 'lib', 'svelte', 'x.svelte')
-        const temp = computeTempPath(inside)
-        if (!temp.startsWith(path.join(getCwd(), CACHE_DIR))) {
-          throw new Error(`temp path not anchored to CACHE_DIR: ${temp}`)
-        }
-        if (!temp.endsWith('.mjs')) {
-          throw new Error(`temp path missing .mjs suffix: ${temp}`)
-        }
-        return true
-      },
+      fn: () => computeTempPath(path.join(getCwd(), 'src', 'lib', 'svelte', 'x.svelte')),
+      expect: [has.start(path.join(getCwd(), CACHE_DIR)), has.end('.mjs')],
       info: 'computeTempPath anchors project files under CACHE_DIR with .mjs',
     },
     {
-      fn: () => {
-        const nmPath = '/proj/node_modules/pkg/lib/thing.svelte'
-        const temp = computeTempPath(nmPath)
-        if (!temp.includes('node_modules_processed')) {
-          throw new Error(`node_modules path not mirrored: ${temp}`)
-        }
-        if (!temp.endsWith(path.join('pkg', 'lib', 'thing.svelte'))) {
-          throw new Error(`unexpected node_modules mirror path: ${temp}`)
-        }
-        return true
-      },
+      fn: () => computeTempPath('/proj/node_modules/pkg/lib/thing.svelte'),
+      expect: [
+        has.string('node_modules_processed'),
+        has.end(path.join('pkg', 'lib', 'thing.svelte')),
+      ],
       info: 'computeTempPath mirrors node_modules files into node_modules_processed',
     },
     {
-      fn: () => {
-        const outsidePath = path.join(os.tmpdir(), 'outside-project.svelte')
-        const temp = computeTempPath(outsidePath)
-        if (!temp.includes('outside')) {
-          throw new Error(`outside file not anchored: ${temp}`)
-        }
-        return true
-      },
+      fn: () => computeTempPath(path.join(os.tmpdir(), 'outside-project.svelte')),
+      expect: has.string('outside'),
       info: 'computeTempPath anchors files outside the project via outside/ prefix',
     },
     {
@@ -118,16 +95,13 @@ export default {
           writeTempFile(source, 'DUPLICATE-CODE'),
           writeTempFile(source, 'DUPLICATE-CODE'),
         ])
-        if (a !== b) {
-          throw new Error(`concurrent writeTempFile returned different paths: ${a} vs ${b}`)
-        }
-        const content = await fs.promises.readFile(a, 'utf-8')
-        if (content !== 'DUPLICATE-CODE') {
-          throw new Error(`wrong temp file content: ${content}`)
-        }
-        return true
+        return { a, b, content: await fs.promises.readFile(a, 'utf-8') }
       },
+      expect: [
+        has.properties({ content: 'DUPLICATE-CODE' }),
+        (v: { a: string; b: string }) => v.a === v.b,
+      ],
       info: 'writeTempFile dedups concurrent writes for the same source',
     },
-  ],
+  ] satisfies TestCase[],
 }

@@ -1,37 +1,34 @@
 import type { TestCase } from '#src/types.js'
 
 import { globToRegExp } from '#lib/coverage/filter.js'
+import { has } from '#lib/has.js'
+import { is } from '#src/index.js'
 
 export default [
   {
+    fn: () => globToRegExp('**/*.js'),
+    expect: (re: unknown) =>
+      is.instance(re, RegExp) &&
+      (re as RegExp).test('foo.js') &&
+      (re as RegExp).test('src/lib/foo.js') &&
+      !(re as RegExp).test('src/lib/foo.ts'),
+    info: 'globToRegExp compiles **/*.js to a RegExp matching .js files at any depth',
+  },
+  {
     fn: () => {
-      // Test globToRegExp
-      const re1 = globToRegExp('**/*.js')
-      if (!(re1 instanceof RegExp)) {
-        throw new Error('globToRegExp should return a RegExp')
+      const srcTs = globToRegExp('src/**/*.ts')
+      const anyTs = globToRegExp('**/*.ts')
+      return {
+        srcMatchesDeep: srcTs.test('src/lib/thing.ts'),
+        srcRejectsRoot: !srcTs.test('lib/thing.ts'),
+        anyMatchesTop: anyTs.test('thing.ts'),
       }
-
-      // Test globToRegExp with special characters
-      const re2 = globToRegExp('**/*.ts')
-      if (!(re2 instanceof RegExp)) {
-        throw new Error('globToRegExp should return a RegExp')
-      }
-
-      // Test globToRegExp with special characters
-      const re3 = globToRegExp('src/**/*.js')
-      if (!(re3 instanceof RegExp)) {
-        throw new Error('globToRegExp should return a RegExp')
-      }
-
-      // Test globToRegExp with special characters
-      const re4 = globToRegExp('src/**/*.ts')
-      if (!(re4 instanceof RegExp)) {
-        throw new Error('globToRegExp should return a RegExp')
-      }
-
-      return true
     },
-    expect: true,
-    info: 'globToRegExp works correctly',
+    expect: has.properties({
+      srcMatchesDeep: true,
+      srcRejectsRoot: true,
+      anyMatchesTop: true,
+    }),
+    info: 'globToRegExp honors literal path prefixes',
   },
 ] satisfies TestCase[]

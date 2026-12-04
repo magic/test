@@ -1,7 +1,10 @@
+import type { TestCase } from '#src/types.js'
+
+import { is } from '#src/index.js'
+
 export default [
   {
     fn: async () => {
-      // Exercise each docsrc page's View function and ensure it returns a non‑empty array.
       const pageModules = [
         // getting-started
         await import('../docsrc/pages/getting-started.js'),
@@ -18,20 +21,17 @@ export default [
         // error-codes-quicklook
         await import('../docsrc/pages/error-codes-quicklook.js'),
       ]
-
-      // Verify each page returns an array with at least one element.
-      pageModules.forEach((mod, i) => {
-        const View = mod.View
-        if (typeof View !== 'function') {
-          throw new Error(`Page ${i + 1} missing View export`)
-        }
-        const pageElements = View()
-        if (!Array.isArray(pageElements) || pageElements.length === 0) {
-          throw new Error(`Page ${i + 1} returned empty or non-array`)
+      return pageModules.map(mod => {
+        const view = mod.View
+        const elements = is.fn(view) ? view() : null
+        return {
+          viewIsFn: is.fn(view),
+          elementCount: is.arr(elements) ? elements.length : -1,
         }
       })
-      return true
     },
-    info: 'Executes each docsrc page View and ensures a non‑empty result array',
+    expect: (pages: Array<{ viewIsFn: boolean; elementCount: number }>) =>
+      is.len.eq(7)(pages) && pages.every(p => p.viewIsFn && is.gt(p.elementCount, 0)),
+    info: 'Executes each docsrc page View and ensures a non-empty result array',
   },
-]
+] satisfies TestCase[]

@@ -1,26 +1,26 @@
+import type { TestCase } from '#src/types.js'
+
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { has } from '#lib/has.js'
+import { is } from '#src/index.js'
 import { compileSvelte } from '#src/lib/svelte/compile/compileSvelte.js'
 
 export default [
   {
     fn: async () => {
-      // Create a temporary .svelte file with simple content
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'svelte-compile-'))
       const filePath = path.join(dir, 'Test.svelte')
       fs.writeFileSync(filePath, '<h1>hi</h1>')
-
       try {
-        const result = await compileSvelte(filePath)
-        if (typeof result.js !== 'string') throw new Error('result.js is not a string')
-        // css may be null or an object; both acceptable
-        return true
+        return await compileSvelte(filePath)
       } finally {
         fs.rmSync(dir, { recursive: true, force: true })
       }
     },
-    info: 'compileSvelte compiles a simple .svelte file',
+    expect: has.properties({ js: is.str }),
+    info: 'compileSvelte compiles a simple .svelte file and returns a js string',
   },
-]
+] satisfies TestCase[]
