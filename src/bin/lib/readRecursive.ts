@@ -109,6 +109,51 @@ type ReadResult = {
   fileCount: number
 }
 
+type LoadError = { file: string; error: Error }
+
+/**
+ * Inject vite/test defines into globalThis for a file before import
+ */
+const applyTestDefines = async (
+  filePath: string,
+  testDefines: Record<string, unknown>,
+): Promise<void> => {
+  const { getViteDefine } = await import('../../lib/svelte/viteConfig/index.js')
+  const defines = {
+    ...(await getViteDefine(filePath)),
+    ...testDefines,
+  }
+  const g = globalThis as Record<string, unknown>
+  for (const [key, value] of Object.entries(defines)) {
+    g[key] = typeof value === 'string' ? parseDefineValue(value) : value
+  }
+}
+
+/**
+ * Log test-file load errors without throwing - the run continues with the
+ * tests that loaded successfully
+ */
+const reportLoadErrors = (errors: LoadError[]): void => {
+  if (errors.length === 0) {
+    return
+  }
+  const errorMessages = errors
+    .map(e => {
+      const code = (e.error as { code?: string }).code
+        ? ` [${(e.error as { code?: string }).code}]`
+        : ''
+      return `${e.file}${code}: ${e.error.message}`
+    })
+    .join('\n')
+  console.error(`${errors.length} test file(s) failed to load (continuing): ${errorMessages}`)
+  if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
+    for (const e of errors) {
+      console.error('--- error details for', e.file, '---')
+      console.error(e.error)
+    }
+  }
+}
+
 const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promise<ReadResult> => {
   const testDir = path.join(process.cwd(), 'test')
   const targetDir = path.join(testDir, dir)
@@ -126,8 +171,6 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
     indexFilePath = indexFileTsPath
   }
 
-  const { getViteDefine } = await import('../../lib/svelte/viteConfig/index.js')
-
   const testDefines = await loadTestDefines(process.cwd())
 
   let processedCount = 0
@@ -137,14 +180,7 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
     const fileP = indexFilePath.replace(testDir, '')
     const importPath = pathToFileURL(indexFilePath).href
     try {
-      const defines = {
-        ...(await getViteDefine(indexFilePath)),
-        ...testDefines,
-      }
-      const g = globalThis as Record<string, unknown>
-      for (const [key, value] of Object.entries(defines)) {
-        g[key] = typeof value === 'string' ? parseDefineValue(value) : value
-      }
+      await applyTestDefines(indexFilePath, testDefines)
 
       const imported = await importFile(importPath)
       tests[fileP] = imported as TestCollection
@@ -209,14 +245,7 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
         const fileP = filePath.replace(testDir, '')
 
         try {
-          const defines = {
-            ...(await getViteDefine(filePath)),
-            ...testDefines,
-          }
-          const g = globalThis as Record<string, unknown>
-          for (const [key, value] of Object.entries(defines)) {
-            g[key] = typeof value === 'string' ? parseDefineValue(value) : value
-          }
+          await applyTestDefines(filePath, testDefines)
 
           const test = await importFile(filePath)
           processedCount++
@@ -266,27 +295,11 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
     }
   }
 
-  if (errors.length > 0) {
-    // Log errors but don't throw - continue with tests that loaded successfully
-    const errorMessages = errors
-      .map(e => {
-        const code = (e.error as { code?: string }).code
-          ? ` [${(e.error as { code?: string }).code}]`
-          : ''
-        return `${e.file}${code}: ${e.error.message}`
-      })
-      .join('\n')
-    console.error(`${errors.length} test file(s) failed to load (continuing): ${errorMessages}`)
-    if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
-      for (const e of errors) {
-        console.error('--- error details for', e.file, '---')
-        console.error(e.error)
-      }
-    }
-  }
+  reportLoadErrors(errors)
 
   return { tests, fileCount: processedCount }
 }
+
 
 export const readRecursive = async (
   dir = '',
