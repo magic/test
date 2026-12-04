@@ -150,7 +150,13 @@ const renderProbeLine = (line: ProbeLine, fileSpecifier: string): string => {
       if (line.via === 'globalThis') {
         return `type ${line.alias} = typeof globalThis.${line.target}`
       }
-      return `type ${line.alias} = ${line.value ? `typeof ${line.target}` : line.target}`
+      const target = line.value ? `typeof ${line.target}` : line.target
+      // Reference generics with `any` placeholders so they can be probed
+      // without concrete type arguments (no TS2314 error for generic types).
+      if (!line.value && line.arity) {
+        return `type ${line.alias} = ${target}<${Array.from({ length: line.arity }, () => 'any').join(', ')}>`
+      }
+      return `type ${line.alias} = ${target}`
   }
 }
 
