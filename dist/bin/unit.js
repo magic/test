@@ -11,7 +11,7 @@ import { sweepStaleManifest } from '../lib/caches/persistentCache.js'
 import { releaseDomHandles } from '../lib/dom/globals.js'
 import { buildDtsTestSuites } from '../lib/dts/index.js'
 import { run, abort } from '../run.js'
-import { maybeInjectMagic, readRecursive, resetVisitedDirs } from './lib/index.js'
+import { maybeInjectMagic, readRecursive, readTestPaths, resetVisitedDirs } from './lib/index.js'
 import { prewarmComponentGraphs } from './lib/prewarmComponents.js'
 // Create globalStartTime BEFORE anything else for accurate total timing
 const globalStartTime = log.hrtime()
@@ -55,6 +55,24 @@ export const getDtsExcludes = () => {
     return []
   }
 }
+/**
+ * Parse MAGIC_TEST_PATHS (JSON array of CLI --filter paths) set by the t.ts
+ * CLI. When non-empty, test collection is restricted to these files/dirs.
+ * Invalid/absent values yield an empty list (full-suite behavior).
+ */
+export const getTestPaths = () => {
+  const raw = process.env.MAGIC_TEST_PATHS
+  if (!raw) {
+    return []
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    log.warn(`Invalid MAGIC_TEST_PATHS, ignoring: ${raw}`)
+    return []
+  }
+}
 const init = async () => {
   try {
     // Consume the sharding IPC env vars (set by the t.ts CLI for this
@@ -74,25 +92,43 @@ const init = async () => {
     void sweepStaleManifest().catch(() => undefined)
     // Progress tracking for test collection
     let testFileCount = 0
-    const tests = await readRecursive('', count => {
+    const onProgress = count => {
       if (count > testFileCount) {
         testFileCount = count
         process.stdout.write(`\rCollecting tests: ${count} files processed`)
       }
-    })
-    // Inject virtual .d.ts type-check suites (one test per declared symbol
-    // plus a "file compiles" test per declaration file) so `npm run test`
-    // also verifies the package's declaration files automatically.
-    // Disable with MAGIC_TEST_SKIP_DTS_TESTS=1.
-    if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
-      try {
-        const dtsSuites = await buildDtsTestSuites(process.cwd(), getDtsExcludes())
-        for (const [key, suite] of Object.entries(dtsSuites)) {
-          tests[key] = suite
+    }
+    // --filter selection: collect only the given files/dirs and skip the
+    // auto-generated .d.ts type-check suites (they are keyed on dist/ paths
+    // and would defeat a single-file run)
+    const testPaths = getTestPaths()
+    let tests
+    if (testPaths.length > 0) {
+      const selected = await readTestPaths(testPaths, onProgress)
+      tests = selected.tests
+      // progress callbacks report per-root counters; use the summed count
+      testFileCount = selected.fileCount
+      process.stdout.write('\r' + ' '.repeat(50) + '\r')
+      if (Object.keys(tests).length === 0) {
+        log.error(`NO tests matched: ${testPaths.join(', ')}`)
+        process.exit(1)
+      }
+    } else {
+      tests = await readRecursive('', onProgress)
+      // Inject virtual .d.ts type-check suites (one test per declared symbol
+      // plus a "file compiles" test per declaration file) so `npm run test`
+      // also verifies the package's declaration files automatically.
+      // Disable with MAGIC_TEST_SKIP_DTS_TESTS=1.
+      if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
+        try {
+          const dtsSuites = await buildDtsTestSuites(process.cwd(), getDtsExcludes())
+          for (const [key, suite] of Object.entries(dtsSuites)) {
+            tests[key] = suite
+          }
+        } catch (e) {
+          // d.ts test generation must never break test collection
+          console.error('Failed to generate .d.ts type tests:', e)
         }
-      } catch (e) {
-        // d.ts test generation must never break test collection
-        console.error('Failed to generate .d.ts type tests:', e)
       }
     }
     // Clear the progress line

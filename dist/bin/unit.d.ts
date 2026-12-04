@@ -11,5 +11,11 @@ export declare const getShardConfig: () => {
  * type-check suites. Invalid/absent values yield an empty list.
  */
 export declare const getDtsExcludes: () => string[]
+/**
+ * Parse MAGIC_TEST_PATHS (JSON array of CLI --filter paths) set by the t.ts
+ * CLI. When non-empty, test collection is restricted to these files/dirs.
+ * Invalid/absent values yield an empty list (full-suite behavior).
+ */
+export declare const getTestPaths: () => string[]
 export declare const handleError: (error: Error | string) => void
 export declare const shutdown: () => Promise<never>

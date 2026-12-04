@@ -101,6 +101,42 @@ const visitedDirs = new Set()
 export const resetVisitedDirs = () => {
   visitedDirs.clear()
 }
+/**
+ * Inject vite/test defines into globalThis for a file before import
+ */
+const applyTestDefines = async (filePath, testDefines) => {
+  const { getViteDefine } = await import('../../lib/svelte/viteConfig/index.js')
+  const defines = {
+    ...(await getViteDefine(filePath)),
+    ...testDefines,
+  }
+  const g = globalThis
+  for (const [key, value] of Object.entries(defines)) {
+    g[key] = typeof value === 'string' ? parseDefineValue(value) : value
+  }
+}
+/**
+ * Log test-file load errors without throwing - the run continues with the
+ * tests that loaded successfully
+ */
+const reportLoadErrors = errors => {
+  if (errors.length === 0) {
+    return
+  }
+  const errorMessages = errors
+    .map(e => {
+      const code = e.error.code ? ` [${e.error.code}]` : ''
+      return `${e.file}${code}: ${e.error.message}`
+    })
+    .join('\n')
+  console.error(`${errors.length} test file(s) failed to load (continuing): ${errorMessages}`)
+  if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
+    for (const e of errors) {
+      console.error('--- error details for', e.file, '---')
+      console.error(e.error)
+    }
+  }
+}
 const readRecursiveImpl = async (dir = '', onProgress) => {
   const testDir = path.join(process.cwd(), 'test')
   const targetDir = path.join(testDir, dir)
@@ -113,7 +149,6 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
   if (await fs.exists(indexFileTsPath)) {
     indexFilePath = indexFileTsPath
   }
-  const { getViteDefine } = await import('../../lib/svelte/viteConfig/index.js')
   const testDefines = await loadTestDefines(process.cwd())
   let processedCount = 0
   if (await fs.exists(indexFilePath)) {
@@ -121,14 +156,7 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
     const fileP = indexFilePath.replace(testDir, '')
     const importPath = pathToFileURL(indexFilePath).href
     try {
-      const defines = {
-        ...(await getViteDefine(indexFilePath)),
-        ...testDefines,
-      }
-      const g = globalThis
-      for (const [key, value] of Object.entries(defines)) {
-        g[key] = typeof value === 'string' ? parseDefineValue(value) : value
-      }
+      await applyTestDefines(indexFilePath, testDefines)
       const imported = await importFile(importPath)
       tests[fileP] = imported
       processedCount = 1
@@ -184,14 +212,7 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
         }
         const fileP = filePath.replace(testDir, '')
         try {
-          const defines = {
-            ...(await getViteDefine(filePath)),
-            ...testDefines,
-          }
-          const g = globalThis
-          for (const [key, value] of Object.entries(defines)) {
-            g[key] = typeof value === 'string' ? parseDefineValue(value) : value
-          }
+          await applyTestDefines(filePath, testDefines)
           const test = await importFile(filePath)
           processedCount++
           if (onProgress) {
@@ -235,23 +256,61 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
       }
     }
   }
-  if (errors.length > 0) {
-    // Log errors but don't throw - continue with tests that loaded successfully
-    const errorMessages = errors
-      .map(e => {
-        const code = e.error.code ? ` [${e.error.code}]` : ''
-        return `${e.file}${code}: ${e.error.message}`
-      })
-      .join('\n')
-    console.error(`${errors.length} test file(s) failed to load (continuing): ${errorMessages}`)
-    if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
-      for (const e of errors) {
-        console.error('--- error details for', e.file, '---')
-        console.error(e.error)
-      }
-    }
-  }
+  reportLoadErrors(errors)
   return { tests, fileCount: processedCount }
+}
+/**
+ * Import a single explicitly selected test file (via --filter) using the same
+ * keying/defines logic as the directory walk
+ */
+export const readSingleTestFile = async (absFilePath, onProgress) => {
+  const testDir = path.join(process.cwd(), 'test')
+  const fileP = absFilePath.replace(testDir, '')
+  const tests = {}
+  const errors = []
+  let processedCount = 0
+  const testDefines = await loadTestDefines(process.cwd())
+  try {
+    await applyTestDefines(absFilePath, testDefines)
+    const test = await importFile(absFilePath)
+    if (test !== undefined) {
+      tests[fileP] = test
+      processedCount = 1
+    }
+  } catch (err) {
+    const error = is.error(err) ? err : new Error(String(err))
+    errors.push({ file: fileP, error })
+  }
+  if (onProgress) {
+    onProgress(processedCount)
+  }
+  reportLoadErrors(errors)
+  return { tests, fileCount: processedCount }
+}
+/**
+ * Collect tests from explicit --filter paths (files and/or dirs under
+ * test/). Directory roots recurse like a normal walk (including the
+ * index.js/ts shortcut); file roots import that single file.
+ */
+export const readTestPaths = async (filePaths, onProgress) => {
+  const testDir = path.join(process.cwd(), 'test')
+  let tests = {}
+  let fileCount = 0
+  for (const p of filePaths) {
+    const abs = path.isAbsolute(p) ? path.resolve(p) : path.resolve(process.cwd(), p)
+    let stat
+    try {
+      stat = await fs.stat(abs)
+    } catch {
+      continue
+    }
+    const result = stat.isDirectory()
+      ? await readRecursiveImpl(path.relative(testDir, abs), onProgress)
+      : await readSingleTestFile(abs, onProgress)
+    tests = { ...tests, ...result.tests }
+    fileCount += result.fileCount
+  }
+  return { tests, fileCount }
 }
 export const readRecursive = async (dir = '', onProgress) => {
   const result = await readRecursiveImpl(dir, onProgress)

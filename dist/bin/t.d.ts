@@ -8,6 +8,15 @@ export interface BuildUnitCommandProps {
   /** run via `node --test node-test-runner.js` instead of `node unit.js` */
   native?: boolean
 }
+/**
+ * Normalize + validate --filter paths against cwd. Throws on the first
+ * invalid path (the CLI logs the message and exits 1).
+ *
+ * - resolves relative paths against cwd (absolute paths pass through)
+ * - paths must exist and live inside {cwd}/test
+ * - file paths must be .ts/.js/.mjs (not .d.ts)
+ */
+export declare const normalizeFilterPaths: (values: string[], cwd: string) => string[]
 /** coverage runtime options, applied by t.ts around the unit.js child */
 export interface CoverageRuntimeOptions {
   /** directory V8 coverage data is written to (NODE_V8_COVERAGE) */
