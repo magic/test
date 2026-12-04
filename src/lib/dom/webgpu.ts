@@ -18,6 +18,8 @@
  * on output.
  */
 
+import is from '@magic/types'
+
 export type FakeGPUObject = Record<string | number, unknown>
 
 type GPUAdapterInfo = {
@@ -109,7 +111,7 @@ const withFallback = <T extends FakeGPUObject>(target: T): T =>
       if (prop in t) {
         return (t as Record<PropertyKey, unknown>)[prop]
       }
-      if (typeof prop === 'string' && prop !== 'then') {
+      if (is.string(prop) && prop !== 'then') {
         return () => {}
       }
       return undefined
@@ -592,7 +594,7 @@ export const initWebGPU = (): void => {
     })
   }
 
-  if (typeof HTMLCanvasElement === 'undefined') {
+  if (is.undefined(HTMLCanvasElement)) {
     return
   }
   type FakeCanvasProto = {

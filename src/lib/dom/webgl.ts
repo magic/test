@@ -10,11 +10,13 @@
  * construction and GL call paths, not for asserting on output.
  */
 
+import is from '@magic/types'
+
 type GLSentinel = { __gl: string; toString(): string }
 
 const paramName = (p: unknown): string => {
-  if (p && typeof p === 'object' && '__gl' in p && typeof (p as GLSentinel).__gl === 'string') {
-    return (p as GLSentinel).__gl
+  if (is.objectNative(p) && '__gl' in p && is.string(p.__gl)) {
+    return p.__gl
   }
   return String(p)
 }
@@ -68,7 +70,7 @@ export const createFakeWebGL2Context = (canvas: HTMLCanvasElement): WebGL2Render
       if (prop === 'canvas') {
         return canvas
       }
-      if (typeof prop !== 'string') {
+      if (!is.string(prop)) {
         return undefined
       }
       // never thenable: awaiting a context must not hang

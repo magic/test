@@ -3,6 +3,8 @@ import type { DtsCheckResult } from './typeCheckDts.js'
 
 import path from 'node:path'
 
+import is from '@magic/types'
+
 import { collectDtsFiles } from './collectDtsFiles.js'
 import { checkDtsFile, summarizeErrors } from './typeCheckDts.js'
 
@@ -63,7 +65,7 @@ const checkAll = async (files: string[], root: string): Promise<FileCheck[]> => 
 
 const checkErrorMessage = (error: unknown, relFile: string): string =>
   `d.ts check could not run for ${relFile}: ${
-    error instanceof Error ? error.message : String(error)
+    is.instance(error, Error) ? error.message : String(error)
   }`
 
 /**

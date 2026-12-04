@@ -37,11 +37,7 @@ const collectSlowTests = (suites: Suite[]): SlowTest[] => {
       return
     }
     const test = item
-    if (
-      isTestResult(test) &&
-      typeof test.duration === 'number' &&
-      test.duration >= SLOW_TEST_THRESHOLD_MS
-    ) {
+    if (isTestResult(test) && is.number(test.duration) && test.duration >= SLOW_TEST_THRESHOLD_MS) {
       slow.push({
         name: test.name,
         key: test.key,

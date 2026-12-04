@@ -232,7 +232,7 @@ export const releaseDomHandles = (): number => {
   for (const id of st.registry) {
     try {
       const t = id as { unref?: () => unknown } | null | undefined
-      if (t && typeof t.unref === 'function') {
+      if (is.function(t?.unref)) {
         t.unref()
       }
       released++
@@ -387,7 +387,7 @@ export const initGlobals = (): { window: HappyWindow; document: HappyDocument } 
         // unhandledRejection handler exits the whole process. Attach a no-op
         // catch so the rejection can never escape.
         const finished = this?.finished as Promise<unknown> | undefined
-        if (finished && typeof finished.catch === 'function') {
+        if (is.function(finished?.catch)) {
           finished.catch(() => {})
         }
         origCancel.call(this)

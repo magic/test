@@ -77,7 +77,7 @@ const fetchRemoteModule = async (url: string): Promise<string> => {
     }
     throw new Error(`Remote module ${url} did not return text (got ${typeof source})`)
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e)
+    const msg = is.instance(e, Error) ? e.message : String(e)
     if (msg.startsWith('Request timeout')) {
       throw new Error(`Timed out fetching remote module ${url} after ${REMOTE_TIMEOUT_MS} ms`, {
         cause: e,
@@ -168,7 +168,7 @@ const materializeRemoteModule = async (remoteUrl: string): Promise<string> => {
         try {
           await fs.access(dest)
           log.warn(
-            `Remote module ${remoteUrl} unreachable (${e instanceof Error ? e.message : e}); ` +
+            `Remote module ${remoteUrl} unreachable (${is.instance(e, Error) ? e.message : e}); ` +
               'using cached copy',
           )
         } catch {
@@ -513,7 +513,7 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
     if (is.str(value)) {
       return value
     }
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
+    if (is.objectNative(value)) {
       const obj = value as Record<string, unknown>
       for (const cond of ['import', 'module', 'browser', 'default']) {
         if (cond in obj) {
@@ -528,7 +528,7 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
   }
   let rel: string | null = null
   const exportsMap = pkg.exports
-  if (exportsMap && typeof exportsMap === 'object' && !Array.isArray(exportsMap)) {
+  if (is.objectNative(exportsMap)) {
     const obj = exportsMap as Record<string, unknown>
     const key = subpath ? `./${subpath}` : '.'
     if (key in obj) {

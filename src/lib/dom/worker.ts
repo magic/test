@@ -11,6 +11,7 @@ import { Worker as NodeWorker } from 'node:worker_threads'
 // emulated Web Worker scope (worker-preamble.ts, first import of the
 // generated entry). happy-dom has no workers, so browser libraries that
 // spawn one (maplibre's Map constructor) fail without this shim.
+import is from '@magic/types'
 
 // Resolves from whichever copy of this module runs (src or dist) — tsc
 // compiles the preamble to .js and rewriteRelativeImportExtensions rewrites
@@ -125,7 +126,7 @@ class WorkerShim {
  */
 export const initWorkerShim = (workerBundlePath: string): void => {
   const g = globalThis as { Worker?: unknown }
-  if (typeof g.Worker !== 'undefined') {
+  if (!is.undefined(g.Worker)) {
     return
   }
   WORKER_BUNDLE_PATH = path.resolve(workerBundlePath)

@@ -8,6 +8,8 @@ import log from '@magic/log'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+import is from '@magic/types'
+
 import { getCwd, CACHE_DIR } from '../../../constants.js'
 import { cacheManager } from '../../caches/cache.js'
 import { cache as compileCache } from '../../caches/cache.js'
@@ -449,7 +451,7 @@ const handleJsWithSvelteReexports = async (
           replacement: `export { ${svelteDefaultName} } from '${compiledUrl}'`,
         })
       } catch (e) {
-        if (e instanceof Error && e.message.startsWith('compile timeout')) {
+        if (is.instance(e, Error) && e.message.startsWith('compile timeout')) {
           const degraded = degradedStore.getStore()
           if (degraded) {
             degraded.hit = true
@@ -506,7 +508,7 @@ const handleJsWithSvelteReexports = async (
           })
         }
       } catch (e) {
-        if (e instanceof Error && e.message.startsWith('compile timeout')) {
+        if (is.instance(e, Error) && e.message.startsWith('compile timeout')) {
           const degraded = degradedStore.getStore()
           if (degraded) {
             degraded.hit = true

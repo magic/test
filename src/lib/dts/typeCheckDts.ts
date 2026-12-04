@@ -4,6 +4,7 @@ import { statSync } from 'node:fs'
 import path from 'node:path'
 
 import fs from '@magic/fs'
+import is from '@magic/types'
 
 import ts from 'typescript'
 import { analyzeDts } from './analyzeDts.js'
@@ -97,7 +98,7 @@ const loadTsconfig = (root: string): { types: string[]; configPath: string } | n
     if (!result.error && result.config) {
       const parsed = ts.parseJsonConfigFileContent(result.config, ts.sys, root)
       config = {
-        types: Array.isArray(parsed.options.types) ? [...parsed.options.types] : [],
+        types: is.array(parsed.options.types) ? [...parsed.options.types] : [],
         configPath: tsconfigPath,
       }
     }
@@ -256,7 +257,7 @@ const checkImpl = async (file: string, root: string): Promise<DtsCheckResult> =>
       ? ts.createSourceFile(
           f,
           probe.text,
-          typeof languageVersionOrOptions === 'number'
+          is.number(languageVersionOrOptions)
             ? languageVersionOrOptions
             : (languageVersionOrOptions.languageVersion ?? ts.ScriptTarget.ES2022),
           shouldCreateNewSourceFile ?? true,

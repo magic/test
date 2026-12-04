@@ -40,8 +40,8 @@ import { runTest } from './test.js'
 /**
  * Type guard to check if an Error has a string `code` property.
  */
-const hasErrorCode = (err: Error): err is Error & { code: string } =>
-  typeof (err as { code?: unknown }).code === 'string'
+const hasErrorCode = (err: Error & { code?: string }): err is Error & { code: string } =>
+  is.string(err.code)
 
 const defaultSuite = {
   pass: 0,
@@ -124,7 +124,7 @@ const countTestResults = (items: (TestResult | Suite)[]): { pass: number; fail: 
     if (!is.objectNative(item)) {
       continue
     }
-    if (Array.isArray((item as Suite).tests)) {
+    if (is.array(item.tests)) {
       const sub = countTestResults((item as Suite).tests)
       pass += sub.pass
       fail += sub.fail

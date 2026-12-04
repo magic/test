@@ -14,7 +14,7 @@ export const importFileInWorker = async (filePath: string): Promise<unknown> => 
     }
     const g = globalThis as Record<string, unknown>
     for (const [key, value] of Object.entries(defines)) {
-      g[key] = typeof value === 'string' ? parseDefineValue(value) : value
+      g[key] = is.string(value) ? parseDefineValue(value) : value
     }
 
     // Ensure DOM globals exist in this worker before importing the test

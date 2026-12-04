@@ -67,7 +67,7 @@ const sanitizeValue = (value: unknown, seen: WeakMap<object, unknown>): unknown 
     return out
   }
 
-  if (value instanceof ArrayBuffer) {
+  if (is.instance(value, ArrayBuffer)) {
     return value.slice()
   }
 

@@ -17,6 +17,8 @@
  * resolution per process/thread.
  * -------------------------------------------------------------------------- */
 
+import is from '@magic/types'
+
 type RequestStoreLike = {
   event: Record<string, unknown>
   state: Record<string, unknown>
@@ -89,7 +91,7 @@ const loadKit = (): Promise<KitServer | null> => {
       } catch {
         return null
       }
-      if (!mod || typeof (mod as KitServer).with_request_store !== 'function') {
+      if (!mod || !is.function((mod as KitServer).with_request_store)) {
         return null
       }
       const kit = mod as KitServer

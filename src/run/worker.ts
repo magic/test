@@ -17,7 +17,7 @@ type SuiteSetup = {
 }
 
 const setupSuite = async (suiteSnapshot?: unknown): Promise<SuiteSetup> => {
-  if (suiteSnapshot && typeof suiteSnapshot === 'object' && 'props' in suiteSnapshot) {
+  if (suiteSnapshot && is.object(suiteSnapshot) && 'props' in suiteSnapshot) {
     restoreFromSnapshot(suiteSnapshot as import('../types.ts').Snapshot)
   }
   const tests = await importFileInWorker(workerData.testFileUrl)

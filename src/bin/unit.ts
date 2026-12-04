@@ -60,7 +60,7 @@ export const getDtsExcludes = (): string[] => {
   }
   try {
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map(String) : []
+    return is.array(parsed) ? parsed.map(String) : []
   } catch {
     log.warn(`Invalid MAGIC_TEST_EXCLUDE, ignoring: ${raw}`)
     return []
@@ -79,7 +79,7 @@ export const getTestPaths = (): string[] => {
   }
   try {
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.map(String) : []
+    return is.array(parsed) ? parsed.map(String) : []
   } catch {
     log.warn(`Invalid MAGIC_TEST_PATHS, ignoring: ${raw}`)
     return []
@@ -186,7 +186,7 @@ const init = async () => {
     // run() no longer exits the process — the CLI decides the exit code.
     // process.exitCode (not process.exit) lets stdout flush first: a hard
     // exit under load can drop the still-queued report (rare flake).
-    process.exitCode = outcome instanceof Error || (outcome && outcome.failed) ? 1 : 0
+    process.exitCode = is.instance(outcome, Error) || (outcome && outcome.failed) ? 1 : 0
 
     // The TS loader installs happy-dom globals process-wide (needed for
     // .svelte.ts imports); the per-test/suite timer scopes already swept

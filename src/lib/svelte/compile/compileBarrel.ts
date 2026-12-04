@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import fs from '@magic/fs'
+import is from '@magic/types'
 
 import { getCwd } from '../../../constants.js'
 import { barrelCache, pendingPromises } from '../../caches/cache.js'
@@ -110,7 +111,7 @@ const compileBarrelImpl = async (
   }
 
   // Compile exports in parallel with concurrency limit
-  const validExports = exports.filter((e): e is NonNullable<typeof e> => e !== undefined)
+  const validExports = exports.filter((e): e is NonNullable<typeof e> => !is.undefined(e))
   const compiledExports = await parallelMap(
     validExports,
     async (exp, i) => {
