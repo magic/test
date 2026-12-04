@@ -31,6 +31,11 @@ export type ProbeLine =
       target: string
       value: boolean
       via: 'plain' | 'globalThis'
+      /** Number of type parameters the referenced type/generic expects. When set,
+       * the probe renders the type with `unknown` placeholders so generic types
+       * can be referenced without passing concrete type arguments (e.g.
+       * `type p_CreateAuth = CreateAuth<unknown>` instead of an error TS2314). */
+      arity?: number
     }
 export interface DtsSymbol {
   /** Unique key within the file, e.g. `interface:AppInstance` */

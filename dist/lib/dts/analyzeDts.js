@@ -25,6 +25,10 @@ export const analyzeDts = (source, fileName) => {
   }
   const isExported = node =>
     (node.modifiers ?? []).some(m => m.kind === ts.SyntaxKind.ExportKeyword)
+  const getTypeParameterCount = node => {
+    const tp = node.typeParameters
+    return tp?.length
+  }
   /**
    * Collect one named declaration (interface/type/class/enum/function/variable).
    * `scope` is 'file' or the ambient module specifier it lives in.
@@ -57,6 +61,15 @@ export const analyzeDts = (source, fileName) => {
         { kind: 'importType', name, from: scope },
         { kind: 'typeRef', alias: `p_${name}`, target: name, value: false, via: 'plain' },
       ]
+    }
+    // Capture generic arity so the probe can instantiate with `unknown` placeholders
+    const arity = getTypeParameterCount(node)
+    if (arity !== undefined) {
+      for (const line of lines) {
+        if (line.kind === 'typeRef') {
+          line.arity = arity
+        }
+      }
     }
     add({
       key: scope === 'file' ? `${label}:${name}` : `${label}:${scope}#${name}`,
