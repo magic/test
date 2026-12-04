@@ -48,6 +48,7 @@ export default [
 
       // Cleanup
       fs.rmSync(tempDir, { recursive: true, force: true })
+      return true
     },
     expect: true,
     info: 'loadCoverage reads coverage-*.json and returns merged script coverages',

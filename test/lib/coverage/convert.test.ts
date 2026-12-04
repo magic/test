@@ -74,6 +74,7 @@ export default [
       if (fs.existsSync(tempDir)) {
         fs.rmSync(tempDir, { recursive: true, force: true })
       }
+      return true
     },
     expect: true,
     info: 'convertScript converts V8ScriptCoverage to FileCoverage with proper properties',
