@@ -189,6 +189,17 @@ interface ScriptSources {
   map: DecodedMap | null
 }
 
+/**
+ * Fallback used whenever the script has no readable original source: treat the
+ * generated source as the original. Kept as a single helper so the three
+ * fallback branches in loadScriptSources stay in lockstep.
+ */
+const fallbackScriptSources = (generatedPath: string, transpiled: CovSource): ScriptSources => ({
+  originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
+  transpiled,
+  map: null,
+})
+
 const resolveSourcePath = (
   raw: RawSourceMap | null,
   sourcePath: string,
@@ -221,21 +232,13 @@ const loadScriptSources = async (
   const transpiled = new CovSource(raw)
 
   if (!rawMap) {
-    return {
-      originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
-      transpiled,
-      map: null,
-    }
+    return fallbackScriptSources(generatedPath, transpiled)
   }
 
   const map = decodeSourceMap(rawMap)
   if (!map) {
     // undecodable map: fall back to treating the generated source as original
-    return {
-      originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
-      transpiled,
-      map: null,
-    }
+    return fallbackScriptSources(generatedPath, transpiled)
   }
 
   const originals = new Map<string, SourceEntry>()
@@ -257,11 +260,7 @@ const loadScriptSources = async (
   }
   if (originals.size === 0) {
     // no readable original: report on the generated source instead
-    return {
-      originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
-      transpiled,
-      map: null,
-    }
+    return fallbackScriptSources(generatedPath, transpiled)
   }
   return { originals, transpiled, map }
 }
@@ -583,7 +582,7 @@ type Hits = number | number[]
 const addHits = <H extends Hits>(aHits: H, bHits: H): H => {
   if (is.number(aHits) && is.number(bHits)) {
     return (aHits + bHits) as H
-  } else if (Array.isArray(aHits) && Array.isArray(bHits)) {
+  } else if (is.array(aHits) && is.array(bHits)) {
     return aHits.map((a, i) => (a || 0) + (bHits[i] || 0)) as H
   }
   return aHits
@@ -684,38 +683,61 @@ export const mergeFileCoverage = (map: Map<string, FileCoverage>, fc: FileCovera
     return
   }
 
-  const [s, statementMap] = mergeProp(
+  /**
+   * Merge one coverage section (statements, functions, branches) using
+   * istanbul position-based semantics. Mutates `existing` in place.
+   */
+  const mergeCoverageSection = <M, H extends Hits>(
+    targetHits: Record<string, H>,
+    targetMap: Record<string, M>,
+    sourceHits: Record<string, H>,
+    sourceMap: Record<string, M>,
+    itemKey: (item: M) => string,
+    getLoc: (item: M) => { start: Position; end: Position } | null,
+  ): { hits: Record<string, H>; map: Record<string, M> } => {
+    const [hits, mergedMap] = mergeProp(
+      targetHits,
+      toMap(targetMap),
+      sourceHits,
+      toMap(sourceMap),
+      itemKey,
+      getLoc,
+    )
+    return { hits, map: fromMap(mergedMap) }
+  }
+
+  const s = mergeCoverageSection(
     existing.s,
-    toMap(existing.statementMap),
+    existing.statementMap,
     fc.s,
-    toMap(fc.statementMap),
+    fc.statementMap,
     (item: Location) => keyFromLoc(item),
     (item: Location) => item,
   )
-  existing.s = s
-  existing.statementMap = fromMap(statementMap)
+  existing.s = s.hits
+  existing.statementMap = s.map
 
-  const [f, fnMap] = mergeProp(
+  const f = mergeCoverageSection(
     existing.f,
-    toMap(existing.fnMap),
+    existing.fnMap,
     fc.f,
-    toMap(fc.fnMap),
+    fc.fnMap,
     item => keyFromLoc(item.loc),
     item => item.loc,
   )
-  existing.f = f
-  existing.fnMap = fromMap(fnMap)
+  existing.f = f.hits
+  existing.fnMap = f.map
 
-  const [b, branchMap] = mergeProp(
+  const b = mergeCoverageSection(
     existing.b,
-    toMap(existing.branchMap),
+    existing.branchMap,
     fc.b,
-    toMap(fc.branchMap),
+    fc.branchMap,
     item => keyFromLoc(item.locations[0]!),
     item => item.locations[0]!,
   )
-  existing.b = b
-  existing.branchMap = fromMap(branchMap)
+  existing.b = b.hits
+  existing.branchMap = b.map
 }
 
 const toMap = <M>(rec: Record<string, M>): Map<string, M> => {
