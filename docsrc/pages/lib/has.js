@@ -109,6 +109,62 @@ import { has, is } from '@magic/test'
 }
 `),
 
+  h2({ id: 'has-start' }, 'has.start(prefixes)'),
+
+  p(
+    'Check if string or number starts with every given prefix. Values are converted to strings before checking. Entries can also be predicates receiving the string representation.',
+  ),
+
+  Pre(`
+{
+  fn: () => version,
+  expect: has.start('1.'),
+  info: 'version is 1.x',
+}
+
+// works with numbers too
+{
+  fn: () => result,
+  expect: has.start(1),
+  info: 'result starts with 1',
+}
+
+// multiple prefixes (all must match)
+{
+  fn: () => code,
+  expect: has.start('ERR', 'E_'),
+  info: 'error code starts with ERR and E_',
+}
+`),
+
+  h2({ id: 'has-end' }, 'has.end(suffixes)'),
+
+  p(
+    'Check if string or number ends with every given suffix. Values are converted to strings before checking. Entries can also be predicates receiving the string representation.',
+  ),
+
+  Pre(`
+{
+  fn: () => filename,
+  expect: has.end('.ts'),
+  info: 'file is a TypeScript file',
+}
+
+// works with numbers too
+{
+  fn: () => code,
+  expect: has.end(3),
+  info: 'code ends with 3',
+}
+
+// multiple suffixes (all must match)
+{
+  fn: () => id,
+  expect: has.end('id', '_user'),
+  info: 'identifier ends with id and _user',
+}
+`),
+
   h2({ id: 'has-at' }, 'has.at(index, check)'),
 
   p(
@@ -213,6 +269,8 @@ const roles = ['admin', 'root', 'user']
     li('has.not.any(spec)'),
     li('has.not.nested(path, check)'),
     li('has.not.string(substring)'),
+    li('has.not.start(prefix)'),
+    li('has.not.end(suffix)'),
     li('has.not.at(index, check)'),
     li('has.not.key(keyName)'),
     li('has.not.keys(keyNames[])'),

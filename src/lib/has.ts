@@ -96,6 +96,40 @@ export const string = (...substring: StringCheck[]) => {
   }
 }
 
+type AffixCheck = string | number | ((value: string) => boolean)
+
+export const start = (...prefixes: AffixCheck[]) => {
+  return (result: unknown): boolean => {
+    if (!is.string(result) && !is.number(result)) {
+      return false
+    }
+
+    const strResult = String(result)
+    return prefixes.every(prefix => {
+      if (is.function(prefix)) {
+        return prefix(strResult)
+      }
+      return strResult.startsWith(String(prefix))
+    })
+  }
+}
+
+export const end = (...suffixes: AffixCheck[]) => {
+  return (result: unknown): boolean => {
+    if (!is.string(result) && !is.number(result)) {
+      return false
+    }
+
+    const strResult = String(result)
+    return suffixes.every(suffix => {
+      if (is.function(suffix)) {
+        return suffix(strResult)
+      }
+      return strResult.endsWith(String(suffix))
+    })
+  }
+}
+
 export const at = (index: number, check: Check | Check[]) => {
   return (result: unknown): boolean => {
     if (!is.array(result)) {
@@ -175,6 +209,8 @@ export const not = {
   any: negate(any),
   nested: negate(nested),
   string: negate(string),
+  start: negate(start),
+  end: negate(end),
   at: negate(at),
   key: negate(key),
   keys: negate(keys),
@@ -189,6 +225,8 @@ export const has = {
   any,
   nested,
   string,
+  start,
+  end,
   at,
   key,
   keys,

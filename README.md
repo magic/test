@@ -158,7 +158,7 @@ example output, from this repository, lots of worker tests:
 (passing test files are silent if -p is passed)
 
 ```
-### Testing package: @magic/test@0.3.63
+### Testing package: @magic/test@0.3.64
 
 Ran 2940 tests in 11.1s. Passed 2940/2940 100%
 ```
@@ -175,21 +175,26 @@ Ran 90307 tests in 268.1ms. Passed 90307/90307 100%
 
 #### self-test workflow (for contributors)
 
-this package tests **itself against its built output**: the `#src/*` import
-alias (see `"imports"` in package.json) resolves to `./dist/*`, and the test
-files in `test/` import the framework through that alias. so the workflow is:
+this package tests **itself**: the runner you execute (`dist/bin/t.js`) is the
+built output, and the test files in `test/` import the framework internals
+through the `#src/*` import alias (see `"imports"` in package.json), which
+resolves to `./src/*` — the typescript source. the runner compiles `.ts`
+files on the fly (no transpiling of the code under test), so src changes are
+picked up directly. the workflow is:
 
 ```bash
-npm run build              # tsc + format — REQUIRED after any src/ change
+npm run build              # tsc + format — rebuild dist/ (the runner)
 node dist/bin/t.js -p      # run the self test suite (quiet, failures only)
-npm run test:native        # run the same test files on node:test (dist/bin/node-test-runner.js)
+node dist/bin/t.js --native  # same test files on node --test (node-test-runner.js)
 ```
 
 notes:
 
-- skipping `npm run build` means tests run against **stale** dist output.
-- test files are type-checked with `tsc -p tsconfig.test.json`; that config
-  also resolves `#src/*` against `dist/`, so build before type-checking too.
+- test modules resolve `#src/*` against `./src/*.ts`, so editing `src/` takes
+  effect immediately; `npm run build` rebuilds `dist/` (the executable runner
+  and the published output).
+- a few test files import types from `@magic/test`, which the tsconfigs map
+  against `dist/` — build before type-checking those (`npm run test:prepare`).
 - `dist/` is tracked in git on purpose — a rebuilt `dist/` is part of the
   committed changeset.
 
@@ -476,7 +481,7 @@ export default [
   },
 ```
 
-##### <a name="tests-suite-hooks"></a>run functions before and/or after a suite of tests
+##### <a name="tests-suite-hooks"></a><a name="tests-each-hooks"></a>run functions before and/or after a suite of tests
 
 Suites that use beforeAll, afterAll, beforeEach or afterEach will run in a worker to make sure we do not pollute globals for other suites.
 
@@ -706,6 +711,7 @@ check the environment, branch your tests on it.
 - `isProd` - checks if -p flag is passed to the CLI
 - `isVerbose` - checks if MAGIC_TEST_VERBOSE=1 is set or -l flag is passed
 - `getErrorLength` - returns error length limit from MAGIC_TEST_ERROR_LENGTH env var (0 = unlimited)
+- `isTimingEnabled` - checks if slow-test timing output is enabled (MAGIC_TEST_TIMING=1 or -s/--slow/--timing)
 
 ##### <a name="lib-env-constants"></a>Environment Constants
 
@@ -715,6 +721,7 @@ environment variables read by @magic/test:
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `MAGIC_TEST_WORKERS`                  | max parallel workers (same as `--workers`)                                                                                                             |
 | `MAGIC_TEST_VERBOSE`                  | set to `1` for verbose output (same as `-l`)                                                                                                           |
+| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                           |
 | `MAGIC_TEST_ERROR_LENGTH`             | error string limit, `0` = unlimited (same as `--error-length`)                                                                                         |
 | `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                  |
 | `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (shows error length limits)                                                                                        |
@@ -855,7 +862,9 @@ run a function and catch what it throws, without it bubbling into the runtime
 
 ```javascript
 import { is, tryCatch } from '@magic/test'
-const throwing = () => throw new Error('oops')
+const throwing = () => {
+  throw new Error('oops')
+}
 const healthy = () => true
 
 export default [
@@ -1077,6 +1086,54 @@ import { has, is } from '@magic/test'
 }
 ```
 
+**has.start(prefixes)** - Check if string or number starts with every given prefix
+
+```js
+{
+  fn: () => version,
+  expect: has.start('1.'),
+  info: 'version is 1.x',
+}
+
+// works with numbers too
+{
+  fn: () => result,
+  expect: has.start(1),
+  info: 'result starts with 1',
+}
+
+// multiple prefixes (all must match)
+{
+  fn: () => code,
+  expect: has.start('ERR', 'E_'),
+  info: 'error code starts with ERR and E_',
+}
+```
+
+**has.end(suffixes)** - Check if string or number ends with every given suffix
+
+```js
+{
+  fn: () => filename,
+  expect: has.end('.ts'),
+  info: 'file is a TypeScript file',
+}
+
+// works with numbers too
+{
+  fn: () => code,
+  expect: has.end(3),
+  info: 'code ends with 3',
+}
+
+// multiple suffixes (all must match)
+{
+  fn: () => id,
+  expect: has.end('id', '_user'),
+  info: 'identifier ends with id and _user',
+}
+```
+
 **has.key(keyName)** - Check if object has a specific key
 
 ```js
@@ -1180,7 +1237,7 @@ const roles = ['admin', 'root', 'user']
 }
 ```
 
-Available: `has.not.property`, `has.not.properties`, `has.not.any`, `has.not.nested`, `has.not.string`, `has.not.at`, `has.not.key`, `has.not.keys`, `has.not.includes`, `has.not.oneOf`, `has.not.matches`
+Available: `has.not.property`, `has.not.properties`, `has.not.any`, `has.not.nested`, `has.not.string`, `has.not.start`, `has.not.end`, `has.not.at`, `has.not.key`, `has.not.keys`, `has.not.includes`, `has.not.oneOf`, `has.not.matches`
 
 ##### <a name="lib-dom"></a>DOM Environment
 
@@ -1415,7 +1472,7 @@ export default [
 ]
 ```
 
-**SvelteKit Mocks:**
+###### <a name="lib-sveltekit-mocks"></a>SvelteKit Mocks
 
 Mocks SvelteKit's `$app` modules:
 
@@ -1839,6 +1896,50 @@ Example output with `MAGIC_TEST_VERBOSE_ERRORS=1`:
 3 test file(s) failed to load (continuing):
 some-test.js [E_MAGIC_TEST]: Failed to import test file: /path/to/some-test.js
   Error: Cannot find module './nonexistent'
+```
+
+#### Verbose Output
+
+the `-l` (or `--verbose`, `--loud`) flag enables detailed output:
+
+```bash
+# shows all tests including passing ones
+t -l
+```
+
+what verbose mode shows:
+
+- all test results (not just failures)
+- individual test execution time
+- full test names with suite hierarchy
+- detailed error messages with stack traces
+
+default mode (without `-l`):
+
+- only shows failing tests
+- shows a summary for passing suites
+- faster output for large suites
+
+example without `-l`:
+
+```
+### Testing package: my-lib
+/addition.js => Pass: 3/3 100%
+/multiplication.js => Pass: 4/4 100%
+Ran 7 tests in 12ms. Passed 7/7 100%
+```
+
+example with `-l`:
+
+```
+### Testing package: my-lib
+* pass: got 3 expected 3
+* pass: got "hello" expected "hello"
+--- /addition.js, Pass: 3/3 100% 2ms
+/addition.js => Pass: 3/3 100%
+--- /multiplication.js, Pass: 4/4 100% 3ms
+/multiplication.js => Pass: 4/4 100%
+Ran 7 tests in 12ms. Passed 7/7 100%
 ```
 
 #### Common Pitfalls

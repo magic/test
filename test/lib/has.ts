@@ -9,6 +9,8 @@ import {
   any,
   nested,
   string,
+  start,
+  end,
   key,
   keys,
   includes,
@@ -328,6 +330,243 @@ export default [
     fn: () => string(s => s.length > 0)(null),
     expect: false,
     info: 'string returns false for null result with predicate',
+  },
+
+  // has.start tests
+  {
+    fn: () => start('hello')('hello world'),
+    expect: true,
+    info: 'start returns true when string starts with prefix',
+  },
+  {
+    fn: () => start('hello')('world'),
+    expect: false,
+    info: 'start returns false when string does not start with prefix',
+  },
+  {
+    fn: () => start('hello', 'world')('hello world'),
+    expect: false,
+    info: 'start requires all prefixes to match',
+  },
+  {
+    fn: () => start('hello')('hello world'),
+    expect: true,
+    info: 'start is case sensitive',
+  },
+  {
+    fn: () => start(1)(1.3),
+    expect: true,
+    info: 'start returns true when number starts with numeric prefix',
+  },
+  {
+    fn: () => start(1)(2.3),
+    expect: false,
+    info: 'start returns false when number does not start with numeric prefix',
+  },
+  {
+    fn: () => start(12)(1234),
+    expect: true,
+    info: 'start works with number prefixes',
+  },
+  {
+    fn: () => start(12)(345),
+    expect: false,
+    info: 'start returns false when number does not start with prefix',
+  },
+  {
+    fn: () => start(1)(123),
+    expect: true,
+    info: 'start works when both prefix and value are numbers',
+  },
+  {
+    fn: () => start('a')('abc'),
+    expect: true,
+    info: 'start works with single character prefix',
+  },
+  {
+    fn: () => start('')('hello'),
+    expect: true,
+    info: 'start returns true for empty prefix',
+  },
+  {
+    fn: () => start('hello')(123),
+    expect: false,
+    info: 'start returns false when value is not a string',
+  },
+  {
+    fn: () => start('hello')(null),
+    expect: false,
+    info: 'start returns false when value is null',
+  },
+  {
+    fn: () => start('hello')(undefined),
+    expect: false,
+    info: 'start returns false when value is undefined',
+  },
+  {
+    fn: () => start('hello')(true),
+    expect: false,
+    info: 'start returns false when value is a boolean',
+  },
+  {
+    fn: () => start('hello')([1, 2, 3]),
+    expect: false,
+    info: 'start returns false when value is an array',
+  },
+
+  // has.start predicate tests
+  {
+    fn: () => start(s => s.startsWith('a') && s.endsWith('z'))('hello a to z'),
+    expect: false,
+    info: 'start accepts a predicate checking multiple conditions',
+  },
+  {
+    fn: () => start(s => s.startsWith('h'))('hello a to z'),
+    expect: true,
+    info: 'start predicate receives the full string',
+  },
+
+  // has.end tests
+  {
+    fn: () => end('world')('hello world'),
+    expect: true,
+    info: 'end returns true when string ends with suffix',
+  },
+  {
+    fn: () => end('world')('world hello'),
+    expect: false,
+    info: 'end returns false when string does not end with suffix',
+  },
+  {
+    fn: () => end('hello', 'world')('hello world'),
+    expect: false,
+    info: 'end requires all suffixes to match',
+  },
+  {
+    fn: () => end(3)(1.3),
+    expect: true,
+    info: 'end returns true when number ends with numeric suffix',
+  },
+  {
+    fn: () => end(3)(1.4),
+    expect: false,
+    info: 'end returns false when number does not end with numeric suffix',
+  },
+  {
+    fn: () => end(34)(1234),
+    expect: true,
+    info: 'end works with number suffixes',
+  },
+  {
+    fn: () => end(34)(123),
+    expect: false,
+    info: 'end returns false when number does not end with suffix',
+  },
+  {
+    fn: () => end('c')('abc'),
+    expect: true,
+    info: 'end works with single character suffix',
+  },
+  {
+    fn: () => end('')('abc'),
+    expect: true,
+    info: 'end returns true for empty suffix',
+  },
+  {
+    fn: () => end('world')(123),
+    expect: false,
+    info: 'end returns false when value is not a string',
+  },
+  {
+    fn: () => end('world')(null),
+    expect: false,
+    info: 'end returns false when value is null',
+  },
+  {
+    fn: () => end('world')(undefined),
+    expect: false,
+    info: 'end returns false when value is undefined',
+  },
+  {
+    fn: () => end('world')(true),
+    expect: false,
+    info: 'end returns false when value is a boolean',
+  },
+
+  // has.end predicate tests
+  {
+    fn: () => end(s => s.endsWith('z'))('hello a to z'),
+    expect: true,
+    info: 'end accepts a predicate checking the suffix',
+  },
+  {
+    fn: () => end(s => s.endsWith('a'))('hello a to z'),
+    expect: false,
+    info: 'end predicate returns false when condition does not hold',
+  },
+
+  // has.not.start tests
+  {
+    fn: () => not.start('hello')('world'),
+    expect: true,
+    info: 'not.start returns true when string does not start with prefix',
+  },
+  {
+    fn: () => not.start('hello')('hello world'),
+    expect: false,
+    info: 'not.start returns false when string starts with prefix',
+  },
+  {
+    fn: () => not.start(1)(2.3),
+    expect: true,
+    info: 'not.start returns true when number does not start with prefix',
+  },
+  {
+    fn: () => not.start(1)(1.3),
+    expect: false,
+    info: 'not.start returns false when number starts with prefix',
+  },
+  {
+    fn: () => not.start('hello')(123),
+    expect: true,
+    info: 'not.start returns true when value is not a string',
+  },
+  {
+    fn: () => not.start('hello')(null),
+    expect: true,
+    info: 'not.start returns true when value is null',
+  },
+
+  // has.not.end tests
+  {
+    fn: () => not.end('world')('hello'),
+    expect: true,
+    info: 'not.end returns true when string does not end with suffix',
+  },
+  {
+    fn: () => not.end('world')('hello world'),
+    expect: false,
+    info: 'not.end returns false when string ends with suffix',
+  },
+  {
+    fn: () => not.end(3)(1.4),
+    expect: true,
+    info: 'not.end returns true when number does not end with suffix',
+  },
+  {
+    fn: () => not.end(3)(1.3),
+    expect: false,
+    info: 'not.end returns false when number ends with suffix',
+  },
+  {
+    fn: () => not.end('world')(123),
+    expect: true,
+    info: 'not.end returns true when value is not a string',
+  },
+  {
+    fn: () => not.end('world')(null),
+    expect: true,
+    info: 'not.end returns true when value is null',
   },
 
   // has.key tests
