@@ -493,10 +493,10 @@ export default main
 // Only run the unit runner and install global handlers when executed
 // directly (node dist/bin/unit.js). Importing this module (e.g. from tests)
 // must not kick off the run or register process-level handlers.
-// fs.realpathSync resolves symlinks so the check works when the bin is invoked
+// fs.realpath resolves symlinks so the check works when the bin is invoked
 // via a symlinked node_modules (e.g. pnpm, npm workspaces).
 const isMain =
-  process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+  process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 
 if (isMain) {
   try {

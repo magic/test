@@ -20,9 +20,9 @@ const expectError =
   (v: unknown): boolean =>
     is.error(v) && v.message.includes(needle)
 
-const run = (values: string[]): unknown => {
+const run = async (values: string[]): Promise<unknown> => {
   try {
-    return normalizeFilterPaths(values, cwd)
+    return await normalizeFilterPaths(values, cwd)
   } catch (e) {
     return e
   }
