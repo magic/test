@@ -69,7 +69,11 @@ const formatDuration = (ms: number): string => {
 /**
  * Prints test results for a package and its suites.
  */
-export const info = (suites: Suite[], store: Store, useLogging: boolean = true): boolean => {
+export const info = async (
+  suites: Suite[],
+  store: Store,
+  useLogging: boolean = true,
+): Promise<boolean> => {
   const results = store.get<TestResults>('results')
 
   if (!results) {
@@ -171,7 +175,7 @@ export const info = (suites: Suite[], store: Store, useLogging: boolean = true):
       // hand it the numbers instead of printing them here. A failed write
       // must not break the run — the parent then just skips the summary.
       try {
-        writeRunSummary(resultsFile, { all, pass, duration, totalDuration })
+        await writeRunSummary(resultsFile, { all, pass, duration, totalDuration })
       } catch (err) {
         log.warn('could not write run summary file:', err as Error)
       }

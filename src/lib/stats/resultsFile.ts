@@ -21,15 +21,15 @@ export interface RunSummary {
 }
 
 /** Writes the run summary as JSON, creating parent directories as needed. */
-export const writeRunSummary = (file: string, summary: RunSummary): void => {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(summary))
+export const writeRunSummary = async (file: string, summary: RunSummary): Promise<void> => {
+  await fs.mkdirp(path.dirname(file))
+  await fs.writeFile(file, JSON.stringify(summary))
 }
 
 /** Reads a run summary, null when the file is missing, corrupt or partial. */
-export const readRunSummary = (file: string): RunSummary | null => {
+export const readRunSummary = async (file: string): Promise<RunSummary | null> => {
   try {
-    const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const data: unknown = JSON.parse(await fs.readFile(file, 'utf8'))
     const d = is.objectNative(data) ? (data as Record<string, unknown>) : null
     if (d && is.int(d.all) && is.int(d.pass) && is.string(d.duration)) {
       return {
