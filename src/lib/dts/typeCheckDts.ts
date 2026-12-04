@@ -140,13 +140,16 @@ const isInertAugmentation = (analysis: DtsAnalysis, symbol: DtsSymbol): boolean 
 
 const renderProbeLine = (line: ProbeLine, fileSpecifier: string): string => {
   switch (line.kind) {
-    case 'importType':
+    case 'importType': {
       return `import type { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`
-    case 'importValue':
+    }
+    case 'importValue': {
       return `import { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`
-    case 'sideEffectImport':
+    }
+    case 'sideEffectImport': {
       return `import '${line.from}'`
-    case 'typeRef':
+    }
+    case 'typeRef': {
       if (line.via === 'globalThis') {
         return `type ${line.alias} = typeof globalThis.${line.target}`
       }
@@ -157,6 +160,7 @@ const renderProbeLine = (line: ProbeLine, fileSpecifier: string): string => {
         return `type ${line.alias} = ${target}<${Array.from({ length: line.arity }, () => 'any').join(', ')}>`
       }
       return `type ${line.alias} = ${target}`
+    }
   }
 }
 
