@@ -1,6 +1,28 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.65'),
+  ul([
+    li(
+      'feat: refactor(imports): use #lib path alias across src/ and test/sveltekit.ts — replaced all relative ../../lib/ imports with the #lib/ package alias for cleaner imports and better IDE resolution',
+    ),
+    li(
+      'fix(dom/webgpu): comment out unused mapped/unmap/destroy in fake buffer — commented out unused mapped tracking and mapAsync/getMappedRange/unmap/destroy methods in the fake GPUBuffer to silence lint warnings',
+    ),
+    li(
+      'refactor(dts/typeCheckDts): add braces to switch cases in renderProbeLine — wrapped each case in renderProbeLine with {} blocks for consistency and to allow per-case const declarations',
+    ),
+    li(
+      'test(coverage): expand convert & v8read test cases — added test cases for convertScript with source maps, block coverage, branch mapping, mergeFileCoverage merging logic, and loadCoverage returning sourceMapCache and handling block coverage',
+    ),
+    li(
+      'test(workerDeath): restructure child backstop/guard budget logic — replaced ad-hoc timeout scaling with an explicit budget model: WORKER_BACKSTOP_MS × load scale + DRAIN_CAP_MS + OVERHEAD_MS, plus an 8s guard',
+    ),
+    li(
+      'test: add new test files — added test files for coverage filtering/sourcemaps, Svelte compile paths, worker pool saturation, isolation, persistent cache, lib/env branches, timing, WebGPU, and analysis',
+    ),
+  ]),
+
   h2({}, '0.3.64'),
   ul([
     li(

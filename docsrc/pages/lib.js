@@ -158,9 +158,12 @@ export default [
     li('isNodeProd - checks if NODE_ENV is set to production'),
     li('isNodeDev - checks if NODE_ENV is set to development'),
     li('isProd - checks if -p flag is passed to the CLI'),
-    li('isVerbose - checks if -l flag is passed to the CLI'),
+    li('isVerbose - checks if MAGIC_TEST_VERBOSE=1 is set or -l flag is passed to the CLI'),
     li(
       'getErrorLength - returns error length limit from MAGIC_TEST_ERROR_LENGTH env var (0 = unlimited)',
+    ),
+    li(
+      'isTimingEnabled - checks if slow-test timing output is enabled (MAGIC_TEST_TIMING=1 or -s/--slow/--timing)',
     ),
   ]),
 
@@ -203,6 +206,7 @@ export default [
   ul([
     li('MAGIC_TEST_WORKERS — max parallel workers (same as --workers)'),
     li('MAGIC_TEST_VERBOSE — 1 = verbose output (same as -l)'),
+    li('MAGIC_TEST_TIMING — 1 = slow-test timing output (same as -s / --slow / --timing)'),
     li('MAGIC_TEST_ERROR_LENGTH — error string limit, 0 = unlimited (same as --error-length)'),
     li('MAGIC_TEST_TIMEOUT — per-test timeout in ms (same as --timeout)'),
     li('MAGIC_TEST_DISCOVERY_TIMEOUT — per-file discovery/import budget in ms'),
@@ -248,7 +252,7 @@ export default [
     info: 'handle promises in a nice way',
   },
   {
-    fn: promise(cb => setTimeout(() => cb(new Error('error'), 200)),
+    fn: promise(cb => setTimeout(() => cb(new Error('error')), 200)),
     expect: is.error,
     info: 'handle promise errors in a nice way',
   },
@@ -331,7 +335,9 @@ import type { HttpOptions } from '@magic/test'
   Pre(`
 import { is, tryCatch } from '@magic/test'
 
-const throwing = () => throw new Error('oops')
+const throwing = () => {
+  throw new Error('oops')
+}
 const healthy = () => true
 
 export default [
@@ -533,6 +539,14 @@ import { has, is } from '@magic/test'
   info: 'error message contains helpful context',
 }
 `),
+
+  h3({}, 'has.start(prefixes)'),
+
+  p('Check if string or number starts with every given prefix.'),
+
+  h3({}, 'has.end(suffixes)'),
+
+  p('Check if string or number ends with every given suffix.'),
 
   h3({}, 'has.key(keyName)'),
 
