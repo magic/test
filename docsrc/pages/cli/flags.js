@@ -6,7 +6,7 @@ export const View = () => [
   h2({}, 'Flag Reference Table'),
 
   Pre(
-    '| Flag | Aliases | Default | Env Var | Description | Example |\n| :--- | :----- | :-----: | :------ | :---------- | :------ |\n| -p, --production, --prod |  |  |  | Run tests without coverage (faster) | t -p |\n| -l, --verbose, --loud |  |  |  | Show detailed output including passing tests | t -l |\n| -i, --include |  |  |  | Files to include in coverage | t -i "src/*.js" |\n| -e, --exclude |  |  |  | Files to exclude from coverage and .d.ts type tests | t -e "src/test.js" |\n| --shards N |  |  |  | Total number of shards to split tests across | t --shards 4 --shard-id 0 |\n| --shard-id N |  |  |  | Shard ID (0-indexed) to run | t --shards 4 --shard-id 2 |\n| -s, --slow, --timing |  |  | MAGIC_TEST_TIMING | Show the slowest tests | t -s |\n| --error-length N |  | 70 | MAGIC_TEST_ERROR_LENGTH | Max length for error strings (0 = no limit) | t --error-length 0 |\n| --timeout N | -t, --to | 30000 | MAGIC_TEST_TIMEOUT | Test timeout in ms | t --timeout 60000 |\n| -w, --workers N |  | auto | MAGIC_TEST_WORKERS | Max parallel workers (auto: capped at 4, load-adaptive) | t -p --workers 2 |\n| --nice N |  | 10 | MAGIC_TEST_NICE | CPU nice value 0-19 for the test process (0 disables) | t --nice 5 |\n| --native |  |  |  | Run with the native node --test runner (with coverage) | t --native |\n| --help |  |  |  | Show help text | t --help |',
+    '| Flag | Aliases | Default | Env Var | Description | Example |\n| :--- | :----- | :-----: | :------ | :---------- | :------ |\n| -p, --production, --prod |  |  |  | Run tests without coverage (faster) | t -p |\n| -l, --verbose, --loud |  |  |  | Show detailed output including passing tests | t -l |\n| -i, --include |  |  |  | Files to include in coverage | t -i "src/*.js" |\n| -e, --exclude |  |  |  | Files to exclude from coverage and .d.ts type tests | t -e "src/test.js" |\n| -f, --filter, --files N |  |  |  | Run only tests under the given test/ file(s) and/or dir(s), repeatable | t -p -f test/lib/caches |\n| --shards N |  |  |  | Total number of shards to split tests across | t --shards 4 --shard-id 0 |\n| --shard-id N |  |  |  | Shard ID (0-indexed) to run | t --shards 4 --shard-id 2 |\n| -s, --slow, --timing |  |  | MAGIC_TEST_TIMING | Show the slowest tests | t -s |\n| --error-length N |  | 70 | MAGIC_TEST_ERROR_LENGTH | Max length for error strings (0 = no limit) | t --error-length 0 |\n| --timeout N | -t, --to | 30000 | MAGIC_TEST_TIMEOUT | Test timeout in ms | t --timeout 60000 |\n| -w, --workers N |  | auto | MAGIC_TEST_WORKERS | Max parallel workers (auto: capped at 4, load-adaptive) | t -p --workers 2 |\n| --nice N |  | 10 | MAGIC_TEST_NICE | CPU nice value 0-19 for the test process (0 disables) | t --nice 5 |\n| --native |  |  |  | Run with the native node --test runner (with coverage) | t --native |\n| --help |  |  |  | Show help text | t --help |',
   ),
 
   h2({}, 'Flag Notes'),
@@ -16,6 +16,12 @@ export const View = () => [
     li('--shard-id is 0-indexed (0 to N-1)'),
     li('Use -p flag for faster development runs (no coverage)'),
     li('--workers controls parallel test execution'),
+    li(
+      '-f / --filter restricts the run to specific test/ files and/or dirs (repeatable); the auto-generated .d.ts type-check suites are skipped while a filter is active; --native does not support -f',
+    ),
+    li(
+      'Via npm run, option-like args like -f are swallowed by npm - prefix with --: npm run test -- -f test/lib/caches (or call t directly: npx t -p -f test/lib/caches)',
+    ),
   ]),
 
   h2({}, 'Example Usage'),

@@ -1700,6 +1700,7 @@ everyone sees the dependency, and your shell stays free of clutter
 | `-l`             | `--verbose`, `--loud`    | Show detailed output including passing tests                                |
 | `-i`             | `--include`              | Files to include in coverage                                                |
 | `-e`             | `--exclude`              | Files to exclude from coverage                                              |
+| `-f`             | `--filter`, `--files`    | Run only tests under the given `test/` file(s) and/or dir(s), repeatable    |
 | `--shards`       | `--shard-count`          | Total number of shards (use with `--shard-id`)                              |
 | `--shard-id`     |                          | Shard ID (0-indexed, use with `--shards`)                                   |
 | `--error-length` |                          | Max length for error strings (default 70, 0 = no limit)                     |
@@ -1711,6 +1712,16 @@ everyone sees the dependency, and your shell stays free of clutter
 | `--help`         |                          | Show help text                                                              |
 
 **Note:** `--shards` and `--shard-id` must be used together. `--shard-id` is 0-indexed (0 to N-1).
+
+**Note (npm + option-like flags):** `npm run` swallows option-like extra args such as `-f` before they reach `t` — the run silently falls back to the full suite. Prefix with `--` to pass them through, or bake the flag into a script:
+
+```bash
+# correct: npm passes -f test/lib/caches to t
+npm run test -- -f test/lib/caches
+
+# or: script contents pass through untouched
+"scripts": { "test:one": "t -p -f test/lib/caches" }
+```
 
 **Common Usage:**
 
@@ -1726,6 +1737,14 @@ t -l
 
 # Test with coverage for specific files
 t -i "src/**/*.js"
+
+# Run a single test file or a whole test/ subdirectory
+t -p -f test/lib/caches/cache.ts
+t -p -f test/lib/caches
+t -p -f test/lib/caches -f test/run   # union of multiple paths
+
+# via npm: option-like args need -- to pass through to t
+npm run test -- -f test/lib/caches
 
 # Use glob patterns for include/exclude
 t -i "src/**/*.js" -e "**/*.spec.js"

@@ -19,13 +19,14 @@ description: >
 
 ## Commands
 
-| Command                                    | Purpose                                                                                            |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `npm run test`                             | project's test task                                                                                |
-| `npx t`                                    | all tests, dev/coverage mode, oxc-parser                                                           |
-| `npx t -p`                                 | all tests, `NODE_ENV=production`, faster; stale `node_modules/.magic-test-cache` can mask breakage |
-| `npx t -e <file>`                          | dev mode; excludes `<file>` from coverage; full per-file coverage table                            |
-| `MAGIC_TEST_VERBOSE_ERRORS=1 npx t -e ...` | full import error stacks during collection                                                         |
+| Command                                    | Purpose                                                                                                                                                                             |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run test`                             | project's test task                                                                                                                                                                 |
+| `npx t`                                    | all tests, dev/coverage mode, oxc-parser                                                                                                                                            |
+| `npx t -p`                                 | all tests, `NODE_ENV=production`, faster; stale `node_modules/.magic-test-cache` can mask breakage                                                                                  |
+| `npx t -p -f <path>`                       | only tests under `<path>` (file or dir under `test/`, repeatable = union); skips .d.ts suites; via npm use `npm run test -- -f <path>` (npm swallows option-like args without `--`) |
+| `npx t -e <file>`                          | dev mode; excludes `<file>` from coverage; full per-file coverage table                                                                                                             |
+| `MAGIC_TEST_VERBOSE_ERRORS=1 npx t -e ...` | full import error stacks during collection                                                                                                                                          |
 
 ## Test file format
 

@@ -130,4 +130,25 @@ export default {
   ],
 }
 `),
+
+  h2({}, '7. npm run Eats Option-like Flags (like -f)'),
+
+  p([
+    'npm swallows option-like extra args before they reach the CLI. This fails silently and runs the FULL suite:',
+  ]),
+
+  Pre(`
+# Wrong: npm consumes -f (and its value) - the full suite runs
+npm run test -f test/lib/caches
+
+# Correct: -- separates npm's own args from the script's args
+npm run test -- -f test/lib/caches
+
+# Or call the CLI directly (no npm in between)
+npx t -p -f test/lib/caches
+t -p -f test/lib/caches
+
+# Or bake it into a script (script contents pass through untouched)
+"scripts": { "test:one": "t -p -f test/lib/caches" }
+`),
 ]
