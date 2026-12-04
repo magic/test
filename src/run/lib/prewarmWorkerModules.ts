@@ -14,44 +14,13 @@
 
 import path from 'node:path'
 
-import is from '@magic/types'
-
 import { getCwd } from '../../constants.js'
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
 import {
   resolveImportMapSpecifier,
   findNearestPackageJson,
 } from '../../lib/svelte/compile/resolveImportMap.js'
-
-type ComponentRef = { component?: string | [string, Record<string, unknown>?] }
-
-const collectComponents = (node: unknown, out: Set<string>, seen: WeakSet<object>): void => {
-  if (is.array(node)) {
-    if (seen.has(node)) {
-      return
-    }
-    seen.add(node)
-    for (const item of node) {
-      collectComponents(item, out, seen)
-    }
-    return
-  }
-  if (is.objectNative(node)) {
-    if (seen.has(node)) {
-      return
-    }
-    seen.add(node)
-    const { component } = node as ComponentRef
-    if (is.string(component)) {
-      out.add(component)
-    } else if (is.array(component) && is.string(component[0])) {
-      out.add(component[0]!)
-    }
-    for (const value of Object.values(node)) {
-      collectComponents(value, out, seen)
-    }
-  }
-}
+import { collectComponentPaths } from '../../lib/svelte/compile/warmComponentCompiles.js'
 
 const resolveComponentPath = async (componentPath: string): Promise<string | null> => {
   try {
@@ -72,7 +41,7 @@ const resolveComponentPath = async (componentPath: string): Promise<string | nul
  */
 export const prewarmWorkerModules = async (tests: unknown): Promise<void> => {
   const refs = new Set<string>()
-  collectComponents(tests, refs, new WeakSet())
+  collectComponentPaths(tests, refs, new WeakSet())
 
   for (const ref of refs) {
     try {
