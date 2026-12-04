@@ -16,7 +16,18 @@ export type ProbeLine =
   | { kind: 'importType'; name: string; from: 'file' | string }
   | { kind: 'importValue'; name: string; from: 'file' | string }
   | { kind: 'sideEffectImport'; from: string }
-  | { kind: 'typeRef'; alias: string; target: string; value: boolean; via: 'plain' | 'globalThis' }
+  | {
+      kind: 'typeRef'
+      alias: string
+      target: string
+      value: boolean
+      via: 'plain' | 'globalThis'
+      /** Number of type parameters the referenced type/generic expects. When set,
+       * the probe renders the type with `unknown` placeholders so generic types
+       * can be referenced without passing concrete type arguments (e.g.
+       * `type p_CreateAuth = CreateAuth<unknown>` instead of an error TS2314). */
+      arity?: number
+    }
 
 export interface DtsSymbol {
   /** Unique key within the file, e.g. `interface:AppInstance` */
@@ -66,6 +77,12 @@ export const analyzeDts = (source: string, fileName: string): DtsAnalysis => {
       m => m.kind === ts.SyntaxKind.ExportKeyword,
     )
 
+  const getTypeParameterCount = (node: ts.Node): number | undefined => {
+    const tp = (node as { typeParameters?: ts.NodeArray<ts.TypeParameterDeclaration> })
+      .typeParameters
+    return tp?.length
+  }
+
   /**
    * Collect one named declaration (interface/type/class/enum/function/variable).
    * `scope` is 'file' or the ambient module specifier it lives in.
@@ -101,6 +118,16 @@ export const analyzeDts = (source: string, fileName: string): DtsAnalysis => {
         { kind: 'importType', name, from: scope },
         { kind: 'typeRef', alias: `p_${name}`, target: name, value: false, via: 'plain' },
       ]
+    }
+
+    // Capture generic arity so the probe can instantiate with `unknown` placeholders
+    const arity = getTypeParameterCount(node)
+    if (arity !== undefined) {
+      for (const line of lines) {
+        if (line.kind === 'typeRef') {
+          line.arity = arity
+        }
+      }
     }
 
     add({
