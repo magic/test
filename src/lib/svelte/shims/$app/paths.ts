@@ -21,8 +21,8 @@ try {
     join(root, 'vite.config.cjs'),
   ]
   for (const configPath of configPaths) {
-    if (fs.existsSync(configPath)) {
-      const content = fs.readFileSync(configPath, 'utf-8')
+    if (await fs.exists(configPath)) {
+      const content = await fs.readFile(configPath, 'utf-8')
       const kitMatch = content.match(/defineConfig\s*\(\s*\{[\s\S]*?kit\s*:\s*\{([\s\S]*?)\}/)
       if (kitMatch) {
         const kitBlock = kitMatch[1]

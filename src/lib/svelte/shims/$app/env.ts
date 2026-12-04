@@ -11,7 +11,7 @@ interface ViteKitConfig {
   version?: string
 }
 
-const getViteConfig = (): ViteKitConfig => {
+const getViteConfig = async (): Promise<ViteKitConfig> => {
   try {
     const root = process.cwd()
     const configPaths = [
@@ -22,8 +22,8 @@ const getViteConfig = (): ViteKitConfig => {
       join(root, 'vite.config.cjs'),
     ]
     for (const configPath of configPaths) {
-      if (fs.existsSync(configPath)) {
-        const content = fs.readFileSync(configPath, 'utf-8')
+      if (await fs.exists(configPath)) {
+        const content = await fs.readFile(configPath, 'utf-8')
         // Look for defineConfig({ kit: { ... } })
         const kitMatch = content.match(/defineConfig\s*\(\s*\{[\s\S]*?kit\s*:\s*\{([\s\S]*?)\}/)
         if (kitMatch) {
@@ -69,7 +69,7 @@ const getViteConfig = (): ViteKitConfig => {
   return {}
 }
 
-const cfg = getViteConfig()
+const cfg = await getViteConfig()
 
 export const browser: boolean = true
 export const dev: boolean = cfg.dev !== undefined ? !!cfg.dev : true
