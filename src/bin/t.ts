@@ -23,6 +23,7 @@ const res = cli({
     ['--verbose', '--loud', '--l', '-l'],
     ['--include', '--inc', '--i', '-i'],
     ['--exclude', '--e', '-e'],
+    ['--filter', '--files', '--f', '-f'],
     ['--shards', '--shard-count'],
     ['--shard-id'],
     ['--error-length'],
@@ -41,6 +42,8 @@ const res = cli({
       '--verbose': 'more output',
       '--include': 'files to include in coverage',
       '--exclude': 'files to exclude from coverage and .d.ts type tests',
+      '--filter':
+        'run only tests in the given test/ file(s) and/or dir(s), repeatable (aliases: --files, -f)',
       '--shards': 'total number of shards',
       '--shard-id': 'shard id (0-indexed)',
       '--error-length': 'max length for error strings (default 70, 0 = no limit)',
@@ -61,6 +64,9 @@ see https://github.com/magic/test for info
 Usage:
 t -p => run tests without coverage
 t    => run tests with coverage
+t -f test/lib/caches => run only tests under test/lib/caches
+t -f test/lib/caches/cache.ts => run a single test file
+t -f test/lib -f test/run => union of multiple paths (repeatable)
 t --native => run tests with the native node --test runner (with coverage)
 t -s => show slowest tests
 t -h => this help text
@@ -69,8 +75,13 @@ npm example:
 "scripts": {
   "test": "t -p",
   "cover": "t",
-  "slow": "t -s"
+  "slow": "t -s",
+  "test:one": "t -p -f test/lib/caches"
 }
+
+# npm run swallows option-like extra args (like -f) before they reach t -
+# prefix with -- to pass them through, or bake them into a script:
+npm run test -- -f test/lib/caches
 `.trim(),
   },
 })
@@ -83,6 +94,36 @@ export interface BuildUnitCommandProps {
   exclude: string[] | null
   /** run via `node --test node-test-runner.js` instead of `node unit.js` */
   native?: boolean
+}
+
+/**
+ * Normalize + validate --filter paths against cwd. Throws on the first
+ * invalid path (the CLI logs the message and exits 1).
+ *
+ * - resolves relative paths against cwd (absolute paths pass through)
+ * - paths must exist and live inside {cwd}/test
+ * - file paths must be .ts/.js/.mjs (not .d.ts)
+ */
+export const normalizeFilterPaths = (values: string[], cwd: string): string[] => {
+  const testDir = path.join(cwd, 'test')
+  return values.map(f => {
+    const abs = path.isAbsolute(f) ? path.resolve(f) : path.resolve(cwd, f)
+    if (!fs.existsSync(abs)) {
+      throw new Error(`--filter path does not exist: ${f}`)
+    }
+    if (abs !== testDir && !abs.startsWith(testDir + path.sep)) {
+      throw new Error(`--filter path must be inside test/: ${f}`)
+    }
+    if (fs.statSync(abs).isFile()) {
+      if (abs.endsWith('.d.ts')) {
+        throw new Error(`--filter does not support .d.ts files: ${f}`)
+      }
+      if (!/\.(ts|js|mjs)$/.test(abs)) {
+        throw new Error(`--filter file must be .ts, .js or .mjs: ${f}`)
+      }
+    }
+    return abs
+  })
 }
 
 /** coverage runtime options, applied by t.ts around the unit.js child */
@@ -262,6 +303,23 @@ const run = async () => {
   const exclude = userExclude
     ? (is.array(userExclude) ? userExclude : [userExclude]).map(String)
     : null
+
+  // --filter: restrict the run to specific test files/dirs. Validate up front
+  // so the user gets a clear error instead of a silent empty run.
+  const filterArgs = res.args.filter
+  if (filterArgs) {
+    if (res.args.native) {
+      log.error('--filter is not supported with --native')
+      process.exit(1)
+    }
+    const filterValues = (is.array(filterArgs) ? filterArgs : [filterArgs]).map(String)
+    try {
+      process.env.MAGIC_TEST_PATHS = JSON.stringify(normalizeFilterPaths(filterValues, cwd))
+    } catch (e) {
+      log.error(is.error(e) ? e.message : String(e))
+      process.exit(1)
+    }
+  }
 
   // Forward verbose to the child process via env (argv is not inherited)
   if (res.args.verbose) {
