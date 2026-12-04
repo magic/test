@@ -38,7 +38,7 @@ export { writeTempFile } from './tempFiles.js'
 ddlInitWatchdog()
 
 // Resolve $app/* imports to shim files
-const shimCache = new Map<string, string | null>()
+const shimCache = new LRUCache<string | null>(50)
 const resolveAppImport = async (importPath: string): Promise<string | null> => {
   const cached = shimCache.get(importPath)
   if (cached !== undefined) {
