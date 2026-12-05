@@ -1,4 +1,11 @@
-import type { TestSuites, TestCollection, CleanupFunction, TestResult } from './types.js'
+import type {
+  TestSuites,
+  TestCollection,
+  CleanupFunction,
+  TestResult,
+  TestResults,
+} from './types.js'
+import type { Suite } from './types.js'
 
 import log from '@magic/log'
 import is from '@magic/types'
@@ -233,31 +240,37 @@ export const run = async (
   // any per-test timeout. No-op when no components are referenced.
   await warmComponentCompiles(testsObj)
 
-  const suites = (
-    await Promise.all(
-      testEntries.map(async ([name, testsValue]) => {
-        if (aborted) {
-          return
-        }
-        return await runSuite({
-          pkg: name,
-          parent: name,
-          name,
-          tests: testsValue as TestCollection,
-          store,
-          rawResults,
-        })
-      }),
-    )
-  ).filter(s => !is.undef(s))
+  // Run suites and print each as it completes (output as soon as a suite finishes)
+  const suites: (Suite | undefined)[] = await Promise.all(
+    testEntries.map(async ([name, testsValue]) => {
+      if (aborted) {
+        return
+      }
+      const suite = await runSuite({
+        pkg: name,
+        parent: name,
+        name,
+        tests: testsValue as TestCollection,
+        store,
+        rawResults,
+      })
+      if (suite) {
+        // Refresh results in store and print this suite's output immediately
+        aggregateResults(rawResults, store)
+        const results = store.get<TestResults>('results') || {}
+        stats.printSuite(suite, results)
+      }
+      return suite
+    }),
+  )
+
+  // Filter out undefined (aborted) results
+  const validSuites = suites.filter(s => !is.undef(s))
 
   if (aborted) {
     log.warn('Test run was aborted')
     return
   }
-
-  // Aggregate all raw results into store (single pass, race-free)
-  aggregateResults(rawResults, store)
 
   // Run all afterAll files
   for (const afterAll of afterAllFns) {
@@ -271,7 +284,22 @@ export const run = async (
 
   // Persistent cache saves on each write, no need for explicit save here
 
-  const allPassed = await stats.info(suites, store)
+  // Compute overall pass/fail from suites
+  const allPassed = validSuites.every(s => s && s.fail === 0)
+
+  // Print final overall summary
+  const totalAll = validSuites.reduce((sum, s) => sum + (s?.all || 0), 0)
+  const totalPass = validSuites.reduce((sum, s) => sum + (s?.pass || 0), 0)
+  const duration = log.timeTaken(startTime, { log: false })
+  const totalDuration = log.timeTaken(store.get('globalStartTime') || startTime, { log: false })
+  const percentage = totalAll > 0 ? ((totalPass / totalAll) * 100).toFixed(2) : '0'
+
+  if (totalDuration && totalDuration !== duration) {
+    log(`\nRan ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%`)
+    log(`Total time (including discovery): ${totalDuration}\n`)
+  } else {
+    log(`Ran ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%\n`)
+  }
 
   // Print compile trace summary if enabled
   if (isTraceEnabled()) {
