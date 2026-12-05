@@ -82,11 +82,7 @@ const resolveSvelteOnlyImport = async (
   if (process.env.MAGIC_TEST_LAZY_BARREL === '1' && code) {
     const namedImports = extractNamedImportsFromCode(code, importPath)
     if (namedImports.length > 0) {
-      onDemandUrl = await buildOnDemandSvelteBarrel(
-        resolved.resolvedPath,
-        sourceDir,
-        namedImports,
-      )
+      onDemandUrl = await buildOnDemandSvelteBarrel(resolved.resolvedPath, sourceDir, namedImports)
     }
   }
   if (onDemandUrl) {

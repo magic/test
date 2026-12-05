@@ -227,10 +227,15 @@ export const mount = async (
   }, 10000)
 
   try {
-    const result = await mountWithMutex(filePath, options, () => {
-      clearTimeout(timeoutId)
-      releaseMutex()
-    }, () => abandoned)
+    const result = await mountWithMutex(
+      filePath,
+      options,
+      () => {
+        clearTimeout(timeoutId)
+        releaseMutex()
+      },
+      () => abandoned,
+    )
     clearTimeout(timeoutId)
     return result
   } catch (e) {

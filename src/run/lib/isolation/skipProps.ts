@@ -3,10 +3,7 @@
  * Set for O(1) lookup instead of O(n) array includes.
  * -------------------------------------------------------------------------- */
 
-import {
-  SHARED_WINDOW_KEY,
-  TIMER_STATE_KEY,
-} from '../../../lib/dom/globals.js'
+import { SHARED_WINDOW_KEY, TIMER_STATE_KEY } from '../../../lib/dom/globals.js'
 
 export const skipProps = new Set([
   // Node/CommonJS built-ins

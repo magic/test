@@ -13,9 +13,9 @@ import { ddl, ddlHold, ddlRelease } from './ddl.js'
 import { sourceMapCommentFor, writeMapSidecar } from './fileWriter.js'
 import { getSvelteExports } from './getSvelteExports.js'
 import { getTempFilePath } from './getTempFilePath.js'
-import { writeQueue } from './writeQueue.js'
 import { parallelMap, MAX_CONCURRENT } from './parallelMap.js'
 import { processImports } from './processImports.js'
+import { writeQueue } from './writeQueue.js'
 
 export const compileBarrel = async (
   filePath: string,

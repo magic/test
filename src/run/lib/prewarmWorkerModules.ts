@@ -13,7 +13,10 @@
  * -------------------------------------------------------------------------- */
 
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
-import { collectComponentPaths, resolveComponentPath } from '../../lib/svelte/compile/warmComponentCompiles.js'
+import {
+  collectComponentPaths,
+  resolveComponentPath,
+} from '../../lib/svelte/compile/warmComponentCompiles.js'
 
 /**
  * Import the compiled module of each referenced component (no mount). Warms

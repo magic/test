@@ -8,7 +8,6 @@
 // module load, so mounted components never saw goto()/pushState updates.
 
 import { writable, type Readable } from 'svelte/store'
-
 import { getContext, getDefaultContext, type Navigation, type Page } from './state.js'
 
 const contextPageStore: Readable<Page> = {

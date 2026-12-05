@@ -267,8 +267,7 @@ const tests: TestCase[] = [
       const r = await runTestFnInWorker(
         makeTest({
           fn: (ctx: { target?: unknown; component?: unknown; unmount?: unknown }) => {
-            sawContext =
-              !!ctx && 'target' in (ctx as object) && 'component' in (ctx as object)
+            sawContext = !!ctx && 'target' in (ctx as object) && 'component' in (ctx as object)
             return sawContext
           },
           expect: true,

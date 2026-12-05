@@ -15,7 +15,10 @@ import { hasSvelteRunes, extractImportsSync } from '../../lib/svelte/compile/ast
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
 import { getTempFilePath } from '../../lib/svelte/compile/getTempFilePath.js'
 import { processImports } from '../../lib/svelte/compile/processImports.js'
-import { findNearestPackageJson, resolveImportMapSpecifier } from '../../lib/svelte/compile/resolveImportMap.js'
+import {
+  findNearestPackageJson,
+  resolveImportMapSpecifier,
+} from '../../lib/svelte/compile/resolveImportMap.js'
 import { writeTempFile } from '../../lib/svelte/compile/resolveSvelteOnlyExports.js'
 import { transformForNode } from '../../lib/svelte/compile/transformForNode.js'
 import { writeQueue } from '../../lib/svelte/compile/writeQueue.js'

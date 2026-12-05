@@ -288,11 +288,14 @@ export default [
     name: 'uncloneable global is omitted from the snapshot (not stored raw)',
     fn: () => {
       const KEY = '__iso_uncloneable_check'
-      const evil: Record<string, unknown> = new Proxy<Record<string, unknown>>({}, {
-        ownKeys() {
-          throw new Error('ownKeys trap boom')
+      const evil: Record<string, unknown> = new Proxy<Record<string, unknown>>(
+        {},
+        {
+          ownKeys() {
+            throw new Error('ownKeys trap boom')
+          },
         },
-      })
+      )
       Object.defineProperty(globalThis, KEY, {
         value: evil,
         configurable: true,

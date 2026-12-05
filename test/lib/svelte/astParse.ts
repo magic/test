@@ -94,10 +94,7 @@ const tests: TestCase[] = [
       const imports = extractImportsSync('import * as NS from "p";')
       return imports
     },
-    expect: [
-      is.len.eq(1),
-      has.at(0, has.properties({ specifiers: '* as NS', stub: 'NS = {}' })),
-    ],
+    expect: [is.len.eq(1), has.at(0, has.properties({ specifiers: '* as NS', stub: 'NS = {}' }))],
     info: 'extractImportsSync namespace stub binds the namespace local',
   },
   {
