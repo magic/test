@@ -140,7 +140,7 @@ export const cachedTranspile = async (code: string): Promise<string> => {
     traceEnd(id, 'miss')
     return js
   } catch (e) {
-    traceEnd(id, `ERROR: ${(e as Error).message}`)
+    traceEnd(id, `ERROR: ${e instanceof Error ? e.message : String(e)}`)
     throw e
   }
 }

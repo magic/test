@@ -1,27 +1,29 @@
-import { statSync } from 'node:fs';
-import path from 'node:path';
-import fs from '@magic/fs';
-import is from '@magic/types';
-import ts from 'typescript';
-import { analyzeDts } from './analyzeDts.js';
+import { statSync } from 'node:fs'
+import path from 'node:path'
+
+import fs from '@magic/fs'
+import is from '@magic/types'
+
+import ts from 'typescript'
+import { analyzeDts } from './analyzeDts.js'
 /**
  * Virtual file name (relative to the .d.ts directory) of the probe source.
  * It never exists on disk - it is supplied by a custom compiler host.
  */
-export const PROBE_FILE_NAME = '__dts_probe__.ts';
+export const PROBE_FILE_NAME = '__dts_probe__.ts'
 const compilerOptions = {
-    noEmit: true,
-    strict: true,
-    // skipLibCheck would also skip OUR target .d.ts file - keep checking on
-    skipLibCheck: false,
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext,
-    moduleResolution: ts.ModuleResolutionKind.Bundler,
-};
+  noEmit: true,
+  strict: true,
+  // skipLibCheck would also skip OUR target .d.ts file - keep checking on
+  skipLibCheck: false,
+  target: ts.ScriptTarget.ES2022,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+}
 // Cache of the project's tsconfig (its compilerOptions.types + its path).
 // Re-validated per root + tsconfig mtime so long-lived processes pick up
 // edits (same revalidation pattern as the per-file check cache below).
-let tsconfigCache = null;
+let tsconfigCache = null
 /**
  * Read the project's tsconfig.json (following `extends`) and return its
  * `compilerOptions.types` plus the config's path. The types feed the check
@@ -33,46 +35,45 @@ let tsconfigCache = null;
  * Missing/invalid tsconfig returns null (the caller falls back to no types,
  * the previous behavior).
  */
-const loadTsconfig = (root) => {
+const loadTsconfig = root => {
+  try {
+    const tsconfigPath = path.join(root, 'tsconfig.json')
+    let mtimeMs = -1
     try {
-        const tsconfigPath = path.join(root, 'tsconfig.json');
-        let mtimeMs = -1;
-        try {
-            mtimeMs = statSync(tsconfigPath).mtimeMs;
-        }
-        catch {
-            // no tsconfig.json - mtime stays -1, the read below yields no config
-        }
-        if (tsconfigCache && tsconfigCache.root === root && tsconfigCache.mtimeMs === mtimeMs) {
-            return tsconfigCache.config;
-        }
-        let config = null;
-        const result = ts.readConfigFile(tsconfigPath, ts.sys.readFile);
-        if (!result.error && result.config) {
-            const parsed = ts.parseJsonConfigFileContent(result.config, ts.sys, root);
-            config = {
-                types: is.array(parsed.options.types) ? [...parsed.options.types] : [],
-                configPath: tsconfigPath,
-            };
-        }
-        tsconfigCache = { root, mtimeMs, config };
-        return config;
+      mtimeMs = statSync(tsconfigPath).mtimeMs
+    } catch {
+      // no tsconfig.json - mtime stays -1, the read below yields no config
     }
-    catch {
-        return null;
+    if (tsconfigCache && tsconfigCache.root === root && tsconfigCache.mtimeMs === mtimeMs) {
+      return tsconfigCache.config
     }
-};
+    let config = null
+    const result = ts.readConfigFile(tsconfigPath, ts.sys.readFile)
+    if (!result.error && result.config) {
+      const parsed = ts.parseJsonConfigFileContent(result.config, ts.sys, root)
+      config = {
+        types: is.array(parsed.options.types) ? [...parsed.options.types] : [],
+        configPath: tsconfigPath,
+      }
+    }
+    tsconfigCache = { root, mtimeMs, config }
+    return config
+  } catch {
+    return null
+  }
+}
 /**
  * Diagnostic codes meaning "the module specifier itself cannot be resolved"
  * (as opposed to "the module exists but is missing this export", which is a
  * genuine error in the declaration).
  */
-const MODULE_NOT_FOUND_CODES = new Set([2307, 2792]);
+const MODULE_NOT_FOUND_CODES = new Set([2307, 2792])
 /**
  * True when every error on a symbol is a module-resolution failure. Used to
  * detect an inert ambient-module augmentation (see `isInertAugmentation`).
  */
-const isOnlyModuleNotFound = (errors) => errors.length > 0 && errors.every(e => MODULE_NOT_FOUND_CODES.has(e.code));
+const isOnlyModuleNotFound = errors =>
+  errors.length > 0 && errors.every(e => MODULE_NOT_FOUND_CODES.has(e.code))
 /**
  * A `declare module "x"` inside a *module* file is a module **augmentation**,
  * not a declaration: it only attaches to `x` when `x` actually resolves. When
@@ -85,180 +86,187 @@ const isOnlyModuleNotFound = (errors) => errors.length > 0 && errors.every(e => 
  * `declare module "x"` actually creates the module, so a TS2307 there is a
  * real error and is NOT inert.
  */
-const isInertAugmentation = (analysis, symbol) => analysis.isModule && symbol.lines.some(pl => 'from' in pl && pl.from !== 'file');
+const isInertAugmentation = (analysis, symbol) =>
+  analysis.isModule && symbol.lines.some(pl => 'from' in pl && pl.from !== 'file')
 const renderProbeLine = (line, fileSpecifier) => {
-    switch (line.kind) {
-        case 'importType': {
-            return `import type { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`;
-        }
-        case 'importValue': {
-            return `import { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`;
-        }
-        case 'sideEffectImport': {
-            return `import '${line.from}'`;
-        }
-        case 'typeRef': {
-            if (line.via === 'globalThis') {
-                return `type ${line.alias} = typeof globalThis.${line.target}`;
-            }
-            const target = line.value ? `typeof ${line.target}` : line.target;
-            // Reference generics with `any` placeholders so they can be probed
-            // without concrete type arguments (no TS2314 error for generic types).
-            if (!line.value && line.arity) {
-                return `type ${line.alias} = ${target}<${Array.from({ length: line.arity }, () => 'any').join(', ')}>`;
-            }
-            return `type ${line.alias} = ${target}`;
-        }
+  switch (line.kind) {
+    case 'importType': {
+      return `import type { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`
     }
-};
+    case 'importValue': {
+      return `import { ${line.name} } from '${line.from === 'file' ? fileSpecifier : line.from}'`
+    }
+    case 'sideEffectImport': {
+      return `import '${line.from}'`
+    }
+    case 'typeRef': {
+      if (line.via === 'globalThis') {
+        return `type ${line.alias} = typeof globalThis.${line.target}`
+      }
+      const target = line.value ? `typeof ${line.target}` : line.target
+      // Reference generics with `any` placeholders so they can be probed
+      // without concrete type arguments (no TS2314 error for generic types).
+      if (!line.value && line.arity) {
+        return `type ${line.alias} = ${target}<${Array.from({ length: line.arity }, () => 'any').join(', ')}>`
+      }
+      return `type ${line.alias} = ${target}`
+    }
+  }
+}
 /**
  * Build the in-memory probe source for a .d.ts file.
  * Every symbol gets its own line(s) so diagnostics can be attributed 1:1.
  */
 export const buildProbe = (analysis, file) => {
-    const lines = [];
-    const lineOwners = new Map();
-    // import specifier: sibling file, e.g. `./app` for `app.d.ts`
-    const base = path.basename(file).replace(/\.d\.ts$/, '');
-    const fileSpecifier = `./${base}`;
-    for (const symbol of analysis.symbols) {
-        for (const pl of symbol.lines) {
-            lines.push(renderProbeLine(pl, fileSpecifier));
-            lineOwners.set(lines.length - 1, symbol.key);
-        }
+  const lines = []
+  const lineOwners = new Map()
+  // import specifier: sibling file, e.g. `./app` for `app.d.ts`
+  const base = path.basename(file).replace(/\.d\.ts$/, '')
+  const fileSpecifier = `./${base}`
+  for (const symbol of analysis.symbols) {
+    for (const pl of symbol.lines) {
+      lines.push(renderProbeLine(pl, fileSpecifier))
+      lineOwners.set(lines.length - 1, symbol.key)
     }
-    // keep the probe a module file
-    lines.push('export {}');
-    return { text: lines.join('\n') + '\n', lineOwners };
-};
+  }
+  // keep the probe a module file
+  lines.push('export {}')
+  return { text: lines.join('\n') + '\n', lineOwners }
+}
 const formatDiagnostic = (d, root) => {
-    const message = ts.flattenDiagnosticMessageText(d.messageText, ' ');
-    if (d.file && d.start !== undefined) {
-        const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start);
-        const rel = path.relative(root, d.file.fileName).split(path.sep).join('/');
-        return {
-            line: `${rel}(${line + 1},${character + 1}): error TS${d.code}: ${message}`,
-            code: d.code,
-        };
+  const message = ts.flattenDiagnosticMessageText(d.messageText, ' ')
+  if (d.file && d.start !== undefined) {
+    const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
+    const rel = path.relative(root, d.file.fileName).split(path.sep).join('/')
+    return {
+      line: `${rel}(${line + 1},${character + 1}): error TS${d.code}: ${message}`,
+      code: d.code,
     }
-    return { line: `error TS${d.code}: ${message}`, code: d.code };
-};
+  }
+  return { line: `error TS${d.code}: ${message}`, code: d.code }
+}
 /**
  * Summarize errors into a single line for a test failure message:
  * first error in full, the rest counted.
  */
-export const summarizeErrors = (errors) => {
-    if (errors.length === 0) {
-        return 'no errors';
-    }
-    const first = errors[0];
-    const rest = errors.length - 1;
-    return rest > 0 ? `${first.line} (+${rest} more error${rest > 1 ? 's' : ''})` : first.line;
-};
+export const summarizeErrors = errors => {
+  if (errors.length === 0) {
+    return 'no errors'
+  }
+  const first = errors[0]
+  const rest = errors.length - 1
+  return rest > 0 ? `${first.line} (+${rest} more error${rest > 1 ? 's' : ''})` : first.line
+}
 const checkImpl = async (file, root) => {
-    const source = await fs.readFile(file, 'utf-8');
-    const analysis = analyzeDts(source, file);
-    const probe = buildProbe(analysis, file);
-    const probePath = path.join(path.dirname(file), PROBE_FILE_NAME);
-    const projectTsconfig = loadTsconfig(root);
-    const options = {
-        ...compilerOptions,
-        // Include the project's @types/* packages (tsconfig.json
-        // compilerOptions.types) so the check matches the project's own type
-        // environment. The config path anchors the auto type-directive search to
-        // the project root. No tsconfig / no `types` field -> empty list (same
-        // as before this change).
-        types: projectTsconfig?.types ?? [],
-        ...(projectTsconfig ? { configFilePath: projectTsconfig.configPath } : {}),
-    };
-    const host = ts.createCompilerHost(options);
-    const origGetSourceFile = host.getSourceFile.bind(host);
-    const origFileExists = host.fileExists.bind(host);
-    const origReadFile = host.readFile.bind(host);
-    host.fileExists = (f) => (f === probePath ? true : origFileExists(f));
-    host.readFile = (f) => f === probePath ? probe.text : origReadFile(f);
-    host.getSourceFile = (f, languageVersionOrOptions, onError, shouldCreateNewSourceFile) => f === probePath
-        ? ts.createSourceFile(f, probe.text, is.number(languageVersionOrOptions)
+  const source = await fs.readFile(file, 'utf-8')
+  const analysis = analyzeDts(source, file)
+  const probe = buildProbe(analysis, file)
+  const probePath = path.join(path.dirname(file), PROBE_FILE_NAME)
+  const projectTsconfig = loadTsconfig(root)
+  const options = {
+    ...compilerOptions,
+    // Include the project's @types/* packages (tsconfig.json
+    // compilerOptions.types) so the check matches the project's own type
+    // environment. The config path anchors the auto type-directive search to
+    // the project root. No tsconfig / no `types` field -> empty list (same
+    // as before this change).
+    types: projectTsconfig?.types ?? [],
+    ...(projectTsconfig ? { configFilePath: projectTsconfig.configPath } : {}),
+  }
+  const host = ts.createCompilerHost(options)
+  const origGetSourceFile = host.getSourceFile.bind(host)
+  const origFileExists = host.fileExists.bind(host)
+  const origReadFile = host.readFile.bind(host)
+  host.fileExists = f => (f === probePath ? true : origFileExists(f))
+  host.readFile = f => (f === probePath ? probe.text : origReadFile(f))
+  host.getSourceFile = (f, languageVersionOrOptions, onError, shouldCreateNewSourceFile) =>
+    f === probePath
+      ? ts.createSourceFile(
+          f,
+          probe.text,
+          is.number(languageVersionOrOptions)
             ? languageVersionOrOptions
-            : (languageVersionOrOptions.languageVersion ?? ts.ScriptTarget.ES2022), shouldCreateNewSourceFile ?? true)
-        : origGetSourceFile(f, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
-    const program = ts.createProgram([file, probePath], options, host);
-    const dtsSF = program.getSourceFile(file);
-    const probeSF = program.getSourceFile(probePath);
-    const fileErrors = [];
-    if (dtsSF) {
-        for (const d of [
-            ...program.getSyntacticDiagnostics(dtsSF),
-            ...program.getSemanticDiagnostics(dtsSF),
-        ]) {
-            fileErrors.push(formatDiagnostic(d, root));
-        }
+            : (languageVersionOrOptions.languageVersion ?? ts.ScriptTarget.ES2022),
+          shouldCreateNewSourceFile ?? true,
+        )
+      : origGetSourceFile(f, languageVersionOrOptions, onError, shouldCreateNewSourceFile)
+  const program = ts.createProgram([file, probePath], options, host)
+  const dtsSF = program.getSourceFile(file)
+  const probeSF = program.getSourceFile(probePath)
+  const fileErrors = []
+  if (dtsSF) {
+    for (const d of [
+      ...program.getSyntacticDiagnostics(dtsSF),
+      ...program.getSemanticDiagnostics(dtsSF),
+    ]) {
+      fileErrors.push(formatDiagnostic(d, root))
     }
-    const errorsBySymbol = new Map();
-    if (probeSF) {
-        for (const d of program.getSemanticDiagnostics(probeSF)) {
-            // diagnostics may point at the .d.ts itself (e.g. from the import) -
-            // those are already reported by the file check; only probe-local
-            // diagnostics are attributed to symbols
-            if (d.file !== probeSF) {
-                continue;
-            }
-            const { line } = ts.getLineAndCharacterOfPosition(probeSF, d.start ?? 0);
-            const owner = probe.lineOwners.get(line);
-            if (!owner) {
-                continue;
-            }
-            errorsBySymbol.set(owner, [...(errorsBySymbol.get(owner) ?? []), formatDiagnostic(d, root)]);
-        }
+  }
+  const errorsBySymbol = new Map()
+  if (probeSF) {
+    for (const d of program.getSemanticDiagnostics(probeSF)) {
+      // diagnostics may point at the .d.ts itself (e.g. from the import) -
+      // those are already reported by the file check; only probe-local
+      // diagnostics are attributed to symbols
+      if (d.file !== probeSF) {
+        continue
+      }
+      const { line } = ts.getLineAndCharacterOfPosition(probeSF, d.start ?? 0)
+      const owner = probe.lineOwners.get(line)
+      if (!owner) {
+        continue
+      }
+      errorsBySymbol.set(owner, [...(errorsBySymbol.get(owner) ?? []), formatDiagnostic(d, root)])
     }
-    const symbols = analysis.symbols.map(symbol => {
-        const errors = errorsBySymbol.get(symbol.key) ?? [];
-        // An inert ambient-module augmentation (module file + unresolvable target
-        // whose only errors are TS2307) is a valid fallback declaration, not a
-        // failure - the real dependency is simply not installed.
-        const inert = errors.length > 0 && isOnlyModuleNotFound(errors) && isInertAugmentation(analysis, symbol);
-        return { symbol, pass: errors.length === 0 || inert, errors };
-    });
-    return {
-        file,
-        relFile: path.relative(root, file).split(path.sep).join('/'),
-        filePass: fileErrors.length === 0,
-        fileErrors,
-        symbols,
-        analysis,
-    };
-};
+  }
+  const symbols = analysis.symbols.map(symbol => {
+    const errors = errorsBySymbol.get(symbol.key) ?? []
+    // An inert ambient-module augmentation (module file + unresolvable target
+    // whose only errors are TS2307) is a valid fallback declaration, not a
+    // failure - the real dependency is simply not installed.
+    const inert =
+      errors.length > 0 && isOnlyModuleNotFound(errors) && isInertAugmentation(analysis, symbol)
+    return { symbol, pass: errors.length === 0 || inert, errors }
+  })
+  return {
+    file,
+    relFile: path.relative(root, file).split(path.sep).join('/'),
+    filePass: fileErrors.length === 0,
+    fileErrors,
+    symbols,
+    analysis,
+  }
+}
 /** mtime of a file, or 0 when it is missing. */
-const mtimeOf = (p) => {
-    try {
-        return statSync(p).mtimeMs;
-    }
-    catch {
-        return 0;
-    }
-};
+const mtimeOf = p => {
+  try {
+    return statSync(p).mtimeMs
+  } catch {
+    return 0
+  }
+}
 /**
  * Per-file check cache. Keyed by absolute path; entries are re-validated
  * against the file's and the project tsconfig's mtime so long-lived
  * processes see edits to either (types can change without the .d.ts file
  * changing).
  */
-const cache = new Map();
+const cache = new Map()
 export const checkDtsFile = (file, root) => {
-    const mtimeMs = mtimeOf(file);
-    const tsconfigMtimeMs = mtimeOf(path.join(root, 'tsconfig.json'));
-    const existing = cache.get(file);
-    if (existing && existing.mtimeMs === mtimeMs && existing.tsconfigMtimeMs === tsconfigMtimeMs) {
-        return existing.promise;
-    }
-    const promise = checkImpl(file, root);
-    cache.set(file, { mtimeMs, tsconfigMtimeMs, promise });
-    promise.catch(() => cache.delete(file));
-    return promise;
-};
+  const mtimeMs = mtimeOf(file)
+  const tsconfigMtimeMs = mtimeOf(path.join(root, 'tsconfig.json'))
+  const existing = cache.get(file)
+  if (existing && existing.mtimeMs === mtimeMs && existing.tsconfigMtimeMs === tsconfigMtimeMs) {
+    return existing.promise
+  }
+  const promise = checkImpl(file, root)
+  cache.set(file, { mtimeMs, tsconfigMtimeMs, promise })
+  promise.catch(() => cache.delete(file))
+  return promise
+}
 /** Drop cached results (used by tests). */
 export const clearDtsCheckCache = () => {
-    cache.clear();
-    tsconfigCache = null;
-};
+  cache.clear()
+  tsconfigCache = null
+}
 //# sourceMappingURL=typeCheckDts.js.map

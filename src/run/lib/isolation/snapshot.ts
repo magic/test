@@ -51,13 +51,13 @@ export const deepClone = <T>(value: T, seen: WeakMap<object, unknown> = new Weak
     return value
   }
 
-  if (seen.has(value as object)) {
-    return seen.get(value as object) as T
+  if (seen.has(value)) {
+    return seen.get(value) as T
   }
 
   if (is.arr(value)) {
     const copy: unknown[] = []
-    seen.set(value as object, copy)
+    seen.set(value, copy)
     for (const v of value) {
       const cloned = deepClone(v, seen)
       if (!is.function(cloned)) {
@@ -76,7 +76,7 @@ export const deepClone = <T>(value: T, seen: WeakMap<object, unknown> = new Weak
 
   if (is.set(value)) {
     const out = new Set()
-    seen.set(value as object, out)
+    seen.set(value, out)
     for (const v of value) {
       const cloned = deepClone(v, seen)
       if (!is.function(cloned)) {
@@ -87,7 +87,7 @@ export const deepClone = <T>(value: T, seen: WeakMap<object, unknown> = new Weak
   }
   if (is.map(value)) {
     const out = new Map()
-    seen.set(value as object, out)
+    seen.set(value, out)
     for (const [k, v] of value) {
       const clonedK = deepClone(k, seen)
       const clonedV = deepClone(v, seen)
@@ -120,12 +120,9 @@ export const deepClone = <T>(value: T, seen: WeakMap<object, unknown> = new Weak
 
   const proto = Object.getPrototypeOf(value)
   const copy = Object.create(proto) as Record<string, unknown>
-  seen.set(value as object, copy)
+  seen.set(value, copy)
 
-  const allKeys = [
-    ...Object.getOwnPropertyNames(value),
-    ...Object.getOwnPropertySymbols(value),
-  ] as (string | symbol)[]
+  const allKeys = [...Object.getOwnPropertyNames(value), ...Object.getOwnPropertySymbols(value)]
 
   for (const key of allKeys) {
     const desc = Object.getOwnPropertyDescriptor(value, key)
@@ -163,13 +160,19 @@ export const deepClone = <T>(value: T, seen: WeakMap<object, unknown> = new Weak
  * behind methods); a JSON clone is a broken shell that restore would
  * install over the real storage.
  */
-const isStorageLike = (value: unknown): value is Record<string, unknown> =>
-  is.object(value) &&
-  is.function((value as Record<string, unknown>).getItem) &&
-  is.function((value as Record<string, unknown>).setItem) &&
-  is.function((value as Record<string, unknown>).removeItem) &&
-  is.function((value as Record<string, unknown>).clear) &&
-  'length' in (value as object)
+const isStorageLike = (value: unknown): value is Record<string, unknown> => {
+  if (!is.object(value)) {
+    return false
+  }
+  const rec = value as Record<string, unknown>
+  return (
+    is.function(rec.getItem) &&
+    is.function(rec.setItem) &&
+    is.function(rec.removeItem) &&
+    is.function(rec.clear) &&
+    'length' in rec
+  )
+}
 
 const STORAGE_MARKER = '__storage'
 
@@ -251,7 +254,7 @@ export const buildSnapshot = (): Snapshot => {
   const allKeys = [
     ...Object.getOwnPropertyNames(globalThis),
     ...Object.getOwnPropertySymbols(globalThis),
-  ] as (string | symbol)[]
+  ]
 
   for (const key of allKeys) {
     if (!shouldCaptureProperty(key)) {
@@ -309,7 +312,7 @@ export const restoreProperties = (snapshot: Snapshot): void => {
   const currentNames = [
     ...Object.getOwnPropertyNames(globalThis),
     ...Object.getOwnPropertySymbols(globalThis),
-  ] as (string | symbol)[]
+  ]
   const snapshotNames = new Set(Object.keys(snapshot.props))
 
   // Delete properties not in snapshot
@@ -348,7 +351,7 @@ export const restoreProperties = (snapshot: Snapshot): void => {
       if (v && v.__storage === true) {
         const live = (globalThis as Record<string | symbol, unknown>)[prop]
         if (isStorageLike(live)) {
-          restoreStorage(live as Record<string, unknown>, v.entries ?? [])
+          restoreStorage(live, v.entries ?? [])
         }
         continue
       }
@@ -369,7 +372,7 @@ export const restoreProperties = (snapshot: Snapshot): void => {
           desc.set = stored.set
         }
       }
-      Object.defineProperty(globalThis, prop as string, desc)
+      Object.defineProperty(globalThis, prop, desc)
     } catch {
       try {
         if ('value' in stored && stored.value !== undefined) {

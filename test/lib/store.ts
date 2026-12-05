@@ -91,28 +91,19 @@ const tests: TestCase[] = [
     fn: () => {
       const store = new Store()
       store.set({ pkg: '@magic/test' })
-      return store.get<string>('pkg')
+      return store.get('pkg')
     },
     expect: '@magic/test',
     info: 'get retrieves value by key',
   },
-  // get with default when key missing
+  // get returns undefined when an optional key is unset
   {
     fn: () => {
       const store = new Store()
-      return store.get('missing', 'default')
-    },
-    expect: 'default',
-    info: 'get returns default when key missing',
-  },
-  // get returns undefined when key missing with no default
-  {
-    fn: () => {
-      const store = new Store()
-      return store.get('missing')
+      return store.get('results')
     },
     expect: undefined,
-    info: 'get returns undefined when key missing',
+    info: 'get returns undefined when key unset',
   },
   // reset
   {

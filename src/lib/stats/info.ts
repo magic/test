@@ -146,7 +146,7 @@ export const info = async (
   store: Store,
   useLogging: boolean = true,
 ): Promise<boolean> => {
-  const results = store.get<TestResults>('results')
+  const results = store.get('results')
 
   if (!results) {
     return true
@@ -221,7 +221,6 @@ export const info = async (
     }
     const { pass, all } = results[name] || { pass: 0, all: 0 }
     const passPercent = all > 0 ? (pass / all) * 100 : 0
-    const percentage = printPercent(passPercent)
 
     if (useLogging && all > 0) {
       const logOutput = `${name} => Pass: ${pass}/${all} ${printPercent(passPercent)}%`

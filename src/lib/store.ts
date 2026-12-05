@@ -1,7 +1,5 @@
 import type { State } from '../types.js'
 
-import is from '@magic/types'
-
 const defaultState: State = {
   suites: {},
   stats: {
@@ -13,7 +11,7 @@ const defaultState: State = {
 }
 
 export class Store {
-  state: State = { ...defaultState } as State
+  state: State = { ...defaultState }
 
   /**
    * Set values in the store state
@@ -28,27 +26,25 @@ export class Store {
    */
   get(): State
   /**
-   * Get a value from the store by key, with optional default.
+   * Get a value from the store by key. Returns `State[K]`, or `undefined`
+   * when the key is unset.
    */
-  get<T>(key: string, def?: T): T | undefined
+  get<K extends keyof State>(key: K): State[K] | undefined
   /**
    * Implementation of get method.
    */
-  get<T>(key?: string, def?: T): State | T | undefined {
-    if (!key) {
-      return this.state as State
+  get(key?: keyof State): State | State[keyof State] | undefined {
+    if (key === undefined) {
+      return this.state
     }
-    if (is.ownProp(this.state, key)) {
-      return this.state[key as keyof State] as T
-    }
-    return def
+    return this.state[key]
   }
 
   /**
    * Reset the store state to default
    */
   reset(): void {
-    this.state = { ...defaultState } as State
+    this.state = { ...defaultState }
   }
 }
 

@@ -5,4 +5,4 @@
  * worker thread for every `new Worker(...)` call. No-op when a `Worker`
  * global already exists.
  */
-export declare const initWorkerShim: (workerBundlePath: string) => void;
+export declare const initWorkerShim: (workerBundlePath: string) => void

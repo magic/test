@@ -1,5 +1,5 @@
 import type { RunSummary } from '#lib/stats/resultsFile.js'
-import type { Test, TestResults } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -68,7 +68,7 @@ export default [
       const store = createStore()
       store.set({ results: { test1: { all: 10, pass: 8 } } })
       info([{ name: 'test1', parent: '', pkg: '', pass: 0, fail: 0, all: 0, tests: [] }], store)
-      const results = store.get<TestResults>('results')
+      const results = store.get('results')
       return { all: results?.test1?.all, pass: results?.test1?.pass }
     },
     expect: has.properties({ all: 10, pass: 8 }),

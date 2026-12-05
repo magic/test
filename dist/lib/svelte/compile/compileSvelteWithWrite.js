@@ -1,15 +1,17 @@
-import path from 'node:path';
-import { pathToFileURL, fileURLToPath } from 'node:url';
-import fs from '@magic/fs';
-import { getCwd, CACHE_DIR } from '../../../constants.js';
-import { getCachedCompile, recordCompile } from '../../caches/persistentCache.js';
-import { traceStart, traceEnd } from '../../trace/timing.js';
-import { extractImportsSync } from './astParse.js';
-import { compileSvelte } from './compileSvelte.js';
-import { writeCompiledFile } from './fileWriter.js';
-import { getTempFilePath } from './getTempFilePath.js';
-import { processImports } from './processImports.js';
-import { transformForNode } from './transformForNode.js';
+import path from 'node:path'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
+
+import { getCwd, CACHE_DIR } from '../../../constants.js'
+import { getCachedCompile, recordCompile } from '../../caches/persistentCache.js'
+import { traceStart, traceEnd } from '../../trace/timing.js'
+import { extractImportsSync } from './astParse.js'
+import { compileSvelte } from './compileSvelte.js'
+import { writeCompiledFile } from './fileWriter.js'
+import { getTempFilePath } from './getTempFilePath.js'
+import { processImports } from './processImports.js'
+import { transformForNode } from './transformForNode.js'
 /**
  * The single compile entry point for .svelte sources.
  *
@@ -33,16 +35,15 @@ import { transformForNode } from './transformForNode.js';
  * (kill switch for downstream rollback).
  */
 // CSS sidecar location for a compiled source (next to its compiled file).
-const cssSidecarPath = (resolvedPath) => `${getTempFilePath(resolvedPath)}.css.json`;
-const readCssSidecar = async (resolvedPath) => {
-    try {
-        const raw = await fs.readFile(cssSidecarPath(resolvedPath), 'utf-8');
-        return JSON.parse(raw);
-    }
-    catch {
-        return null;
-    }
-};
+const cssSidecarPath = resolvedPath => `${getTempFilePath(resolvedPath)}.css.json`
+const readCssSidecar = async resolvedPath => {
+  try {
+    const raw = await fs.readFile(cssSidecarPath(resolvedPath), 'utf-8')
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
 /**
  * A cached compile is a self-contained "island": its import statements point
  * at the COMPILED temp files of its dependencies (written by processImports),
@@ -55,50 +56,50 @@ const readCssSidecar = async (resolvedPath) => {
  * island). Bare/node: specifiers resolve to node_modules and are not checked.
  */
 const islandTargetPath = (src, dir, cacheRoot) => {
-    if (src.startsWith('file://')) {
-        // Absolute cache reference: a node_modules_processed mirror or a
-        // compiled sibling .svelte.js. These used to be skipped (only relative
-        // imports were checked), so wiping the mirror while the compiled file
-        // survived left a permanently broken island — every mount of the
-        // component failed with ERR_MODULE_NOT_FOUND and never re-healed, since
-        // the source (and its manifest entry) was unchanged. Validate any
-        // file:// target that lands inside CACHE_DIR; targets outside it (the
-        // tool's own shims/dist) keep the old skip behavior.
-        const resolved = fileURLToPath(src.split('?')[0]);
-        return resolved.startsWith(cacheRoot + path.sep) ? resolved : null;
-    }
-    if (src.startsWith('.')) {
-        return path.resolve(dir, src.split('?')[0]);
-    }
-    return null;
-};
+  if (src.startsWith('file://')) {
+    // Absolute cache reference: a node_modules_processed mirror or a
+    // compiled sibling .svelte.js. These used to be skipped (only relative
+    // imports were checked), so wiping the mirror while the compiled file
+    // survived left a permanently broken island — every mount of the
+    // component failed with ERR_MODULE_NOT_FOUND and never re-healed, since
+    // the source (and its manifest entry) was unchanged. Validate any
+    // file:// target that lands inside CACHE_DIR; targets outside it (the
+    // tool's own shims/dist) keep the old skip behavior.
+    const resolved = fileURLToPath(src.split('?')[0])
+    return resolved.startsWith(cacheRoot + path.sep) ? resolved : null
+  }
+  if (src.startsWith('.')) {
+    return path.resolve(dir, src.split('?')[0])
+  }
+  return null
+}
 /** All cache-dir import targets of a compiled file, in source order. */
 const islandTargets = (js, compiledFileAbs) => {
-    const dir = path.dirname(compiledFileAbs);
-    const cacheRoot = path.join(getCwd(), CACHE_DIR);
-    const targets = [];
-    for (const imp of extractImportsSync(js)) {
-        if (!imp.source) {
-            continue;
-        }
-        const target = islandTargetPath(imp.source, dir, cacheRoot);
-        if (target) {
-            targets.push(target);
-        }
+  const dir = path.dirname(compiledFileAbs)
+  const cacheRoot = path.join(getCwd(), CACHE_DIR)
+  const targets = []
+  for (const imp of extractImportsSync(js)) {
+    if (!imp.source) {
+      continue
     }
-    return targets;
-};
-const compiledImportsExist = async (targets) => {
-    // One parallel round instead of N sequential syscalls: the island check
-    // runs on EVERY cache hit, and the sequential version was the dominant
-    // cost of the hot path (measured: p50 8.8ms / p90 36ms per hit, and
-    // seconds under machine load).
-    if (targets.length === 0) {
-        return true;
+    const target = islandTargetPath(imp.source, dir, cacheRoot)
+    if (target) {
+      targets.push(target)
     }
-    const exists = await Promise.all(targets.map(t => fs.exists(t).catch(() => false)));
-    return exists.every(Boolean);
-};
+  }
+  return targets
+}
+const compiledImportsExist = async targets => {
+  // One parallel round instead of N sequential syscalls: the island check
+  // runs on EVERY cache hit, and the sequential version was the dominant
+  // cost of the hot path (measured: p50 8.8ms / p90 36ms per hit, and
+  // seconds under machine load).
+  if (targets.length === 0) {
+    return true
+  }
+  const exists = await Promise.all(targets.map(t => fs.exists(t).catch(() => false)))
+  return exists.every(Boolean)
+}
 /**
  * Process-local memo of the cache-HIT path, keyed by source path and
  * versioned by the source file's stat (mtime+size). A memo only ever
@@ -109,8 +110,8 @@ const compiledImportsExist = async (targets) => {
  * stat and invalidates the entry. Bounded: a full memo is cleared, not
  * grown — the worst case is one extra disk round for recently seen files.
  */
-const HIT_MEMO_CAP = 512;
-const hitMemo = new Map();
+const HIT_MEMO_CAP = 512
+const hitMemo = new Map()
 /**
  * Resolve the cache-hit entry for a source: memo fast path (source version
  * unchanged since the last validated hit → reuse js/css/targets, skipping
@@ -121,123 +122,123 @@ const hitMemo = new Map();
  * memo. Returns null on a cache miss.
  */
 const getHitEntry = async (resolvedPath, tmpFileAbs) => {
-    const previous = hitMemo.get(resolvedPath);
-    if (previous) {
-        try {
-            const st = await fs.stat(resolvedPath);
-            if (st.mtimeMs === previous.mtime && st.size === previous.size) {
-                return previous;
-            }
-        }
-        catch {
-            // source deleted since the memo — full revalidation below
-        }
-        hitMemo.delete(resolvedPath);
-    }
-    const cached = await getCachedCompile(resolvedPath);
-    if (!cached) {
-        return null;
-    }
-    const js = cached.js;
-    const css = await readCssSidecar(resolvedPath);
-    const targets = islandTargets(js, tmpFileAbs);
-    const entry = { mtime: 0, size: 0, js, css, targets };
+  const previous = hitMemo.get(resolvedPath)
+  if (previous) {
     try {
-        const st = await fs.stat(resolvedPath);
-        entry.mtime = st.mtimeMs;
-        entry.size = st.size;
-        if (hitMemo.size >= HIT_MEMO_CAP) {
-            hitMemo.clear();
-        }
-        hitMemo.set(resolvedPath, entry);
+      const st = await fs.stat(resolvedPath)
+      if (st.mtimeMs === previous.mtime && st.size === previous.size) {
+        return previous
+      }
+    } catch {
+      // source deleted since the memo — full revalidation below
     }
-    catch {
-        // stat failed — serve this hit, just don't memo it
+    hitMemo.delete(resolvedPath)
+  }
+  const cached = await getCachedCompile(resolvedPath)
+  if (!cached) {
+    return null
+  }
+  const js = cached.js
+  const css = await readCssSidecar(resolvedPath)
+  const targets = islandTargets(js, tmpFileAbs)
+  const entry = { mtime: 0, size: 0, js, css, targets }
+  try {
+    const st = await fs.stat(resolvedPath)
+    entry.mtime = st.mtimeMs
+    entry.size = st.size
+    if (hitMemo.size >= HIT_MEMO_CAP) {
+      hitMemo.clear()
     }
-    return entry;
-};
-export const compileSvelteWithWrite = async (filePath) => {
-    const id = traceStart(`compileSvelteWithWrite ${path.basename(filePath)}`);
-    const resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve(getCwd(), filePath);
-    const tmpFile = getTempFilePath(resolvedPath);
-    const tmpFileAbs = path.resolve(getCwd(), tmpFile);
-    const compileFresh = async (forceImports = false) => {
-        const { js, css, map } = await compileSvelte(filePath);
-        // Transform imports (resolves $app/*, $lib/*, etc.)
-        const processId = traceStart('processImports');
-        const code = await processImports(js, filePath, [], forceImports);
-        traceEnd(processId);
-        // Node.js compatibility transforms
-        const transformId = traceStart('transformForNode');
-        const transformedCode = transformForNode(code, filePath);
-        traceEnd(transformId);
-        const canonical = transformedCode + `//# sourceMappingURL=${path.basename(tmpFileAbs)}.map\n`;
-        const { tmpFile: writtenTmpFile, importUrl } = await writeCompiledFile(tmpFile, canonical, map, true, resolvedPath);
-        // Record in the persistent cache so test workers hit the compiled file
-        // (hash-validated) instead of recompiling the app component per worker.
-        // This is the SINGLE owner of the cache entry: cacheManager must not
-        // record again (the old double-record also stripped the sourceMappingURL
-        // line from the persisted file, breaking V8 coverage remapping).
-        await recordCompile(resolvedPath, canonical);
-        // Persist css next to the compiled file so cache hits can return the
-        // same css object a miss would (public TestContext.css field).
-        // Note: this write happens AFTER recordCompile, so a concurrent cache
-        // hit can observe the manifest entry one tick before the sidecar lands
-        // and get css: null once — acceptable (css is advisory in tests), and
-        // the next miss rewrites it deterministically.
-        if (css) {
-            try {
-                await fs.writeFile(cssSidecarPath(resolvedPath), JSON.stringify(css));
-            }
-            catch {
-                // sidecar is best-effort; a failed write degrades css to null on
-                // hits but never breaks the compile itself
-            }
-        }
-        else {
-            // Drop a stale sidecar from a previous compile of a version of this
-            // file that had styles.
-            try {
-                await fs.unlink(cssSidecarPath(resolvedPath));
-            }
-            catch {
-                // no sidecar — nothing to do
-            }
-        }
-        return { js: canonical, css, tmpFile: writtenTmpFile, importUrl };
-    };
-    try {
-        if (process.env.MAGIC_TEST_COMPILE_CACHE !== '0') {
-            const entry = await getHitEntry(resolvedPath, tmpFileAbs);
-            if (entry) {
-                if (await compiledImportsExist(entry.targets)) {
-                    traceEnd(id, 'cached [persistent]');
-                    return {
-                        js: entry.js,
-                        css: entry.css,
-                        tmpFile,
-                        importUrl: pathToFileURL(tmpFileAbs).href,
-                    };
-                }
-                // Valid entry, but a compiled import target is missing (sibling
-                // artifacts deleted out from under the island) — recompile, which
-                // rewrites the parent and re-records its deps. forceImports: the
-                // processImports result cache would otherwise return the SAME cached
-                // rewrite (source code unchanged) that still points at the deleted
-                // artifacts — bypassing it is what actually re-resolves the deps.
-                traceEnd(id, 'stale island, recompiling');
-                const result = await compileFresh(true);
-                hitMemo.delete(resolvedPath);
-                return result;
-            }
-        }
-        const result = await compileFresh();
-        hitMemo.delete(resolvedPath);
-        return result;
+    hitMemo.set(resolvedPath, entry)
+  } catch {
+    // stat failed — serve this hit, just don't memo it
+  }
+  return entry
+}
+export const compileSvelteWithWrite = async filePath => {
+  const id = traceStart(`compileSvelteWithWrite ${path.basename(filePath)}`)
+  const resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve(getCwd(), filePath)
+  const tmpFile = getTempFilePath(resolvedPath)
+  const tmpFileAbs = path.resolve(getCwd(), tmpFile)
+  const compileFresh = async (forceImports = false) => {
+    const { js, css, map } = await compileSvelte(filePath)
+    // Transform imports (resolves $app/*, $lib/*, etc.)
+    const processId = traceStart('processImports')
+    const code = await processImports(js, filePath, [], forceImports)
+    traceEnd(processId)
+    // Node.js compatibility transforms
+    const transformId = traceStart('transformForNode')
+    const transformedCode = transformForNode(code, filePath)
+    traceEnd(transformId)
+    const canonical = transformedCode + `//# sourceMappingURL=${path.basename(tmpFileAbs)}.map\n`
+    const { tmpFile: writtenTmpFile, importUrl } = await writeCompiledFile(
+      tmpFile,
+      canonical,
+      map,
+      true,
+      resolvedPath,
+    )
+    // Record in the persistent cache so test workers hit the compiled file
+    // (hash-validated) instead of recompiling the app component per worker.
+    // This is the SINGLE owner of the cache entry: cacheManager must not
+    // record again (the old double-record also stripped the sourceMappingURL
+    // line from the persisted file, breaking V8 coverage remapping).
+    await recordCompile(resolvedPath, canonical)
+    // Persist css next to the compiled file so cache hits can return the
+    // same css object a miss would (public TestContext.css field).
+    // Note: this write happens AFTER recordCompile, so a concurrent cache
+    // hit can observe the manifest entry one tick before the sidecar lands
+    // and get css: null once — acceptable (css is advisory in tests), and
+    // the next miss rewrites it deterministically.
+    if (css) {
+      try {
+        await fs.writeFile(cssSidecarPath(resolvedPath), JSON.stringify(css))
+      } catch {
+        // sidecar is best-effort; a failed write degrades css to null on
+        // hits but never breaks the compile itself
+      }
+    } else {
+      // Drop a stale sidecar from a previous compile of a version of this
+      // file that had styles.
+      try {
+        await fs.unlink(cssSidecarPath(resolvedPath))
+      } catch {
+        // no sidecar — nothing to do
+      }
     }
-    catch (e) {
-        traceEnd(id, `ERROR: ${e.message}`);
-        throw e;
+    return { js: canonical, css, tmpFile: writtenTmpFile, importUrl }
+  }
+  try {
+    if (process.env.MAGIC_TEST_COMPILE_CACHE !== '0') {
+      const entry = await getHitEntry(resolvedPath, tmpFileAbs)
+      if (entry) {
+        if (await compiledImportsExist(entry.targets)) {
+          traceEnd(id, 'cached [persistent]')
+          return {
+            js: entry.js,
+            css: entry.css,
+            tmpFile,
+            importUrl: pathToFileURL(tmpFileAbs).href,
+          }
+        }
+        // Valid entry, but a compiled import target is missing (sibling
+        // artifacts deleted out from under the island) — recompile, which
+        // rewrites the parent and re-records its deps. forceImports: the
+        // processImports result cache would otherwise return the SAME cached
+        // rewrite (source code unchanged) that still points at the deleted
+        // artifacts — bypassing it is what actually re-resolves the deps.
+        traceEnd(id, 'stale island, recompiling')
+        const result = await compileFresh(true)
+        hitMemo.delete(resolvedPath)
+        return result
+      }
     }
-};
+    const result = await compileFresh()
+    hitMemo.delete(resolvedPath)
+    return result
+  } catch (e) {
+    traceEnd(id, `ERROR: ${e.message}`)
+    throw e
+  }
+}
 //# sourceMappingURL=compileSvelteWithWrite.js.map

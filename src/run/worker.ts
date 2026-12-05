@@ -79,7 +79,7 @@ const makeErrorResult = (testName: string, error: unknown): TestResult =>
       pkg: workerData.testPkg,
     },
     error,
-  ) as TestResult
+  )
 
 /**
  * Reduce every payload field that may carry non-cloneable values (functions

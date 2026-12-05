@@ -1,2 +1,2 @@
-export const empty = true;
+export const empty = true
 //# sourceMappingURL=empty-module.js.map

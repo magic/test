@@ -10,4 +10,4 @@
  * (e.g. a function inside the test's result) would otherwise make
  * postMessage throw DataCloneError and kill the worker mid-batch.
  */
-export declare const makeSafeClone: (value: unknown) => unknown;
+export declare const makeSafeClone: (value: unknown) => unknown

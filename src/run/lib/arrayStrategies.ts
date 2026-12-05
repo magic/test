@@ -22,6 +22,7 @@ import { isolation } from '../isolation.js'
 import { runTest } from '../test.js'
 import { handleWorkerError } from './handleWorkerError.js'
 import { processWorkerResults } from './processWorkerResults.js'
+import { isTestResult } from './resultGuards.js'
 import { testNeedsIsolation } from './testNeedsIsolation.js'
 import { wrapTest } from './wrapTest.js'
 
@@ -112,8 +113,8 @@ export const runIsolatedArray = async (
     const resolved = await Promise.all(promises)
     testsWithoutHooks.forEach(({ index }, i) => {
       const r = resolved[i]
-      if (r && 'pass' in r) {
-        resultsByIndex.set(index, r as TestResult)
+      if (r && isTestResult(r)) {
+        resultsByIndex.set(index, r)
       }
     })
   }
@@ -168,8 +169,8 @@ export const runIsolatedArray = async (
             })
             .then(
               result => {
-                rawResults.push(result as TestResult)
-                return { result: result as TestResult, index }
+                rawResults.push(result)
+                return { result, index }
               },
               err => ({ result: handleWorkerError(test, err, rawResults), index }),
             ),

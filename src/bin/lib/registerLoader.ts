@@ -6,6 +6,6 @@ try {
 
   mod.register(href, { parentURL })
 } catch (err) {
-  const e = err as Error
-  process.stderr.write(`[registerLoader] ERROR: ${e.message}\n`)
+  const msg = err instanceof Error ? err.message : String(err)
+  process.stderr.write(`[registerLoader] ERROR: ${msg}\n`)
 }

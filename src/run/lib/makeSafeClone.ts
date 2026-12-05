@@ -24,8 +24,8 @@ const sanitizeValue = (value: unknown, seen: WeakMap<object, unknown>): unknown 
     return value.toString()
   }
 
-  if (seen.has(value as object)) {
-    return seen.get(value as object)
+  if (seen.has(value)) {
+    return seen.get(value)
   }
 
   if (is.error(value)) {
@@ -34,7 +34,7 @@ const sanitizeValue = (value: unknown, seen: WeakMap<object, unknown>): unknown 
 
   if (is.arr(value)) {
     const copy: unknown[] = []
-    seen.set(value as object, copy)
+    seen.set(value, copy)
     for (const v of value) {
       copy.push(sanitizeValue(v, seen))
     }
@@ -51,7 +51,7 @@ const sanitizeValue = (value: unknown, seen: WeakMap<object, unknown>): unknown 
 
   if (is.set(value)) {
     const out = new Set()
-    seen.set(value as object, out)
+    seen.set(value, out)
     for (const v of value) {
       out.add(sanitizeValue(v, seen))
     }
@@ -60,7 +60,7 @@ const sanitizeValue = (value: unknown, seen: WeakMap<object, unknown>): unknown 
 
   if (is.map(value)) {
     const out = new Map()
-    seen.set(value as object, out)
+    seen.set(value, out)
     for (const [k, v] of value) {
       out.set(sanitizeValue(k, seen), sanitizeValue(v, seen))
     }
@@ -83,8 +83,8 @@ const sanitizeValue = (value: unknown, seen: WeakMap<object, unknown>): unknown 
   // sanitizing recursively. Symbol keys and prototype methods are dropped —
   // payloads are data, not live objects.
   const copy: Record<string, unknown> = {}
-  seen.set(value as object, copy)
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+  seen.set(value, copy)
+  for (const [k, v] of Object.entries(value)) {
     copy[k] = sanitizeValue(v, seen)
   }
   return copy

@@ -26,6 +26,7 @@ import {
   runIsolatedArray,
   runSequentialHooked,
   runParallelArray,
+  isSuite,
 } from './lib/index.js'
 import { runTest } from './test.js'
 
@@ -93,7 +94,7 @@ const analyzeSuite = async (
     hooks.usesSharedFiles
   ) {
     useWorkers = true
-    if (is.objectNative(tests) && beforeAllModifiesGlobal((tests as TestObject).beforeAll)) {
+    if (is.objectNative(tests) && !is.array(tests) && beforeAllModifiesGlobal(tests.beforeAll)) {
       suiteSnapshot = isolation.buildSnapshot()
       try {
         structuredClone(suiteSnapshot)
@@ -107,20 +108,20 @@ const analyzeSuite = async (
 }
 
 /**
+ * Type guard: is this result a Suite (has a tests array) or a flat TestResult?
+ */
+/**
  * Count pass/fail across a suite's results, recursing into nested suites.
  */
 const countTestResults = (items: (TestResult | Suite)[]): { pass: number; fail: number } => {
   let pass = 0
   let fail = 0
   for (const item of items) {
-    if (!is.objectNative(item)) {
-      continue
-    }
-    if (is.array(item.tests)) {
-      const sub = countTestResults((item as Suite).tests)
+    if (isSuite(item)) {
+      const sub = countTestResults(item.tests)
       pass += sub.pass
       fail += sub.fail
-    } else if ((item as TestResult).pass) {
+    } else if (item.pass) {
       pass++
     } else {
       fail++
@@ -226,7 +227,7 @@ const runTestObject = async (
       parent: name,
       name: suiteName,
       key: `${name}.${suiteName}`,
-      tests: nestedTests as WrappedTest[],
+      tests: nestedTests as TestCollection,
       pkg,
       store,
       rawResults,
@@ -297,7 +298,7 @@ const runSuiteCore = async (props: SuiteInput): Promise<Suite | undefined> => {
 
       if (is.array(tests)) {
         results = await runTestArray(
-          tests as WrappedTest[],
+          tests,
           analysis,
           name,
           parent,
@@ -313,7 +314,7 @@ const runSuiteCore = async (props: SuiteInput): Promise<Suite | undefined> => {
           name,
           parent,
           pkg,
-          store as Store,
+          store,
           rawResults,
           testFileUrl,
         )
@@ -356,7 +357,7 @@ const runSuiteCore = async (props: SuiteInput): Promise<Suite | undefined> => {
       await executeSuite()
     }
 
-    const startTime = store?.get<[number, number]>('startTime')
+    const startTime = store?.get('startTime')
     if (startTime) {
       suite.duration = log.timeTaken(startTime, { log: false })
     } else {

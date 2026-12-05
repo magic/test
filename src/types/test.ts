@@ -32,6 +32,25 @@ export type TestExpect<T = unknown> =
   | (TestExpect<T> | T)[]
 
 /**
+ * All values a test's `fn` may be (non-undefined): a callable (with or without
+ * TestContext), a promise, or a direct value to evaluate (null included —
+ * `executeTest` is lower-level and returns it as-is).
+ */
+export type TestFnInput =
+  | ((arg: TestContext) => unknown)
+  | (() => unknown)
+  | Promise<unknown>
+  | string
+  | boolean
+  | number
+  | null
+  | Record<string, unknown>
+  | unknown[]
+
+/** A test fn treated as a plain callable (used internally when invoking). */
+export type CallableTestFn = (...args: unknown[]) => unknown
+
+/**
  * Info passed to a context factory function: the mount target and processed props.
  */
 export type ContextInfo = { target: HTMLElement; props: Record<string, unknown> }
@@ -50,6 +69,11 @@ export interface Test {
 
   /** A unique identifier for the test. */
   key?: string
+
+  /**
+   * Whether the test needs isolation (before/after hooks, suite hooks, or __isolate flag).
+   */
+  __isolate?: boolean
 
   /**
    * The test function, a promise, or a direct value to evaluate.

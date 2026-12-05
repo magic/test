@@ -1,10 +1,13 @@
-import type { WrappedTest, CleanupFunction, TestContext } from '../../types.js'
+import type { WrappedTest, CleanupFunction } from '../../types.js'
 
 import is from '@magic/types'
 
 import { toCleanError } from '../../lib/index.js'
 import { isolation } from '../isolation.js'
 import { runTestCore } from './runTestCore.js'
+
+/** Worker path has no mounted component: fn is called with an empty context. */
+type WorkerTestFn = (...args: unknown[]) => unknown
 
 type RunFnResult = {
   result: unknown
@@ -46,7 +49,7 @@ export const runTestFnInWorker = async (test: WrappedTest, key: string): Promise
       test,
       invoke: () =>
         is.function(test.fn)
-          ? Promise.resolve(test.fn({} as TestContext))
+          ? Promise.resolve((test.fn as WorkerTestFn)({}))
           : Promise.resolve(test.fn),
     })
 

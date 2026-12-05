@@ -1,7 +1,9 @@
-import path from 'node:path';
-import is from '@magic/types';
-import { collectDtsFiles } from './collectDtsFiles.js';
-import { checkDtsFile, summarizeErrors } from './typeCheckDts.js';
+import path from 'node:path'
+
+import is from '@magic/types'
+
+import { collectDtsFiles } from './collectDtsFiles.js'
+import { checkDtsFile, summarizeErrors } from './typeCheckDts.js'
 /**
  * Suite key prefix for the virtual .d.ts test suites.
  *
@@ -12,8 +14,8 @@ import { checkDtsFile, summarizeErrors } from './typeCheckDts.js';
  * failure summary (`* fail:` block, keyed on `test.key === suite.name`) print
  * the per-test detail for these virtual suites.
  */
-export const DTS_SUITE_PREFIX = '/__dts__/';
-const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
+export const DTS_SUITE_PREFIX = '/__dts__/'
+const rel = (root, file) => path.relative(root, file).split(path.sep).join('/')
 /**
  * Run the type check for every collected .d.ts file up front (one in-memory
  * TypeScript program per file, checked one at a time). Doing this at
@@ -37,20 +39,20 @@ const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
  * file's check time.
  */
 const checkAll = async (files, root) => {
-    const results = [];
-    for (const file of files) {
-        try {
-            const result = await checkDtsFile(file, root);
-            results.push({ file, ok: true, result });
-        }
-        catch (error) {
-            results.push({ file, ok: false, error });
-        }
-        await new Promise(resolve => setImmediate(resolve));
+  const results = []
+  for (const file of files) {
+    try {
+      const result = await checkDtsFile(file, root)
+      results.push({ file, ok: true, result })
+    } catch (error) {
+      results.push({ file, ok: false, error })
     }
-    return results;
-};
-const checkErrorMessage = (error, relFile) => `d.ts check could not run for ${relFile}: ${is.instance(error, Error) ? error.message : String(error)}`;
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return results
+}
+const checkErrorMessage = (error, relFile) =>
+  `d.ts check could not run for ${relFile}: ${is.instance(error, Error) ? error.message : String(error)}`
 /**
  * Build the full set of virtual .d.ts test suites for a project.
  *
@@ -74,63 +76,62 @@ const checkErrorMessage = (error, relFile) => `d.ts check could not run for ${re
  * (or everything below a matching directory) are not collected or checked.
  */
 export const buildDtsTestSuites = async (root, excludes = []) => {
-    const files = await collectDtsFiles(root, excludes);
-    const checks = await checkAll(files, root);
-    const suites = {};
-    for (const check of checks) {
-        const relFile = rel(root, check.file);
-        const suiteKey = `${DTS_SUITE_PREFIX}${relFile}`;
-        const tests = [];
-        if (check.ok) {
-            const r = check.result;
-            const fileError = r.filePass
-                ? ''
-                : `declaration file has type errors (${relFile}): ${summarizeErrors(r.fileErrors)}`;
-            tests.push({
-                name: 'file compiles',
-                key: suiteKey,
-                info: r.filePass ? `${relFile} is valid TypeScript` : fileError,
-                fn: async () => {
-                    if (!r.filePass) {
-                        throw new Error(fileError);
-                    }
-                    return true;
-                },
-                expect: true,
-            });
-            for (const sr of r.symbols) {
-                const sym = sr.symbol;
-                const error = sr.pass
-                    ? ''
-                    : `type check failed for ${sym.displayName}: ${summarizeErrors(sr.errors)}`;
-                tests.push({
-                    name: sym.displayName,
-                    key: suiteKey,
-                    info: sr.pass ? `${sym.info} (${relFile})` : `${error} (${relFile})`,
-                    fn: async () => {
-                        if (!sr.pass) {
-                            throw new Error(error);
-                        }
-                        return true;
-                    },
-                    expect: true,
-                });
+  const files = await collectDtsFiles(root, excludes)
+  const checks = await checkAll(files, root)
+  const suites = {}
+  for (const check of checks) {
+    const relFile = rel(root, check.file)
+    const suiteKey = `${DTS_SUITE_PREFIX}${relFile}`
+    const tests = []
+    if (check.ok) {
+      const r = check.result
+      const fileError = r.filePass
+        ? ''
+        : `declaration file has type errors (${relFile}): ${summarizeErrors(r.fileErrors)}`
+      tests.push({
+        name: 'file compiles',
+        key: suiteKey,
+        info: r.filePass ? `${relFile} is valid TypeScript` : fileError,
+        fn: async () => {
+          if (!r.filePass) {
+            throw new Error(fileError)
+          }
+          return true
+        },
+        expect: true,
+      })
+      for (const sr of r.symbols) {
+        const sym = sr.symbol
+        const error = sr.pass
+          ? ''
+          : `type check failed for ${sym.displayName}: ${summarizeErrors(sr.errors)}`
+        tests.push({
+          name: sym.displayName,
+          key: suiteKey,
+          info: sr.pass ? `${sym.info} (${relFile})` : `${error} (${relFile})`,
+          fn: async () => {
+            if (!sr.pass) {
+              throw new Error(error)
             }
-        }
-        else {
-            const message = checkErrorMessage(check.error, relFile);
-            tests.push({
-                name: 'file compiles',
-                key: suiteKey,
-                info: message,
-                fn: async () => {
-                    throw new Error(message);
-                },
-                expect: true,
-            });
-        }
-        suites[suiteKey] = tests;
+            return true
+          },
+          expect: true,
+        })
+      }
+    } else {
+      const message = checkErrorMessage(check.error, relFile)
+      tests.push({
+        name: 'file compiles',
+        key: suiteKey,
+        info: message,
+        fn: async () => {
+          throw new Error(message)
+        },
+        expect: true,
+      })
     }
-    return suites;
-};
+    suites[suiteKey] = tests
+  }
+  return suites
+}
 //# sourceMappingURL=buildDtsTests.js.map

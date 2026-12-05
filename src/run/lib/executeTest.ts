@@ -1,12 +1,25 @@
-import type { ContextOption } from '../../types.js'
+import type { CallableTestFn, ContextOption, TestContext, TestFnInput } from '../../types.js'
 
 import is from '@magic/types'
+
+/**
+ * Invoke a test fn. Component tests receive the mounted TestContext; plain
+ * tests receive nothing. A fn's declared parameter is not always present at
+ * the call site, so we invoke it as a plain callable.
+ */
+const callFn = (fn: TestFnInput, ctx?: TestContext): unknown => {
+  if (!is.function(fn)) {
+    throw new Error('callFn requires a function')
+  }
+  const callable = fn as CallableTestFn
+  return ctx === undefined ? callable() : callable(ctx)
+}
 
 /**
  * Execute a single test function with proper isolation
  */
 export const executeTest = async (
-  fn: ((...args: unknown[]) => unknown) | Promise<unknown> | unknown,
+  fn: TestFnInput | undefined,
   _key: string,
   componentFile?: string,
   componentProps?: Record<string, unknown>,
@@ -30,7 +43,9 @@ export const executeTest = async (
 
     try {
       if (is.function(fn)) {
-        return await runInContext(async () => fn({ target, component: instance, unmount, css }))
+        return await runInContext(async () =>
+          callFn(fn, { target, component: instance, unmount, css }),
+        )
       }
     } finally {
       await unmount()
@@ -39,7 +54,7 @@ export const executeTest = async (
   }
 
   if (is.function(fn)) {
-    return await fn()
+    return await callFn(fn)
   } else if (is.promise(fn)) {
     return await fn
   }

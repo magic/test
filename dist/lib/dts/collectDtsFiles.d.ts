@@ -7,4 +7,4 @@
  * everything below `foo`, and `!pattern` re-includes. They are additive on
  * top of SKIP_DIRS, which always applies.
  */
-export declare const collectDtsFiles: (rootDir: string, excludes?: string[]) => Promise<string[]>;
+export declare const collectDtsFiles: (rootDir: string, excludes?: string[]) => Promise<string[]>

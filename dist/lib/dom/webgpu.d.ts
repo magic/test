@@ -17,22 +17,22 @@
  * construction, pipeline creation and draw-call paths, not for asserting
  * on output.
  */
-export type FakeGPUObject = Record<string | number, unknown>;
+export type FakeGPUObject = Record<string | number, unknown>
 /**
  * The full WebGPU feature set (core + every extension three.js probes).
  * The fake device supports everything, so feature probes never take a
  * fallback path.
  */
-export declare const FAKE_WEBGPU_FEATURES: string[];
+export declare const FAKE_WEBGPU_FEATURES: string[]
 /**
  * The WebGPU spec's core limits — the values every conformant device
  * reports.
  */
-export declare const FAKE_WEBGPU_LIMITS: Record<string, number>;
+export declare const FAKE_WEBGPU_LIMITS: Record<string, number>
 /**
  * A fake GPUQueue — writeBuffer()/submit() are no-ops.
  */
-export declare const createFakeGPUQueue: () => FakeGPUObject;
+export declare const createFakeGPUQueue: () => FakeGPUObject
 /**
  * A fake GPUDevice.
  *
@@ -41,31 +41,38 @@ export declare const createFakeGPUQueue: () => FakeGPUObject;
  * - lost stays pending until destroy()
  * - error scopes push nothing and pop null
  */
-export declare const createFakeWebGPUDevice: (features?: readonly string[], limits?: Record<string, number>) => FakeGPUObject;
+export declare const createFakeWebGPUDevice: (
+  features?: readonly string[],
+  limits?: Record<string, number>,
+) => FakeGPUObject
 /**
  * A fake GPUAdapter whose requestDevice() resolves the given device (or a
  * fresh one).
  */
-export declare const createFakeWebGPUAdapter: (device?: FakeGPUObject | null, features?: readonly string[], limits?: Record<string, number>) => FakeGPUObject;
+export declare const createFakeWebGPUAdapter: (
+  device?: FakeGPUObject | null,
+  features?: readonly string[],
+  limits?: Record<string, number>,
+) => FakeGPUObject
 /**
  * A fake GPU (the navigator.gpu object).
  */
-export declare const createFakeWebGPU: (adapter?: FakeGPUObject | null) => FakeGPUObject;
+export declare const createFakeWebGPU: (adapter?: FakeGPUObject | null) => FakeGPUObject
 /**
  * A fake GPUCanvasContext for a canvas. getCurrentTexture() returns a
  * texture sized to the canvas at call time.
  */
-export declare const createFakeGPUCanvasContext: (canvas: HTMLCanvasElement) => FakeGPUObject;
+export declare const createFakeGPUCanvasContext: (canvas: HTMLCanvasElement) => FakeGPUObject
 /**
  * The single shared fake GPU world installed by initWebGPU — one device,
  * one adapter, one navigator.gpu, so repeated requestAdapter() calls are
  * consistent.
  */
 export declare const getSharedFakeWebGPU: () => {
-    gpu: FakeGPUObject;
-    adapter: FakeGPUObject;
-    device: FakeGPUObject;
-};
+  gpu: FakeGPUObject
+  adapter: FakeGPUObject
+  device: FakeGPUObject
+}
 /**
  * Patch navigator.gpu and HTMLCanvasElement.prototype.getContext so
  * 'webgpu' returns a fake GPUCanvasContext (the same object on repeated
@@ -77,4 +84,4 @@ export declare const getSharedFakeWebGPU: () => {
  *
  * No-op if already installed.
  */
-export declare const initWebGPU: () => void;
+export declare const initWebGPU: () => void

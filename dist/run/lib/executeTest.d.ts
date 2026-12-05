@@ -1,5 +1,11 @@
-import type { ContextOption } from '../../types.js';
+import type { ContextOption, TestFnInput } from '../../types.js'
 /**
  * Execute a single test function with proper isolation
  */
-export declare const executeTest: (fn: ((...args: unknown[]) => unknown) | Promise<unknown> | unknown, _key: string, componentFile?: string, componentProps?: Record<string, unknown>, componentContext?: ContextOption) => Promise<unknown>;
+export declare const executeTest: (
+  fn: TestFnInput | undefined,
+  _key: string,
+  componentFile?: string,
+  componentProps?: Record<string, unknown>,
+  componentContext?: ContextOption,
+) => Promise<unknown>

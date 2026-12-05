@@ -1,217 +1,215 @@
 #!/usr/bin/env node
 // Register TypeScript loader before other imports
-import './lib/registerLoader.js';
-import { fileURLToPath } from 'node:url';
-import fs from '@magic/fs';
-import log from '@magic/log';
-import is from '@magic/types';
-import { sweepStaleManifest } from '../lib/caches/persistentCache.js';
-import { releaseDomHandles } from '../lib/dom/globals.js';
-import { buildDtsTestSuites } from '../lib/dts/index.js';
-import { run, abort } from '../run.js';
-import { maybeInjectMagic, readRecursive, readTestPaths, resetVisitedDirs } from './lib/index.js';
-import { prewarmComponentGraphs } from './lib/prewarmComponents.js';
+import './lib/registerLoader.js'
+import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
+import log from '@magic/log'
+import is from '@magic/types'
+
+import { sweepStaleManifest } from '../lib/caches/persistentCache.js'
+import { releaseDomHandles } from '../lib/dom/globals.js'
+import { buildDtsTestSuites } from '../lib/dts/index.js'
+import { run, abort } from '../run.js'
+import { maybeInjectMagic, readRecursive, readTestPaths, resetVisitedDirs } from './lib/index.js'
+import { prewarmComponentGraphs } from './lib/prewarmComponents.js'
 // Create globalStartTime BEFORE anything else for accurate total timing
-const globalStartTime = log.hrtime();
+const globalStartTime = log.hrtime()
 export const getShardConfig = () => {
-    const rawShards = process.env.MAGIC_TEST_SHARDING_SHARDS;
-    const rawShardId = process.env.MAGIC_TEST_SHARDING_ID;
-    const rawWorkers = process.env.MAGIC_TEST_WORKERS;
-    // Consume the sharding IPC vars: the t.ts CLI sets them for this unit.js
-    // child, and nothing in this process reads them again (run() receives the
-    // values as options). Leaving them in the environment would leak them into
-    // grandchild processes — e.g. fixture `t` runs spawned by self-spawning
-    // tests — which would shard their own suites and break their output.
-    delete process.env.MAGIC_TEST_SHARDING_SHARDS;
-    delete process.env.MAGIC_TEST_SHARDING_ID;
-    const shards = Math.max(1, parseInt(rawShards || '1', 10)) || 1;
-    const shardId = Math.max(0, parseInt(rawShardId || '0', 10)) || 0;
-    const workers = rawWorkers ? Math.max(1, parseInt(rawWorkers, 10)) : undefined;
-    if (rawShards && isNaN(parseInt(rawShards, 10))) {
-        log.warn(`Invalid MAGIC_TEST_SHARDING_SHARDS: ${rawShards}, using default: 1`);
-    }
-    if (rawShardId && isNaN(parseInt(rawShardId, 10))) {
-        log.warn(`Invalid MAGIC_TEST_SHARDING_ID: ${rawShardId}, using default: 0`);
-    }
-    return { shards, shardId, workers };
-};
+  const rawShards = process.env.MAGIC_TEST_SHARDING_SHARDS
+  const rawShardId = process.env.MAGIC_TEST_SHARDING_ID
+  const rawWorkers = process.env.MAGIC_TEST_WORKERS
+  // Consume the sharding IPC vars: the t.ts CLI sets them for this unit.js
+  // child, and nothing in this process reads them again (run() receives the
+  // values as options). Leaving them in the environment would leak them into
+  // grandchild processes — e.g. fixture `t` runs spawned by self-spawning
+  // tests — which would shard their own suites and break their output.
+  delete process.env.MAGIC_TEST_SHARDING_SHARDS
+  delete process.env.MAGIC_TEST_SHARDING_ID
+  const shards = Math.max(1, parseInt(rawShards || '1', 10)) || 1
+  const shardId = Math.max(0, parseInt(rawShardId || '0', 10)) || 0
+  const workers = rawWorkers ? Math.max(1, parseInt(rawWorkers, 10)) : undefined
+  if (rawShards && isNaN(parseInt(rawShards, 10))) {
+    log.warn(`Invalid MAGIC_TEST_SHARDING_SHARDS: ${rawShards}, using default: 1`)
+  }
+  if (rawShardId && isNaN(parseInt(rawShardId, 10))) {
+    log.warn(`Invalid MAGIC_TEST_SHARDING_ID: ${rawShardId}, using default: 0`)
+  }
+  return { shards, shardId, workers }
+}
 /**
  * Parse MAGIC_TEST_EXCLUDE (JSON array of CLI --exclude patterns) set by the
  * t.ts CLI. Used to exclude declaration files from the auto-generated .d.ts
  * type-check suites. Invalid/absent values yield an empty list.
  */
 export const getDtsExcludes = () => {
-    const raw = process.env.MAGIC_TEST_EXCLUDE;
-    if (!raw) {
-        return [];
-    }
-    try {
-        const parsed = JSON.parse(raw);
-        return is.array(parsed) ? parsed.map(String) : [];
-    }
-    catch {
-        log.warn(`Invalid MAGIC_TEST_EXCLUDE, ignoring: ${raw}`);
-        return [];
-    }
-};
+  const raw = process.env.MAGIC_TEST_EXCLUDE
+  if (!raw) {
+    return []
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    return is.array(parsed) ? parsed.map(String) : []
+  } catch {
+    log.warn(`Invalid MAGIC_TEST_EXCLUDE, ignoring: ${raw}`)
+    return []
+  }
+}
 /**
  * Parse MAGIC_TEST_PATHS (JSON array of CLI --filter paths) set by the t.ts
  * CLI. When non-empty, test collection is restricted to these files/dirs.
  * Invalid/absent values yield an empty list (full-suite behavior).
  */
 export const getTestPaths = () => {
-    const raw = process.env.MAGIC_TEST_PATHS;
-    if (!raw) {
-        return [];
-    }
-    try {
-        const parsed = JSON.parse(raw);
-        return is.array(parsed) ? parsed.map(String) : [];
-    }
-    catch {
-        log.warn(`Invalid MAGIC_TEST_PATHS, ignoring: ${raw}`);
-        return [];
-    }
-};
+  const raw = process.env.MAGIC_TEST_PATHS
+  if (!raw) {
+    return []
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    return is.array(parsed) ? parsed.map(String) : []
+  } catch {
+    log.warn(`Invalid MAGIC_TEST_PATHS, ignoring: ${raw}`)
+    return []
+  }
+}
 const init = async () => {
-    try {
-        // Consume the sharding IPC env vars (set by the t.ts CLI for this
-        // unit.js child) as early as possible: worker threads snapshot
-        // process.env at creation, so any thread or child spawned before this
-        // line must not see them — and they must never reach grandchild
-        // processes (fixture `t` runs spawned by self-spawning tests would
-        // otherwise inherit a sharded view and report a different test count).
-        const shardConfig = getShardConfig();
-        await maybeInjectMagic();
-        // Reset state between runs to prevent stale cache issues
-        resetVisitedDirs();
-        // Drop compile-cache manifest entries whose source no longer exists
-        // (e.g. /tmp fixture packages created by test runs). Fire-and-forget:
-        // collection below doesn't depend on it, and a failed sweep must never
-        // break the run.
-        void sweepStaleManifest().catch(() => undefined);
-        // Progress tracking for test collection
-        let testFileCount = 0;
-        const onProgress = (count) => {
-            if (count > testFileCount) {
-                testFileCount = count;
-                process.stdout.write(`\rCollecting tests: ${count} files processed`);
-            }
-        };
-        // --filter selection: collect only the given files/dirs and skip the
-        // auto-generated .d.ts type-check suites (they are keyed on dist/ paths
-        // and would defeat a single-file run)
-        const testPaths = getTestPaths();
-        let tests;
-        if (testPaths.length > 0) {
-            const selected = await readTestPaths(testPaths, onProgress);
-            tests = selected.tests;
-            // progress callbacks report per-root counters; use the summed count
-            testFileCount = selected.fileCount;
-            process.stdout.write('\r' + ' '.repeat(50) + '\r');
-            if (Object.keys(tests).length === 0) {
-                log.error(`NO tests matched: ${testPaths.join(', ')}`);
-                process.exit(1);
-            }
-        }
-        else {
-            tests = await readRecursive('', onProgress);
-            // Inject virtual .d.ts type-check suites (one test per declared symbol
-            // plus a "file compiles" test per declaration file) so `npm run test`
-            // also verifies the package's declaration files automatically.
-            // Disable with MAGIC_TEST_SKIP_DTS_TESTS=1.
-            if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
-                try {
-                    const dtsSuites = await buildDtsTestSuites(process.cwd(), getDtsExcludes());
-                    for (const [key, suite] of Object.entries(dtsSuites)) {
-                        tests[key] = suite;
-                    }
-                }
-                catch (e) {
-                    // d.ts test generation must never break test collection
-                    console.error('Failed to generate .d.ts type tests:', e);
-                }
-            }
-        }
-        // Clear the progress line
-        process.stdout.write('\r' + ' '.repeat(50) + '\r');
-        if (tests) {
-            // Count total tests
-            const countTests = (obj) => {
-                if (is.array(obj)) {
-                    return obj.length;
-                }
-                if (is.objectNative(obj)) {
-                    return Object.values(obj).reduce((sum, val) => sum + countTests(val), 0);
-                }
-                return 0;
-            };
-            const totalTests = countTests(tests);
-            log.annotate(`Found ${totalTests} tests across ${testFileCount} files\n`);
-        }
-        if (!tests) {
-            log.error('NO tests specified');
-            process.exit(1);
-        }
-        // Compile the component graphs once on the main thread so the test
-        // workers reuse the shared disk cache instead of each re-importing the
-        // package graphs (see prewarmComponents.ts).
-        await prewarmComponentGraphs(tests);
-        const { shards, shardId, workers } = shardConfig;
-        const outcome = await run(tests, { shards, shardId, workers, globalStartTime });
-        // run() no longer exits the process — the CLI decides the exit code.
-        // process.exitCode (not process.exit) lets stdout flush first: a hard
-        // exit under load can drop the still-queued report (rare flake).
-        process.exitCode = is.instance(outcome, Error) || (outcome && outcome.failed) ? 1 : 0;
-        // The TS loader installs happy-dom globals process-wide (needed for
-        // .svelte.ts imports); the per-test/suite timer scopes already swept
-        // what tests owned. Whatever is still pending in the process registry
-        // escaped scoping (module-top-level schedules, replaced globals) and is
-        // no longer live test work — release it so the process exits naturally.
-        releaseDomHandles();
-        // Backstop for pathological handles (stuck worker thread, never-EOFed
-        // child pipe): hard-exit 30s after the report. unref'd — in the healthy
-        // case the process exits long before it fires (zero added latency).
-        setTimeout(() => {
-            process.exit(process.exitCode ?? 0);
-        }, 30_000).unref();
+  try {
+    // Consume the sharding IPC env vars (set by the t.ts CLI for this
+    // unit.js child) as early as possible: worker threads snapshot
+    // process.env at creation, so any thread or child spawned before this
+    // line must not see them — and they must never reach grandchild
+    // processes (fixture `t` runs spawned by self-spawning tests would
+    // otherwise inherit a sharded view and report a different test count).
+    const shardConfig = getShardConfig()
+    await maybeInjectMagic()
+    // Reset state between runs to prevent stale cache issues
+    resetVisitedDirs()
+    // Drop compile-cache manifest entries whose source no longer exists
+    // (e.g. /tmp fixture packages created by test runs). Fire-and-forget:
+    // collection below doesn't depend on it, and a failed sweep must never
+    // break the run.
+    void sweepStaleManifest().catch(() => undefined)
+    // Progress tracking for test collection
+    let testFileCount = 0
+    const onProgress = count => {
+      if (count > testFileCount) {
+        testFileCount = count
+        process.stdout.write(`\rCollecting tests: ${count} files processed`)
+      }
     }
-    catch (e) {
-        const err = e;
-        err.code = 'E_MAGIC_TEST';
-        if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
-            console.error('Import/runtime error:', err);
+    // --filter selection: collect only the given files/dirs and skip the
+    // auto-generated .d.ts type-check suites (they are keyed on dist/ paths
+    // and would defeat a single-file run)
+    const testPaths = getTestPaths()
+    let tests
+    if (testPaths.length > 0) {
+      const selected = await readTestPaths(testPaths, onProgress)
+      tests = selected.tests
+      // progress callbacks report per-root counters; use the summed count
+      testFileCount = selected.fileCount
+      process.stdout.write('\r' + ' '.repeat(50) + '\r')
+      if (Object.keys(tests).length === 0) {
+        log.error(`NO tests matched: ${testPaths.join(', ')}`)
+        process.exit(1)
+      }
+    } else {
+      tests = await readRecursive('', onProgress)
+      // Inject virtual .d.ts type-check suites (one test per declared symbol
+      // plus a "file compiles" test per declaration file) so `npm run test`
+      // also verifies the package's declaration files automatically.
+      // Disable with MAGIC_TEST_SKIP_DTS_TESTS=1.
+      if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
+        try {
+          const dtsSuites = await buildDtsTestSuites(process.cwd(), getDtsExcludes())
+          for (const [key, suite] of Object.entries(dtsSuites)) {
+            tests[key] = suite
+          }
+        } catch (e) {
+          // d.ts test generation must never break test collection
+          console.error('Failed to generate .d.ts type tests:', e)
         }
-        log.error(err);
-        process.exit(1);
+      }
     }
-};
-export const handleError = (error) => {
-    if (is.string(error)) {
-        error = new Error(error);
+    // Clear the progress line
+    process.stdout.write('\r' + ' '.repeat(50) + '\r')
+    if (tests) {
+      // Count total tests
+      const countTests = obj => {
+        if (is.array(obj)) {
+          return obj.length
+        }
+        if (is.objectNative(obj)) {
+          return Object.values(obj).reduce((sum, val) => sum + countTests(val), 0)
+        }
+        return 0
+      }
+      const totalTests = countTests(tests)
+      log.annotate(`Found ${totalTests} tests across ${testFileCount} files\n`)
     }
-    log.error(error.name, error.message);
-    if (error.stack) {
-        const stack = error.stack.replace(error.name, '').replace(error.message, '');
-        log.warn('stacktrace', stack);
+    if (!tests) {
+      log.error('NO tests specified')
+      process.exit(1)
     }
-    process.exit(1);
-};
-process.on('unhandledRejection', handleError).on('uncaughtException', handleError);
+    // Compile the component graphs once on the main thread so the test
+    // workers reuse the shared disk cache instead of each re-importing the
+    // package graphs (see prewarmComponents.ts).
+    await prewarmComponentGraphs(tests)
+    const { shards, shardId, workers } = shardConfig
+    const outcome = await run(tests, { shards, shardId, workers, globalStartTime })
+    // run() no longer exits the process — the CLI decides the exit code.
+    // process.exitCode (not process.exit) lets stdout flush first: a hard
+    // exit under load can drop the still-queued report (rare flake).
+    process.exitCode = is.instance(outcome, Error) || (outcome && outcome.failed) ? 1 : 0
+    // The TS loader installs happy-dom globals process-wide (needed for
+    // .svelte.ts imports); the per-test/suite timer scopes already swept
+    // what tests owned. Whatever is still pending in the process registry
+    // escaped scoping (module-top-level schedules, replaced globals) and is
+    // no longer live test work — release it so the process exits naturally.
+    releaseDomHandles()
+    // Backstop for pathological handles (stuck worker thread, never-EOFed
+    // child pipe): hard-exit 30s after the report. unref'd — in the healthy
+    // case the process exits long before it fires (zero added latency).
+    setTimeout(() => {
+      process.exit(process.exitCode ?? 0)
+    }, 30_000).unref()
+  } catch (e) {
+    const err = e
+    err.code = 'E_MAGIC_TEST'
+    if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
+      console.error('Import/runtime error:', err)
+    }
+    log.error(err)
+    process.exit(1)
+  }
+}
+export const handleError = error => {
+  if (is.string(error)) {
+    error = new Error(error)
+  }
+  log.error(error.name, error.message)
+  if (error.stack) {
+    const stack = error.stack.replace(error.name, '').replace(error.message, '')
+    log.warn('stacktrace', stack)
+  }
+  process.exit(1)
+}
+process.on('unhandledRejection', handleError).on('uncaughtException', handleError)
 export const shutdown = async () => {
-    log.warn('Received shutdown signal, aborting tests...');
-    await abort();
-    process.exit(1);
-};
+  log.warn('Received shutdown signal, aborting tests...')
+  await abort()
+  process.exit(1)
+}
 // Only run the unit runner and install global handlers when executed
 // directly (node dist/bin/unit.js). Importing this module (e.g. from tests)
 // must not kick off the run or register process-level handlers.
 // fs.realpath resolves symlinks so the check works when the bin is invoked
 // via a symlinked node_modules (e.g. pnpm, npm workspaces).
-const isMain = process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url);
+const isMain =
+  process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url)
 if (isMain) {
-    init();
-    process.on('unhandledRejection', handleError).on('uncaughtException', handleError);
-    process.on('SIGTERM', shutdown).on('SIGINT', shutdown);
+  init()
+  process.on('unhandledRejection', handleError).on('uncaughtException', handleError)
+  process.on('SIGTERM', shutdown).on('SIGINT', shutdown)
 }
 //# sourceMappingURL=unit.js.map

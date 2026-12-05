@@ -1,6 +1,7 @@
-import path from 'node:path';
-import { CACHE_DIR } from '../../../constants.js';
-import { getCacheRelPath } from '../../caches/persistentCache.js';
+import path from 'node:path'
+
+import { CACHE_DIR } from '../../../constants.js'
+import { getCacheRelPath } from '../../caches/persistentCache.js'
 // Temp file location for a compiled source. MUST stay path-identical to the
 // persistent-cache location (getCachePath in persistentCache.ts) — both are
 // derived from the shared getCacheRelPath helper so a cache hit can serve the
@@ -11,7 +12,7 @@ import { getCacheRelPath } from '../../caches/persistentCache.js';
 // absolute path join it with getCwd() themselves — getTempFilePath must never
 // return an absolute path, or `path.join(getCwd(), tmpFile)` at the call sites
 // would double the prefix.
-export const getTempFilePath = (sourceFilePath) => {
-    return path.join(CACHE_DIR, getCacheRelPath(sourceFilePath));
-};
+export const getTempFilePath = sourceFilePath => {
+  return path.join(CACHE_DIR, getCacheRelPath(sourceFilePath))
+}
 //# sourceMappingURL=getTempFilePath.js.map

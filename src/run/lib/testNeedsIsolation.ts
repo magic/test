@@ -7,10 +7,7 @@ export const testNeedsIsolation = (test: WrappedTest, suite?: TestObject): boole
   if (suite && (suite.beforeEach || suite.afterEach)) {
     return true
   }
-  if (
-    Object.hasOwn(test, '__isolate') &&
-    (test as unknown as Record<string, unknown>).__isolate === true
-  ) {
+  if (Object.hasOwn(test, '__isolate') && test.__isolate === true) {
     return true
   }
   if (test.component) {

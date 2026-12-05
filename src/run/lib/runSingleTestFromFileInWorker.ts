@@ -16,20 +16,23 @@ export const runSingleTestFromFileInWorker = async (
 ): Promise<TestResult> => {
   let test: WrappedTest | undefined
 
-  // Handle object format: { beforeAll, tests: [...] }
-  if (is.objectNative(tests) && 'tests' in tests && is.array((tests as { tests: unknown }).tests)) {
-    const testArray = (tests as { tests: WrappedTest[] }).tests
-    if (testArray[testIndex] != null && hasTestProperties(testArray[testIndex])) {
-      test = testArray[testIndex] as WrappedTest
-    }
-  } else if (is.array(tests)) {
-    // Handle array format: [...]
+  // Handle array format: [...]
+  if (is.array(tests)) {
     const arr = tests as unknown[]
-    if (arr[testIndex] != null && hasTestProperties(arr[testIndex])) {
-      test = arr[testIndex] as WrappedTest
+    const candidate = arr[testIndex]
+    if (candidate != null && hasTestProperties(candidate)) {
+      test = candidate
+    }
+  } else if (is.objectNative(tests) && 'tests' in tests) {
+    const obj = tests as Record<string, unknown>
+    if (is.array(obj.tests)) {
+      const candidate = obj.tests[testIndex]
+      if (candidate != null && hasTestProperties(candidate)) {
+        test = candidate
+      }
     }
   } else if (hasTestProperties(tests)) {
-    test = tests as WrappedTest
+    test = tests
   }
 
   if (!test) {

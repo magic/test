@@ -9,7 +9,7 @@ export const createFailResult = (
   testToRun: WrappedTest,
   errorArg?: unknown,
 ): TestResult & { error?: unknown } => {
-  const result: Record<string, unknown> = {
+  const result: TestResult & { error?: unknown } = {
     result: undefined,
     msg: '',
     pass: false,
@@ -24,5 +24,5 @@ export const createFailResult = (
   if (errorArg !== undefined) {
     result.error = toCleanError(errorArg)
   }
-  return result as unknown as TestResult & { error?: unknown }
+  return result
 }

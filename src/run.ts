@@ -30,7 +30,7 @@ const mergeResults = (newResults: TestResult[], store: Store): void => {
     return
   }
 
-  const results = store.get<TestResults>('results') ?? {}
+  const results: TestResults = store.get('results') ?? {}
   const bump = (key: string, pass: boolean): void => {
     const entry = (results[key] ??= { all: 0, pass: 0 })
     entry.all++
@@ -243,7 +243,7 @@ export const run = async (
       if (suite) {
         // Merge this suite's results and print its output immediately
         mergeResults(suiteResults, store)
-        const results = store.get<TestResults>('results') || {}
+        const results: TestResults = store.get('results') || {}
         stats.printSuite(suite, results)
       }
       return suite

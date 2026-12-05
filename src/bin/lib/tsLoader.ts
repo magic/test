@@ -123,7 +123,7 @@ const compileSvelteFile = async (filePath: string): Promise<string | undefined> 
     traceEnd(id, 'ERROR: no result')
     return undefined
   } catch (e) {
-    traceEnd(id, `ERROR: ${(e as Error).message}`)
+    traceEnd(id, `ERROR: ${is.error(e) ? e.message : String(e)}`)
     throw e
   }
 }
