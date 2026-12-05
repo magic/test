@@ -14,6 +14,14 @@ import {
 } from '../../lib/svelte/compile/resolveSvelteOnlyExports.js'
 import { limitedPromiseAllSettled } from './limitedPromiseAllSettled.js'
 import { loadTestDefines, parseDefineValue } from './loadTestDefines.js'
+import {
+  loadWalkCache,
+  getWalkDir,
+  recordWalkDir,
+  saveWalkCache,
+  type WalkCache,
+  type WalkEntry,
+} from './walkCache.js'
 
 interface ImportResult {
   type: 'file' | 'directory' | 'error' | 'skip'
@@ -34,7 +42,82 @@ const isImportResult = (obj: unknown): obj is ImportResult => {
   )
 }
 
+/**
+ * Type guard for WalkEntry (limitedPromiseAllSettled types value as the item
+ * type, so the real result type needs a runtime guard).
+ */
+const isWalkEntry = (v: unknown): v is WalkEntry => {
+  if (!is.objectNative(v)) {
+    return false
+  }
+  const e = v as { name?: unknown; type?: unknown; realPath?: unknown }
+  return (
+    is.string(e.name) &&
+    is.string(e.realPath) &&
+    (e.type === 'file' || e.type === 'dir' || e.type === 'other')
+  )
+}
+
 const CONCURRENCY_LIMIT = 50
+
+/**
+ * Resolve a directory's walk entries (name/type/realpath) — from the walk
+ * cache when fresh, otherwise with a live concurrent realpath+stat that
+ * records the result for the next run. The cached path replaces
+ * readdir + realpath + stat per entry with a single stat per directory.
+ */
+const resolveWalkEntries = async (
+  walkCache: WalkCache,
+  targetDir: string,
+  relDir: string,
+): Promise<WalkEntry[]> => {
+  const cached = await getWalkDir(walkCache, targetDir, relDir)
+  if (cached) {
+    return cached.entries
+  }
+
+  const files = (await fs.readdir(targetDir)).filter(f => !f.startsWith('.'))
+
+  const resolved = await limitedPromiseAllSettled(
+    files,
+    CONCURRENCY_LIMIT,
+    async (file): Promise<WalkEntry | null> => {
+      const filePath = path.join(targetDir, file)
+      let realPath: string
+      try {
+        realPath = await fs.realpath(filePath)
+      } catch {
+        return null
+      }
+      let type: WalkEntry['type']
+      try {
+        const stat = await fs.stat(filePath)
+        type = stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : 'other'
+      } catch {
+        return null
+      }
+      return { name: file, type, realPath }
+    },
+  )
+
+  const entries: WalkEntry[] = []
+  for (const r of resolved) {
+    if (r.status === 'fulfilled' && isWalkEntry(r.value)) {
+      entries.push(r.value)
+    }
+  }
+
+  try {
+    recordWalkDir(walkCache, relDir, (await fs.stat(targetDir)).mtimeMs, entries)
+  } catch {
+    // best effort: a recording failure just means a cache miss next run
+  }
+
+  return entries
+}
+
+/** The walk cache used by the current collection run (set by the entry points). */
+let activeWalkCache: WalkCache | null = null
 
 const importFile = async (filePath: string): Promise<unknown> => {
   try {
@@ -185,31 +268,20 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
     }
   } else {
     // if dir/index.js does not exist, require all files and subdirectories of files
-    const files = await fs.readdir(targetDir)
-    const filteredFiles = files.filter(f => !f.startsWith('.'))
+    const entries = await resolveWalkEntries(activeWalkCache ?? { dirs: {} }, targetDir, dir)
 
     // Use allSettled with concurrency limit to prevent file descriptor exhaustion
-    const results = await limitedPromiseAllSettled(filteredFiles, CONCURRENCY_LIMIT, async file => {
+    const results = await limitedPromiseAllSettled(entries, CONCURRENCY_LIMIT, async entry => {
+      const file = entry.name
       const filePath = path.join(targetDir, file)
 
-      // Check for symlink cycles using realpath
-      let realPath: string
-      try {
-        realPath = await fs.realpath(filePath)
-      } catch {
-        // If realpath fails, skip this file/directory
-        return { type: 'skip', file } as ImportResult
-      }
-
       // Check if we've already visited this real path (circular symlink protection)
-      if (visitedDirs.has(realPath)) {
+      if (visitedDirs.has(entry.realPath)) {
         return { type: 'skip', file } as ImportResult
       }
 
-      const stat = await fs.stat(filePath)
-
-      if (stat.isDirectory()) {
-        visitedDirs.add(realPath)
+      if (entry.type === 'dir') {
+        visitedDirs.add(entry.realPath)
         try {
           // Recursively get tests and file count from child directory
           const deepResult = await readRecursiveImpl(dir ? path.join(dir, file) : file)
@@ -223,7 +295,7 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
           const error = is.error(err) ? err : new Error(String(err))
           return { type: 'error', file: relPath, error } as ImportResult
         }
-      } else if (stat.isFile()) {
+      } else if (entry.type === 'file') {
         if (!file.endsWith('js') && !file.endsWith('mjs') && !file.endsWith('ts')) {
           return { type: 'skip', file } as ImportResult
         }
@@ -258,7 +330,7 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
       }
 
       if (result.status === 'fulfilled') {
-        const value = result.value
+        const value = result.value as unknown
         if (!isImportResult(value)) {
           // Unexpected result type, treat as skip
           continue
@@ -332,6 +404,20 @@ export const readTestPaths = async (
   filePaths: string[],
   onProgress?: ProgressCallback,
 ): Promise<ReadResult> => {
+  const walkCache = await loadWalkCache()
+  activeWalkCache = walkCache
+  try {
+    return await readTestPathsImpl(filePaths, onProgress)
+  } finally {
+    saveWalkCache(walkCache)
+    activeWalkCache = null
+  }
+}
+
+const readTestPathsImpl = async (
+  filePaths: string[],
+  onProgress?: ProgressCallback,
+): Promise<ReadResult> => {
   const testDir = path.join(process.cwd(), 'test')
   let tests: TestSuites = {}
   let fileCount = 0
@@ -358,6 +444,13 @@ export const readRecursive = async (
   dir = '',
   onProgress?: ProgressCallback,
 ): Promise<TestSuites> => {
-  const result = await readRecursiveImpl(dir, onProgress)
-  return result.tests
+  const walkCache = await loadWalkCache()
+  activeWalkCache = walkCache
+  try {
+    const result = await readRecursiveImpl(dir, onProgress)
+    return result.tests
+  } finally {
+    saveWalkCache(walkCache)
+    activeWalkCache = null
+  }
 }
