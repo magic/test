@@ -49,7 +49,7 @@
     "clean": "magic clean",
     "serve": "magic serve",
     "dev": "magic dev",
-    "test": "node dist/bin/t.js -i docsrc -i src",
+    "test": "node dist/bin/t.js",
     "test:prepare": "tsc -p tsconfig.test.json",
     "test:native": "node dist/bin/t.js --native",
     "test:ci": "node dist/bin/t.js -p",
