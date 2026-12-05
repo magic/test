@@ -76,8 +76,17 @@ export default [
   },
   // info writes the run summary file (and suppresses the printed summary)
   // when MAGIC_TEST_RESULTS_FILE is set — the parent (t.ts) prints the
-  // summary after the coverage report
+  // summary after the coverage report.
+  // Isolate in a worker: the capture below patches console.log, which is
+  // process-wide on the main thread. Two overlapping captures (this test
+  // plus the one below, running in parallel) can leak the other's wrapper
+  // via the restore-order race, swallowing other suites' report lines.
+  // Workers have their own console global (same pattern as stats/summary.ts).
   {
+    before: () => {
+      void process.env
+      return () => undefined
+    },
     fn: async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'magic-test-info-'))
       const file = path.join(dir, 'results.json')
@@ -119,7 +128,12 @@ export default [
     info: 'info writes the results file and suppresses the printed summary when MAGIC_TEST_RESULTS_FILE is set',
   },
   // info prints the Ran summary as before when MAGIC_TEST_RESULTS_FILE is unset
+  // Isolate in a worker: console.log capture, same reason as above.
   {
+    before: () => {
+      void process.env
+      return () => undefined
+    },
     fn: () => {
       const oldEnv = process.env[RESULTS_FILE_ENV]
       delete process.env[RESULTS_FILE_ENV]

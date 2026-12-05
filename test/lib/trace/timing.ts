@@ -207,7 +207,14 @@ const tests: TestCase[] = [
     info: 'resetTraces clears all trace entries',
   },
   // printTraceSummary with entries (smoke test)
+  // Isolate in a worker: this test patches console.log (process-wide on the
+  // main thread); overlapping patches from concurrent tests can leak the
+  // wrapper and swallow other suites' report lines.
   {
+    before: () => {
+      void process.env
+      return () => undefined
+    },
     fn: () => {
       enableTracing()
       for (let i = 0; i < 3; i++) {
@@ -231,8 +238,12 @@ const tests: TestCase[] = [
     expect: true,
     info: 'printTraceSummary prints when enabled with entries',
   },
-  // printTraceSummary no-op when disabled
+  // printTraceSummary no-op when disabled (same worker-isolation reason)
   {
+    before: () => {
+      void process.env
+      return () => undefined
+    },
     fn: () => {
       disableTracing()
       let printed = false
