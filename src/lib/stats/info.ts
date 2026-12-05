@@ -63,6 +63,46 @@ const formatDuration = (ms: number): string => {
 }
 
 /**
+ * Print the per-test lines of a suite: verbose pass lines, and detailed
+ * fail lines (executed/got/wanted/info). Shared by printSuite and info.
+ */
+const printTestLines = (tests: Test[], suiteName: string, useLogging: boolean): void => {
+  tests.forEach(test => {
+    if (!isTestResult(test)) {
+      return
+    }
+
+    const { pass, result, expString, key, msg, info } = test
+
+    if (key !== suiteName) {
+      return
+    }
+
+    if (pass) {
+      if (env.isVerbose()) {
+        log.info(log.color('green', '* pass:'), 'got', result, 'expected', expString)
+      }
+    } else {
+      const basename = path.basename(key)
+      const dirname = path.dirname(key).replace('.', '/')
+
+      const cleanKey = `${dirname}/${basename}`
+
+      if (useLogging) {
+        log(
+          log.color('red', '* fail:'),
+          cleanKey,
+          `executed: "${msg.toString().slice(0, 40).concat('...')}"\n`,
+          `got: "${JSON.stringify(stringify(result as InputValue), null, 2)}"\n`,
+          `wanted: "${JSON.stringify(stringify(expString as InputValue), null, 2)}"\n`,
+          info ? `info: ${log.paint('grey', info)}\n` : '',
+        )
+      }
+    }
+  })
+}
+
+/**
  * Prints a single suite's test results (header, individual test lines, separator, summary line with duration)
  * @param suite The suite to print
  * @param results The test results store
@@ -89,39 +129,7 @@ export const printSuite = (
     log.info('')
   }
 
-  tests.forEach(test => {
-    if (!isTestResult(test)) {
-      return
-    }
-
-    const { pass, result, expString, key, msg, info } = test
-
-    if (key !== name) {
-      return
-    }
-
-    if (pass) {
-      if (env.isVerbose()) {
-        log.info(log.color('green', '* pass:'), 'got', result, 'expected', expString)
-      }
-    } else {
-      const basename = path.basename(key)
-      const dirname = path.dirname(key).replace('.', '/')
-
-      const cleanKey = `${dirname}/${basename}`
-
-      if (useLogging) {
-        log(
-          log.color('red', '* fail:'),
-          cleanKey,
-          `executed: "${msg.toString().slice(0, 40).concat('...')}"\n`,
-          `got: "${JSON.stringify(stringify(result as InputValue), null, 2)}"\n`,
-          `wanted: "${JSON.stringify(stringify(expString as InputValue), null, 2)}"\n`,
-          info ? `info: ${log.paint('grey', info)}\n` : '',
-        )
-      }
-    }
-  })
+  printTestLines(tests, name, useLogging)
 
   if (env.isVerbose() || percentage < 100) {
     log.info('--------------------------')
@@ -172,39 +180,7 @@ export const info = async (
       log.info('')
     }
 
-    tests.forEach(test => {
-      if (!isTestResult(test)) {
-        return
-      }
-
-      const { pass, result, expString, key, msg, info } = test
-
-      if (key !== name) {
-        return
-      }
-
-      if (pass) {
-        if (env.isVerbose()) {
-          log.info(log.color('green', '* pass:'), 'got', result, 'expected', expString)
-        }
-      } else {
-        const basename = path.basename(key)
-        const dirname = path.dirname(key).replace('.', '/')
-
-        const cleanKey = `${dirname}/${basename}`
-
-        if (useLogging) {
-          log(
-            log.color('red', '* fail:'),
-            cleanKey,
-            `executed: "${msg.toString().slice(0, 40).concat('...')}"\n`,
-            `got: "${JSON.stringify(stringify(result as InputValue), null, 2)}"\n`,
-            `wanted: "${JSON.stringify(stringify(expString as InputValue), null, 2)}"\n`,
-            info ? `info: ${log.paint('grey', info)}\n` : '',
-          )
-        }
-      }
-    })
+    printTestLines(tests, name, useLogging)
 
     if (useLogging && (env.isVerbose() || percentage < 100)) {
       log.info('--------------------------')

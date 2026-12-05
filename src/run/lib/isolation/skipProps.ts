@@ -3,6 +3,11 @@
  * Set for O(1) lookup instead of O(n) array includes.
  * -------------------------------------------------------------------------- */
 
+import {
+  SHARED_WINDOW_KEY,
+  TIMER_STATE_KEY,
+} from '../../../lib/dom/globals.js'
+
 export const skipProps = new Set([
   // Node/CommonJS built-ins
   'console',
@@ -126,7 +131,9 @@ export const skipProps = new Set([
   // The shared happy-dom window is process-wide state. Deep-cloning it
   // produces a broken shell (its internal WeakRefs become {}) that restore
   // would install over the real window.
-  'Symbol(@magic/test.happy-dom.window)',
+  // String(...) of the symbols keeps skipProps a pure string set (symbol keys
+  // are stringified when the snapshot is serialized).
+  String(SHARED_WINDOW_KEY),
   // DDL runtime singleton (src/lib/svelte/compile/ddl.ts), held by the
   // 5s-watchdog test while other isolated tests run. The restore step that
   // deletes properties unknown to the snapshot used to remove it mid-test
@@ -136,7 +143,7 @@ export const skipProps = new Set([
   // (an AsyncLocalStorage + ID sets), not test state. Cloning it would
   // replace the live ALS with a dead plain object and break timer recording
   // (and every setTimeout) after a restore.
-  'Symbol(@magic/test.dom-timers)',
+  String(TIMER_STATE_KEY),
   // Additional globals that shouldn't be captured
   'Function',
   'eval',
