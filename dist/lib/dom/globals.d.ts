@@ -1,4 +1,5 @@
 import type { Document as HappyDocument, Window as HappyWindow } from 'happy-dom'
+export declare const SHARED_WINDOW_KEY: unique symbol
 export declare const define: (
   target: Record<string | symbol, unknown>,
   key: string | symbol,
@@ -12,6 +13,7 @@ export declare const define: (
  * main-thread component mount hit this).
  */
 export declare const hasTrackedTimerGlobals: () => boolean
+export declare const TIMER_STATE_KEY: unique symbol
 export type TimerScope = {
   /**
    * Run fn with this scope as the active timer context. Timers scheduled

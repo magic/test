@@ -15,7 +15,10 @@ import { hasSvelteRunes, extractImportsSync } from '../../lib/svelte/compile/ast
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
 import { getTempFilePath } from '../../lib/svelte/compile/getTempFilePath.js'
 import { processImports } from '../../lib/svelte/compile/processImports.js'
-import { findNearestPackageJson } from '../../lib/svelte/compile/resolveImportMap.js'
+import {
+  findNearestPackageJson,
+  resolveImportMapSpecifier,
+} from '../../lib/svelte/compile/resolveImportMap.js'
 import { writeTempFile } from '../../lib/svelte/compile/resolveSvelteOnlyExports.js'
 import { transformForNode } from '../../lib/svelte/compile/transformForNode.js'
 import { writeQueue } from '../../lib/svelte/compile/writeQueue.js'
@@ -856,105 +859,20 @@ const resolveImpl = async (specifier, context, nextResolve) => {
       }
     }
     // Handle #-prefixed import map specifiers (defined in package.json imports field)
-    // e.g. #src/lib/stats/info.js -> src/lib/stats/info.ts, #lib/actions/clickOutside.svelte.js -> src/lib/actions/clickOutside.svelte.ts
+    // e.g. #src/lib/stats/info.js -> src/lib/stats/info.ts,
+    // #lib/actions/clickOutside.svelte.js -> src/lib/actions/clickOutside.svelte.ts.
+    // Uses the nearest package.json to the importing module (not process.cwd())
+    // so import maps from nested packages (e.g. node_modules/@magic/test) work too.
     if (specifier.startsWith('#')) {
-      // Use the nearest package.json to the importing module (not process.cwd())
-      // so import maps from nested packages (e.g. node_modules/@magic/test) work too.
       let pkgJsonPath
       if (context.parentURL && !context.parentURL.startsWith('data:')) {
         pkgJsonPath = await findNearestPackageJson(new URL(context.parentURL).pathname)
       } else {
         pkgJsonPath = path.resolve(process.cwd(), 'package.json')
       }
-      const packageRoot = path.dirname(pkgJsonPath)
-      if (await fs.exists(pkgJsonPath)) {
-        try {
-          const pkgRaw = await fs.readFile(pkgJsonPath, 'utf-8')
-          const pkg = JSON.parse(pkgRaw)
-          const imports = pkg.imports
-          if (is.objectNative(imports)) {
-            let target
-            let suffix
-            // 1) Exact match: "#client": "./src/internal/client.js"
-            if (is.string(imports[specifier])) {
-              target = imports[specifier]
-            } else {
-              // 2) Wildcard match, longest prefix wins:
-              //    "#lib/*": "./src/lib/*"
-              // 3) Parent-key base-dir match, longest prefix wins:
-              //    "#lib": "./src/lib/index.js" resolves "#lib/forms/Button.svelte"
-              //    to "./src/lib/forms/Button.svelte"
-              let bestLen = -1
-              for (const [key, value] of Object.entries(imports)) {
-                if (!is.string(value)) {
-                  continue
-                }
-                if (key.endsWith('*')) {
-                  const prefix = key.slice(0, -1)
-                  if (specifier.startsWith(prefix) && prefix.length > bestLen) {
-                    target = value
-                    suffix = specifier.slice(prefix.length)
-                    bestLen = prefix.length
-                  }
-                } else if (key !== specifier) {
-                  const sep = key + '/'
-                  if (specifier.startsWith(sep) && key.length > bestLen) {
-                    target = value
-                    suffix = specifier.slice(sep.length)
-                    bestLen = key.length
-                  }
-                }
-              }
-            }
-            if (target) {
-              // A file target (has extension) implies its directory as the base;
-              // a directory target is used as the base directly.
-              const isFile = path.extname(target) !== ''
-              const local =
-                suffix === undefined
-                  ? target
-                  : target.includes('*')
-                    ? target.replace('*', suffix)
-                    : path.join(isFile ? path.dirname(target) : target, suffix)
-              const fullResolvedPath = path.resolve(packageRoot, local)
-              let finalPath
-              if (await fs.exists(fullResolvedPath)) {
-                finalPath = fullResolvedPath
-              } else if (path.extname(fullResolvedPath) === '.js') {
-                // If the resolved path has .js extension but the file is .ts, try .ts instead
-                const tsPath = fullResolvedPath.slice(0, -3) + '.ts'
-                if (await fs.exists(tsPath)) {
-                  finalPath = tsPath
-                }
-              }
-              if (!finalPath) {
-                // Try with extensions
-                for (const ext of ['.svelte', '.js', '.ts']) {
-                  const candidate = fullResolvedPath + ext
-                  if (await fs.exists(candidate)) {
-                    finalPath = candidate
-                    break
-                  }
-                }
-              }
-              // Try as directory with index
-              if (!finalPath) {
-                for (const ext of ['/index.svelte', '/index.js', '/index.ts']) {
-                  const candidate = fullResolvedPath + ext
-                  if (await fs.exists(candidate)) {
-                    finalPath = candidate
-                    break
-                  }
-                }
-              }
-              if (finalPath) {
-                return await returnFileUrl(finalPath)
-              }
-            }
-          }
-        } catch {
-          // ignore - fallback to other resolution
-        }
+      const resolved = await resolveImportMapSpecifier(specifier, pkgJsonPath)
+      if (resolved) {
+        return await returnFileUrl(resolved)
       }
     }
   } catch (e) {

@@ -194,7 +194,6 @@ export const handleError = error => {
   }
   process.exit(1)
 }
-process.on('unhandledRejection', handleError).on('uncaughtException', handleError)
 export const shutdown = async () => {
   log.warn('Received shutdown signal, aborting tests...')
   await abort()

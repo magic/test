@@ -15,6 +15,10 @@ export declare class Store {
    */
   get<K extends keyof State>(key: K): State[K] | undefined
   /**
+   * Get a value from the store by key, returning `def` when the key is unset.
+   */
+  get<K extends keyof State>(key: K, def: State[K]): State[K]
+  /**
    * Reset the store state to default
    */
   reset(): void

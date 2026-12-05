@@ -29,7 +29,7 @@ const loadHappyDom = () => {
 // wrong window's classes, mis-anchoring `{#if}` blocks.
 // The Symbol.for key lets a copy that has not created a window yet adopt the
 // window an earlier copy already installed.
-const SHARED_WINDOW_KEY = Symbol.for('@magic/test.happy-dom.window')
+export const SHARED_WINDOW_KEY = Symbol.for('@magic/test.happy-dom.window')
 const sharedWindow = () => globalThis[SHARED_WINDOW_KEY] ?? null
 const setSharedWindow = win => {
   globalThis[SHARED_WINDOW_KEY] = win
@@ -69,7 +69,7 @@ export const hasTrackedTimerGlobals = () => {
   const st = globalThis.setTimeout
   return !!st && st[TRACKED_TIMER_KEY] === true
 }
-const TIMER_STATE_KEY = Symbol.for('@magic/test.dom-timers')
+export const TIMER_STATE_KEY = Symbol.for('@magic/test.dom-timers')
 const getTimerState = () => {
   const g = globalThis
   let st = g[TIMER_STATE_KEY]

@@ -19,11 +19,12 @@ export class Store {
   /**
    * Implementation of get method.
    */
-  get(key) {
+  get(key, def) {
     if (key === undefined) {
       return this.state
     }
-    return this.state[key]
+    const value = this.state[key]
+    return value === undefined ? def : value
   }
   /**
    * Reset the store state to default

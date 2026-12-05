@@ -250,12 +250,12 @@ export const buildSnapshot = () => {
           ? captureStorage(desc.value)
           : deepClone(desc.value)
       } catch (e) {
-        log.warn('Isolation: failed to deep clone property value for', String(key), ':', e)
-        stored.value = desc.value
+        // Uncloneable value: omit the property entirely. Storing the raw
+        // value would later break the worker hand-off (DataCloneError on
+        // postMessage) or make restoreProperties install a broken object.
+        log.warn('Isolation: skipping uncloneable global', String(key), ':', e)
+        continue
       }
-    } else {
-      stored.get = desc.get
-      stored.set = desc.set
     }
     snapshot.props[String(key)] = stored
   }
@@ -310,26 +310,22 @@ export const restoreProperties = snapshot => {
         continue
       }
     }
+    // Accessor properties are never snapshotted (buildSnapshot skips them),
+    // so a record without a value has nothing to install.
+    if (!('value' in stored)) {
+      continue
+    }
     try {
       const desc = {
         configurable: !!stored.configurable,
         enumerable: !!stored.enumerable,
-      }
-      if ('value' in stored) {
-        desc.writable = !!stored.writable
-        desc.value = stored.value
-      } else {
-        if (stored.get) {
-          desc.get = stored.get
-        }
-        if (stored.set) {
-          desc.set = stored.set
-        }
+        writable: !!stored.writable,
+        value: stored.value,
       }
       Object.defineProperty(globalThis, prop, desc)
     } catch {
       try {
-        if ('value' in stored && stored.value !== undefined) {
+        if (stored.value !== undefined) {
           globalThis[prop] = stored.value
         }
       } catch {

@@ -9,4 +9,3 @@ export declare const configCache: LRUCache<{
 }>
 export declare const aliasCache: LRUCache<AliasEntry[]>
 export declare const defineCache: LRUCache<Record<string, unknown>>
-export declare const resolvedAliasCache: LRUCache<string | null>

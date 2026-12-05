@@ -39,6 +39,7 @@ export declare const extractPureNamedImportsFromCode: (
 ) => string[] | null
 export type SimpleImport = {
   specifiers: string
+  stub: string
   source: string
   originalText: string
   type: 'static' | 'namespace' | 'sideEffect'

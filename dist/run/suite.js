@@ -64,19 +64,20 @@ const analyzeSuite = async (tests, testFilePath) => {
   ) {
     useWorkers = true
     if (is.objectNative(tests) && !is.array(tests) && beforeAllModifiesGlobal(tests.beforeAll)) {
-      suiteSnapshot = isolation.buildSnapshot()
+      const snapshot = isolation.buildSnapshot()
+      // The snapshot crosses a postMessage boundary (workerData); if it is
+      // not structured-cloneable, drop it — the worker runs without the
+      // pre-beforeAll state rather than dying on construction.
       try {
-        structuredClone(suiteSnapshot)
+        structuredClone(snapshot)
+        suiteSnapshot = snapshot
       } catch {
-        // Snapshot not cloneable, workers still work without snapshot
+        suiteSnapshot = undefined
       }
     }
   }
   return { needsIsolation, hasBeforeAll, useWorkers, suiteSnapshot }
 }
-/**
- * Type guard: is this result a Suite (has a tests array) or a flat TestResult?
- */
 /**
  * Count pass/fail across a suite's results, recursing into nested suites.
  */
@@ -84,6 +85,9 @@ const countTestResults = items => {
   let pass = 0
   let fail = 0
   for (const item of items) {
+    if (!is.objectNative(item)) {
+      continue
+    }
     if (isSuite(item)) {
       const sub = countTestResults(item.tests)
       pass += sub.pass

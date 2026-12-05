@@ -15,6 +15,7 @@ import { getSvelteExports } from './getSvelteExports.js'
 import { getTempFilePath } from './getTempFilePath.js'
 import { parallelMap, MAX_CONCURRENT } from './parallelMap.js'
 import { processImports } from './processImports.js'
+import { writeQueue } from './writeQueue.js'
 export const compileBarrel = async (filePath, importChain = [], knownExports) => {
   const id = traceStart(`compileBarrel ${path.basename(filePath)}`)
   try {
@@ -169,10 +170,14 @@ const compileBarrelImpl = async (filePath, currentChain, knownExports) => {
   const wrapperCode = wrapperExports.join('\n')
   // Always write wrapper
   filesToWrite.push({ path: wrapperAbsPath, content: wrapperCode })
-  // Write all files in parallel, creating directories once
-  const dirsToCreate = new Set(filesToWrite.map(f => path.dirname(f.path)))
-  await Promise.all([...dirsToCreate].map(d => fs.mkdirp(d)))
-  await Promise.all(filesToWrite.map(f => fs.writeFile(f.path, f.content)))
+  // Write via the shared queue: batched + atomic rename, so a concurrent
+  // reader (a worker importing the wrapper mid-write) never sees a partial
+  // file. flushPath makes each file visible before the wrapper URL is
+  // returned (the wrapper references the export temp files).
+  for (const f of filesToWrite) {
+    await writeQueue.write(f.path, f.content)
+  }
+  await Promise.all(filesToWrite.map(f => writeQueue.flushPath(f.path)))
   traceEnd(writeId)
   barrelCache.set(filePath, { exports, wrapperAbsPath })
   return { filePath, js: wrapperCode, wrapperAbsPath }

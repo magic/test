@@ -188,17 +188,27 @@ const wrapWithContext = (Component, entries) => {
 export const mount = async (filePath, options = {}) => {
   // Acquire mutex to ensure only one Svelte component test runs at a time
   const releaseMutex = await acquireMutex()
-  // Safety timeout - if mount takes more than 10 seconds, release mutex
-  // This prevents deadlocks in case of errors
+  // Safety timeout - if mount takes more than 10 seconds, release the mutex
+  // (prevents one hung mount deadlocking every other component test).
+  // The timed-out mount is marked abandoned: its late completion must not
+  // register itself as the live mount (a newer mount's safeUnmount would
+  // unmount it mid-flight) and its unmount must run exactly once.
+  let abandoned = false
   const timeoutId = setTimeout(() => {
+    abandoned = true
     log.warn('Svelte mount timeout - releasing mutex')
     releaseMutex()
   }, 10000)
   try {
-    const result = await mountWithMutex(filePath, options, () => {
-      clearTimeout(timeoutId)
-      releaseMutex()
-    })
+    const result = await mountWithMutex(
+      filePath,
+      options,
+      () => {
+        clearTimeout(timeoutId)
+        releaseMutex()
+      },
+      () => abandoned,
+    )
     clearTimeout(timeoutId)
     return result
   } catch (e) {
@@ -207,7 +217,7 @@ export const mount = async (filePath, options = {}) => {
     throw e
   }
 }
-const mountWithMutex = async (filePath, options, releaseMutex) => {
+const mountWithMutex = async (filePath, options, releaseMutex, isAbandoned) => {
   const doc = getDocument()
   if (!doc) {
     throw new Error('Failed to initialize DOM. Is happy-dom installed?')
@@ -404,9 +414,18 @@ const mountWithMutex = async (filePath, options, releaseMutex) => {
     if (component && is.object(component) && '__inner' in component) {
       component = component.__inner
     }
+    let unmounted = false
     const unmount = async () => {
-      // Only unmount if this is the currently mounted component
-      if (mountedComponent !== component) {
+      // One-shot: a timed-out (abandoned) mount can be unmounted both by the
+      // next mount's safeUnmount and by its own late wrappedUnmount.
+      if (unmounted) {
+        return
+      }
+      unmounted = true
+      // Only unmount if this is the currently mounted component (or this
+      // mount was abandoned and completed late - it owns `component` either
+      // way and must clean it up)
+      if (!isAbandoned() && mountedComponent !== component) {
         return
       }
       if (!svelteUnmount) {
@@ -441,10 +460,15 @@ const mountWithMutex = async (filePath, options, releaseMutex) => {
         }
       }
     }
-    // Track this as the currently mounted component
-    mountedComponent = component
-    mountedInternalUnmount = unmount
-    mountedTarget = target
+    // Track this as the currently mounted component. An abandoned mount
+    // (mutex released by the timeout while it was still in flight) must not
+    // register: a newer mount may already be running, and safeUnmount from
+    // yet another mount would unmount this one mid-flight.
+    if (!isAbandoned()) {
+      mountedComponent = component
+      mountedInternalUnmount = unmount
+      mountedTarget = target
+    }
     // Return wrapped unmount that releases the mutex after completion
     const wrappedUnmount = async () => {
       try {

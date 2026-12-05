@@ -7,7 +7,7 @@ import { env } from '../env.js'
 import { getDuration } from '../getDuration.js'
 import { Store } from '../store.js'
 import { stringify } from '../stringify.js'
-import { isTestResult } from './isTestResult.js'
+import { isDetailedTestResult } from './isDetailedTestResult.js'
 import { printPercent } from './printPercent.js'
 import { RESULTS_FILE_ENV, writeRunSummary } from './resultsFile.js'
 const SLOW_TEST_THRESHOLD_MS = 500
@@ -25,7 +25,11 @@ const collectSlowTests = suites => {
       return
     }
     const test = item
-    if (isTestResult(test) && is.number(test.duration) && test.duration >= SLOW_TEST_THRESHOLD_MS) {
+    if (
+      isDetailedTestResult(test) &&
+      is.number(test.duration) &&
+      test.duration >= SLOW_TEST_THRESHOLD_MS
+    ) {
       slow.push({
         name: test.name,
         key: test.key,
@@ -47,31 +51,16 @@ const formatDuration = ms => {
   return `${ms.toFixed(0)}ms`
 }
 /**
- * Prints a single suite's test results (header, individual test lines, separator, summary line with duration)
- * @param suite The suite to print
- * @param results The test results store
- * @param useLogging Whether to log output (for results file mode)
+ * Print the per-test lines of a suite: verbose pass lines, and detailed
+ * fail lines (executed/got/wanted/info). Shared by printSuite and info.
  */
-export const printSuite = (suite, results, useLogging = true) => {
-  const { tests, duration, name } = suite
-  if (!tests) {
-    return
-  }
-  const result = results[name] || { all: 0, pass: 0 }
-  const { pass, all } = result
-  const passPercent = all > 0 ? (pass / all) * 100 : 0
-  const percentage = all > 0 ? (pass / all) * 100 : 0
-  if (env.isVerbose() || percentage < 100) {
-    log.info('\n')
-    log.info(`--- ${name}, Pass: ${pass}/${all} ${printPercent(percentage)}% ${duration}`)
-    log.info('')
-  }
+const printTestLines = (tests, suiteName, useLogging) => {
   tests.forEach(test => {
-    if (!isTestResult(test)) {
+    if (!isDetailedTestResult(test)) {
       return
     }
     const { pass, result, expString, key, msg, info } = test
-    if (key !== name) {
+    if (key !== suiteName) {
       return
     }
     if (pass) {
@@ -94,6 +83,28 @@ export const printSuite = (suite, results, useLogging = true) => {
       }
     }
   })
+}
+/**
+ * Prints a single suite's test results (header, individual test lines, separator, summary line with duration)
+ * @param suite The suite to print
+ * @param results The test results store
+ * @param useLogging Whether to log output (for results file mode)
+ */
+export const printSuite = (suite, results, useLogging = true) => {
+  const { tests, duration, name } = suite
+  if (!tests) {
+    return
+  }
+  const result = results[name] || { all: 0, pass: 0 }
+  const { pass, all } = result
+  const passPercent = all > 0 ? (pass / all) * 100 : 0
+  const percentage = all > 0 ? (pass / all) * 100 : 0
+  if (env.isVerbose() || percentage < 100) {
+    log.info('\n')
+    log.info(`--- ${name}, Pass: ${pass}/${all} ${printPercent(percentage)}% ${duration}`)
+    log.info('')
+  }
+  printTestLines(tests, name, useLogging)
   if (env.isVerbose() || percentage < 100) {
     log.info('--------------------------')
   }
@@ -131,34 +142,7 @@ export const info = async (suites, store, useLogging = true) => {
       log.info(`--- ${name}, Pass: ${pass}/${all} ${printPercent(percentage)}% ${duration}`)
       log.info('')
     }
-    tests.forEach(test => {
-      if (!isTestResult(test)) {
-        return
-      }
-      const { pass, result, expString, key, msg, info } = test
-      if (key !== name) {
-        return
-      }
-      if (pass) {
-        if (env.isVerbose()) {
-          log.info(log.color('green', '* pass:'), 'got', result, 'expected', expString)
-        }
-      } else {
-        const basename = path.basename(key)
-        const dirname = path.dirname(key).replace('.', '/')
-        const cleanKey = `${dirname}/${basename}`
-        if (useLogging) {
-          log(
-            log.color('red', '* fail:'),
-            cleanKey,
-            `executed: "${msg.toString().slice(0, 40).concat('...')}"\n`,
-            `got: "${JSON.stringify(stringify(result), null, 2)}"\n`,
-            `wanted: "${JSON.stringify(stringify(expString), null, 2)}"\n`,
-            info ? `info: ${log.paint('grey', info)}\n` : '',
-          )
-        }
-      }
-    })
+    printTestLines(tests, name, useLogging)
     if (useLogging && (env.isVerbose() || percentage < 100)) {
       log.info('--------------------------')
     }

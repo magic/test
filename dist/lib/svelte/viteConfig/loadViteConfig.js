@@ -23,7 +23,6 @@ import fs from '@magic/fs'
 
 import { defineCache, configCache } from './cache.js'
 import { findConfigFile } from './findConfigFile.js'
-import { normalizeAlias } from './normalizeAlias.js'
 import { VITE_CONFIG_NAMES } from './VITE_CONFIG_NAMES.js'
 export const loadViteConfig = async rootDir => {
   const cacheKey = rootDir + ':vite-full'
@@ -71,11 +70,5 @@ export const loadViteConfig = async rootDir => {
     // Broken config: don't cache it so the next lookup retries
     return {}
   }
-}
-export const getViteAliases = (config, configDir) => {
-  return normalizeAlias(config.resolve?.alias, configDir)
-}
-export const getViteDefine = config => {
-  return config.define ?? {}
 }
 //# sourceMappingURL=loadViteConfig.js.map

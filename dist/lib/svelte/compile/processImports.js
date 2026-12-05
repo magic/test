@@ -50,6 +50,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
     .filter(imp => imp.source != null)
     .map(imp => ({
       imported: imp.specifiers,
+      stub: imp.stub,
       path: imp.source,
       type: imp.type,
       full: imp.originalText,
@@ -63,7 +64,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
   const results = await parallelMap(
     imports.map((item, i) => ({ item, index: i })),
     async ({ item, index }) => {
-      const { imported, path: importPath, start, end } = item
+      const { imported, stub, path: importPath, start, end } = item
       if (item.type === 'sideEffect') {
         // Side-effect imports (no specifiers): CSS/asset imports have no
         // Node.js equivalent → drop the statement; JS side-effect imports
@@ -72,6 +73,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
         if (/\.(css|scss|sass|less|styl|pcss)$/i.test(base)) {
           return {
             imported,
+            stub,
             importPath,
             start,
             end,
@@ -80,6 +82,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
         }
         return {
           imported,
+          stub,
           importPath,
           start,
           end,
@@ -99,7 +102,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
           code,
         )
         traceEnd(resolveId)
-        return { imported, importPath, start, end, result }
+        return { imported, stub, importPath, start, end, result }
       } catch (e) {
         traceEnd(resolveId, 'ERROR')
         const message = is.error(e) ? e.message : String(e)
@@ -112,7 +115,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
   // Apply replacements in order (sequential to avoid conflicts)
   // Sort by start position descending so replacements don't affect later positions
   const sortedResults = results.sort((a, b) => b.start - a.start)
-  for (const { imported, start, end, result } of sortedResults) {
+  for (const { imported, stub, start, end, result } of sortedResults) {
     // Handle circular imports - keep the import statement for self-referencing.
     // Removing the import breaks self-references because Svelte compilers rename exports
     // (e.g., RenderJSX -> RenderJSX_1) but internal code still references the original name.
@@ -128,9 +131,11 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
     if ('skipProcessing' in result && result.skipProcessing) {
       const isSvelteOnlyPackage = 'isSvelteOnlyPackage' in result && result.isSvelteOnlyPackage
       if (isSvelteOnlyPackage) {
-        // Use AST position for direct replacement
-        processedCode =
-          processedCode.slice(0, start) + `const ${imported} = {}` + processedCode.slice(end)
+        // Use AST position for direct replacement. `stub` is a const
+        // declarator list matching every local binding (default + named +
+        // namespace), so all import shapes produce a valid statement.
+        // The range includes the original semicolon, so add our own.
+        processedCode = processedCode.slice(0, start) + `const ${stub};` + processedCode.slice(end)
       }
       continue
     }
@@ -143,8 +148,9 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
     if (!url) {
       continue
     }
-    // Use AST position for direct replacement - no regex needed
-    const newImportStatement = `import ${imported} from '${url}'`
+    // Use AST position for direct replacement - no regex needed.
+    // The range includes the original semicolon, so add our own.
+    const newImportStatement = `import ${imported} from '${url}';`
     processedCode = processedCode.slice(0, start) + newImportStatement + processedCode.slice(end)
   }
   return processedCode

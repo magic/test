@@ -30,27 +30,11 @@ var __rewriteRelativeImportExtension =
     }
     return path
   }
-import path from 'node:path'
-
-import { getCwd } from '../../constants.js'
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
 import {
-  resolveImportMapSpecifier,
-  findNearestPackageJson,
-} from '../../lib/svelte/compile/resolveImportMap.js'
-import { collectComponentPaths } from '../../lib/svelte/compile/warmComponentCompiles.js'
-const resolveComponentPath = async componentPath => {
-  try {
-    if (componentPath.startsWith('#')) {
-      const pkgJsonPath = await findNearestPackageJson(componentPath)
-      const resolved = await resolveImportMapSpecifier(componentPath, pkgJsonPath)
-      return resolved || path.resolve(getCwd(), componentPath)
-    }
-    return path.isAbsolute(componentPath) ? componentPath : path.resolve(getCwd(), componentPath)
-  } catch {
-    return null
-  }
-}
+  collectComponentPaths,
+  resolveComponentPath,
+} from '../../lib/svelte/compile/warmComponentCompiles.js'
 /**
  * Import the compiled module of each referenced component (no mount). Warms
  * the worker's module graph + compile caches so the first real mount is fast.

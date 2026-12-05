@@ -15,5 +15,5 @@ export { getFNS } from './getFNS.js'
 export { suiteNeedsIsolation } from './suiteNeedsIsolation.js'
 export { testModifiesGlobals, suiteModifiesGlobals } from './globalCheck.js'
 export * from './analysis/index.js'
-export { ERRORS, ERROR_MESSAGES, createError } from './errors.js'
+export { ERRORS, createError } from './errors.js'
 //# sourceMappingURL=index.js.map
