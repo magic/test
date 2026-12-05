@@ -117,6 +117,9 @@ const countTestResults = (items: (TestResult | Suite)[]): { pass: number; fail: 
   let pass = 0
   let fail = 0
   for (const item of items) {
+    if (!is.objectNative(item)) {
+      continue
+    }
     if (isSuite(item)) {
       const sub = countTestResults(item.tests)
       pass += sub.pass
