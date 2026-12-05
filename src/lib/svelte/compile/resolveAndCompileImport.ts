@@ -27,7 +27,7 @@ import { isSvelteFile } from './isSvelteFile.js'
 import { resolveFilePath, SHIM_EXTENSION_CANDIDATES } from './pathUtils.js'
 import { processImports } from './processImports.js'
 import { resolveImportMapSpecifier, findNearestPackageJson } from './resolveImportMap.js'
-import { resolvePackageExport } from './resolvePackageExport.js'
+import { resolvePackageExport, type PackageExportResolve } from './resolvePackageExport.js'
 import { compileSvelteOnlyExport, buildOnDemandSvelteBarrel } from './resolveSvelteOnlyExports.js'
 import { writeQueue } from './writeQueue.js'
 
@@ -48,6 +48,59 @@ const plainFileUrlCache = new LRUCache<string>(4096)
 // the whole eager graph. node_modules-only; any uncertainty falls back to the
 // current (eager) behavior.
 const isNodeModulesPath = (p: string): boolean => p.includes(`${path.sep}node_modules${path.sep}`)
+
+/**
+ * Shared svelte-only-package handling for scoped/bare imports: svelte-only
+ * packages are stubbed, otherwise the import is pointed at an on-demand
+ * minimal barrel (MAGIC_TEST_LAZY_BARREL=1) or the compiled export. Returns
+ * null when the resolution is not svelte-only (caller falls through to its
+ * plain-package handling).
+ */
+const resolveSvelteOnlyImport = async (
+  resolved: PackageExportResolve,
+  importPath: string,
+  sourceDir: string,
+  importChain: string[],
+  code: string | undefined,
+): Promise<ResolveAndCompileResult | null> => {
+  if (!resolved.isSvelteOnly || !resolved.resolvedPath) {
+    return null
+  }
+  if (resolved.isSvelteOnlyPackage) {
+    // Svelte-only package (only has svelte export, no import/node condition):
+    // skip processing because the compiled output would contain imports
+    // Node.js can't resolve.
+    return {
+      filePath: importPath,
+      js: '',
+      url: null,
+      skipProcessing: true,
+      isSvelteOnlyPackage: true,
+    }
+  }
+  let onDemandUrl: string | null = null
+  if (process.env.MAGIC_TEST_LAZY_BARREL === '1' && code) {
+    const namedImports = extractNamedImportsFromCode(code, importPath)
+    if (namedImports.length > 0) {
+      onDemandUrl = await buildOnDemandSvelteBarrel(
+        resolved.resolvedPath,
+        sourceDir,
+        namedImports,
+      )
+    }
+  }
+  if (onDemandUrl) {
+    return { filePath: importPath, js: '', url: onDemandUrl }
+  }
+  const compiledPath = await compileSvelteOnlyExport(
+    resolved.resolvedPath,
+    sourceDir,
+    undefined,
+    importChain,
+  )
+  const compiledUrl = pathToFileURL(compiledPath).href
+  return { filePath: importPath, js: '', url: compiledUrl }
+}
 
 const maybeOnDemandBarrel = async (
   entryPath: string | null | undefined,
@@ -204,38 +257,15 @@ const resolveAndCompileImportImplCore = async (
         }
         const resolved = await resolvePackageExport(importPath, sourceDir)
         traceEnd(scopedId)
-        if (resolved.isSvelteOnly && resolved.resolvedPath) {
-          if (resolved.isSvelteOnlyPackage) {
-            return {
-              filePath: importPath,
-              js: '',
-              url: null,
-              skipProcessing: true,
-              isSvelteOnlyPackage: true,
-            }
-          }
-          let onDemandUrl: string | null = null
-          if (process.env.MAGIC_TEST_LAZY_BARREL === '1' && code) {
-            const namedImports = extractNamedImportsFromCode(code, importPath)
-            if (namedImports.length > 0) {
-              onDemandUrl = await buildOnDemandSvelteBarrel(
-                resolved.resolvedPath,
-                sourceDir,
-                namedImports,
-              )
-            }
-          }
-          if (onDemandUrl) {
-            return { filePath: importPath, js: '', url: onDemandUrl }
-          }
-          const compiledPath = await compileSvelteOnlyExport(
-            resolved.resolvedPath,
-            sourceDir,
-            undefined,
-            importChain,
-          )
-          const compiledUrl = pathToFileURL(compiledPath).href
-          return { filePath: importPath, js: '', url: compiledUrl }
+        const svelteOnly = await resolveSvelteOnlyImport(
+          resolved,
+          importPath,
+          sourceDir,
+          importChain,
+          code,
+        )
+        if (svelteOnly) {
+          return svelteOnly
         }
         const onDemandScoped = await maybeOnDemandBarrel(
           resolved.resolvedPath ?? null,
@@ -255,41 +285,16 @@ const resolveAndCompileImportImplCore = async (
       if (!resolvedPath) {
         const bareId = traceStart('resolve.bare')
         const resolved = await resolvePackageExport(importPath, sourceDir)
-        if (resolved.isSvelteOnly && resolved.resolvedPath) {
+        const svelteOnly = await resolveSvelteOnlyImport(
+          resolved,
+          importPath,
+          sourceDir,
+          importChain,
+          code,
+        )
+        if (svelteOnly) {
           traceEnd(bareId)
-          // If this is a svelte-only package (only has svelte export, no import/node condition),
-          // skip processing because the compiled output would contain imports Node.js can't resolve
-          if (resolved.isSvelteOnlyPackage) {
-            return {
-              filePath: importPath,
-              js: '',
-              url: null,
-              skipProcessing: true,
-              isSvelteOnlyPackage: true,
-            }
-          }
-          let onDemandUrl: string | null = null
-          if (process.env.MAGIC_TEST_LAZY_BARREL === '1' && code) {
-            const namedImports = extractNamedImportsFromCode(code, importPath)
-            if (namedImports.length > 0) {
-              onDemandUrl = await buildOnDemandSvelteBarrel(
-                resolved.resolvedPath,
-                sourceDir,
-                namedImports,
-              )
-            }
-          }
-          if (onDemandUrl) {
-            return { filePath: importPath, js: '', url: onDemandUrl }
-          }
-          const compiledPath = await compileSvelteOnlyExport(
-            resolved.resolvedPath,
-            sourceDir,
-            undefined,
-            importChain,
-          )
-          const compiledUrl = pathToFileURL(compiledPath).href
-          return { filePath: importPath, js: '', url: compiledUrl }
+          return svelteOnly
         }
         if (resolved.resolvedPath && !resolved.isSvelteOnly) {
           const sourceTmpFile = getTempFilePath(sourceFilePath)
