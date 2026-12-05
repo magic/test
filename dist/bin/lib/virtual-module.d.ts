@@ -4,6 +4,6 @@
  * the Node ESM loader cannot resolve those URLs, so we serve this placeholder.
  */
 export declare const handleVirtualModule: (_specifier: string) => Promise<{
-  url: string
-  shortCircuit: boolean
-}>
+    url: string;
+    shortCircuit: boolean;
+}>;

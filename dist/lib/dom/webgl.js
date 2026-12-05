@@ -9,13 +9,13 @@
  * Rendering produces no pixels — this is for exercising renderer
  * construction and GL call paths, not for asserting on output.
  */
-import is from '@magic/types'
-const paramName = p => {
-  if (is.objectNative(p) && '__gl' in p && is.string(p.__gl)) {
-    return p.__gl
-  }
-  return String(p)
-}
+import is from '@magic/types';
+const paramName = (p) => {
+    if (is.objectNative(p) && '__gl' in p && is.string(p.__gl)) {
+        return p.__gl;
+    }
+    return String(p);
+};
 /**
  * Create a fake WebGL2 context for `canvas`.
  *
@@ -26,124 +26,119 @@ const paramName = p => {
  *   make, 2048 as a generic default
  * - create* calls return bare objects; everything else is a no-op
  */
-export const createFakeWebGL2Context = canvas => {
-  // per-context map: sentinel identity is compared by renderer code
-  const constants = new Map()
-  const sentinel = name => {
-    let s = constants.get(name)
-    if (!s) {
-      s = { __gl: name, toString: () => name }
-      constants.set(name, s)
-    }
-    return s
-  }
-  const getParameter = p => {
-    const n = paramName(p)
-    if (n === 'VERSION') {
-      return 'WebGL 2.0 (FakeGL 1.0 test)'
-    }
-    if (n === 'VENDOR' || n === 'RENDERER') {
-      return 'FakeGL'
-    }
-    if (n === 'SHADING_LANGUAGE_VERSION') {
-      return 'WebGL Shader Language 1.00 (FakeGL 1.0 test)'
-    }
-    if (n === 'MAX_TEXTURE_SIZE') {
-      return 4096
-    }
-    if (n.endsWith('_BINDING') || n === 'FRAMEBUFFER_BINDING') {
-      return sentinel(n)
-    }
-    return 2048
-  }
-  const noOp = () => {}
-  return new Proxy(
-    {},
-    {
-      get(_t, prop) {
-        if (prop === 'canvas') {
-          return canvas
+export const createFakeWebGL2Context = (canvas) => {
+    // per-context map: sentinel identity is compared by renderer code
+    const constants = new Map();
+    const sentinel = (name) => {
+        let s = constants.get(name);
+        if (!s) {
+            s = { __gl: name, toString: () => name };
+            constants.set(name, s);
         }
-        if (!is.string(prop)) {
-          return undefined
+        return s;
+    };
+    const getParameter = (p) => {
+        const n = paramName(p);
+        if (n === 'VERSION') {
+            return 'WebGL 2.0 (FakeGL 1.0 test)';
         }
-        // never thenable: awaiting a context must not hang
-        if (prop === 'then') {
-          return undefined
+        if (n === 'VENDOR' || n === 'RENDERER') {
+            return 'FakeGL';
         }
-        if (/^[A-Z][A-Z0-9_]{2,}$/.test(prop)) {
-          return sentinel(prop)
+        if (n === 'SHADING_LANGUAGE_VERSION') {
+            return 'WebGL Shader Language 1.00 (FakeGL 1.0 test)';
         }
-        switch (prop) {
-          case 'drawingBufferWidth':
-            return canvas.width
-          case 'drawingBufferHeight':
-            return canvas.height
-          case 'getParameter':
-            return getParameter
-          case 'getShaderParameter':
-            return () => true
-          case 'getProgramParameter':
-            return (_p, pname) => {
-              const n = paramName(pname)
-              if (n === 'INFO_LOG') {
-                return ''
-              }
-              if (
-                n === 'ACTIVE_UNIFORMS' ||
-                n === 'ACTIVE_ATTRIBUTES' ||
-                n === 'ACTIVE_UNIFORM_BLOCKS' ||
-                n === 'TRANSFORM_FEEDBACK_VARYINGS' ||
-                n === 'ACTIVE_ATOMIC_COUNTER_BUFFERS'
-              ) {
-                return 0
-              }
-              return true
+        if (n === 'MAX_TEXTURE_SIZE') {
+            return 4096;
+        }
+        if (n.endsWith('_BINDING') || n === 'FRAMEBUFFER_BINDING') {
+            return sentinel(n);
+        }
+        return 2048;
+    };
+    const noOp = () => { };
+    return new Proxy({}, {
+        get(_t, prop) {
+            if (prop === 'canvas') {
+                return canvas;
             }
-          case 'getActiveUniform':
-          case 'getActiveAttrib':
-            return () => ({ name: '', type: 0, size: 1 })
-          case 'getUniformLocation':
-            return () => ({ __loc: true })
-          case 'createFramebuffer':
-          case 'createTexture':
-          case 'createBuffer':
-          case 'createRenderbuffer':
-          case 'createVertexArray':
-          case 'createQuery':
-          case 'createSampler':
-          case 'createProgram':
-          case 'createShader':
-          case 'createTransformFeedback':
-            return () => ({})
-          case 'getAttribLocation':
-            return () => 0
-          case 'getShaderInfoLog':
-          case 'getProgramInfoLog':
-            return () => ''
-          case 'getShaderPrecisionFormat':
-            return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 })
-          case 'getExtension':
-            return () => null
-          case 'getSupportedExtensions':
-            return () => []
-          case 'getContextAttributes':
-            return () => ({ alpha: true })
-          case 'checkFramebufferStatus':
-            return () => sentinel('FRAMEBUFFER_COMPLETE')
-          case 'isContextLost':
-            return () => false
-          default:
-            return noOp
-        }
-      },
-      set() {
-        return true
-      },
-    },
-  )
-}
-let installed = false
+            if (!is.string(prop)) {
+                return undefined;
+            }
+            // never thenable: awaiting a context must not hang
+            if (prop === 'then') {
+                return undefined;
+            }
+            if (/^[A-Z][A-Z0-9_]{2,}$/.test(prop)) {
+                return sentinel(prop);
+            }
+            switch (prop) {
+                case 'drawingBufferWidth':
+                    return canvas.width;
+                case 'drawingBufferHeight':
+                    return canvas.height;
+                case 'getParameter':
+                    return getParameter;
+                case 'getShaderParameter':
+                    return () => true;
+                case 'getProgramParameter':
+                    return (_p, pname) => {
+                        const n = paramName(pname);
+                        if (n === 'INFO_LOG') {
+                            return '';
+                        }
+                        if (n === 'ACTIVE_UNIFORMS' ||
+                            n === 'ACTIVE_ATTRIBUTES' ||
+                            n === 'ACTIVE_UNIFORM_BLOCKS' ||
+                            n === 'TRANSFORM_FEEDBACK_VARYINGS' ||
+                            n === 'ACTIVE_ATOMIC_COUNTER_BUFFERS') {
+                            return 0;
+                        }
+                        return true;
+                    };
+                case 'getActiveUniform':
+                case 'getActiveAttrib':
+                    return () => ({ name: '', type: 0, size: 1 });
+                case 'getUniformLocation':
+                    return () => ({ __loc: true });
+                case 'createFramebuffer':
+                case 'createTexture':
+                case 'createBuffer':
+                case 'createRenderbuffer':
+                case 'createVertexArray':
+                case 'createQuery':
+                case 'createSampler':
+                case 'createProgram':
+                case 'createShader':
+                case 'createTransformFeedback':
+                    return () => ({});
+                case 'getAttribLocation':
+                    return () => 0;
+                case 'getShaderInfoLog':
+                case 'getProgramInfoLog':
+                    return () => '';
+                case 'getShaderPrecisionFormat':
+                    return () => ({ precision: 23, rangeMin: 127, rangeMax: 127 });
+                case 'getExtension':
+                    return () => null;
+                case 'getSupportedExtensions':
+                    return () => [];
+                case 'getContextAttributes':
+                    return () => ({ alpha: true });
+                case 'checkFramebufferStatus':
+                    return () => sentinel('FRAMEBUFFER_COMPLETE');
+                case 'isContextLost':
+                    return () => false;
+                default:
+                    return noOp;
+            }
+        },
+        set() {
+            return true;
+        },
+    });
+};
+let installed = false;
 /**
  * Patch HTMLCanvasElement.prototype.getContext so 'webgl2'/'webgl' return a
  * fake WebGL2 context (the same object on repeated calls for a canvas).
@@ -151,20 +146,20 @@ let installed = false
  * No-op if already installed.
  */
 export const initWebGL = () => {
-  if (installed) {
-    return
-  }
-  installed = true
-  const proto = HTMLCanvasElement.prototype
-  const orig = proto.getContext
-  proto.getContext = function (type, attrs) {
-    if (type === 'webgl2' || type === 'webgl') {
-      if (!this.__fakeGL) {
-        this.__fakeGL = createFakeWebGL2Context(this)
-      }
-      return this.__fakeGL
+    if (installed) {
+        return;
     }
-    return orig ? orig.call(this, type ?? '2d', attrs) : null
-  }
-}
+    installed = true;
+    const proto = HTMLCanvasElement.prototype;
+    const orig = proto.getContext;
+    proto.getContext = function (type, attrs) {
+        if (type === 'webgl2' || type === 'webgl') {
+            if (!this.__fakeGL) {
+                this.__fakeGL = createFakeWebGL2Context(this);
+            }
+            return this.__fakeGL;
+        }
+        return orig ? orig.call(this, (type ?? '2d'), attrs) : null;
+    };
+};
 //# sourceMappingURL=webgl.js.map

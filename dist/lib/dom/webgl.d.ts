@@ -19,11 +19,11 @@
  *   make, 2048 as a generic default
  * - create* calls return bare objects; everything else is a no-op
  */
-export declare const createFakeWebGL2Context: (canvas: HTMLCanvasElement) => WebGL2RenderingContext
+export declare const createFakeWebGL2Context: (canvas: HTMLCanvasElement) => WebGL2RenderingContext;
 /**
  * Patch HTMLCanvasElement.prototype.getContext so 'webgl2'/'webgl' return a
  * fake WebGL2 context (the same object on repeated calls for a canvas).
  *
  * No-op if already installed.
  */
-export declare const initWebGL: () => void
+export declare const initWebGL: () => void;

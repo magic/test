@@ -17,73 +17,73 @@
  * construction, pipeline creation and draw-call paths, not for asserting
  * on output.
  */
-import is from '@magic/types'
+import is from '@magic/types';
 const ADAPTER_INFO = {
-  vendor: 'FakeGPU',
-  architecture: '',
-  description: 'FakeGPU 1.0 (test)',
-  device: '',
-}
+    vendor: 'FakeGPU',
+    architecture: '',
+    description: 'FakeGPU 1.0 (test)',
+    device: '',
+};
 /**
  * The full WebGPU feature set (core + every extension three.js probes).
  * The fake device supports everything, so feature probes never take a
  * fallback path.
  */
 export const FAKE_WEBGPU_FEATURES = [
-  'core-features-and-limits',
-  'shader-f16',
-  'depth32float-stencil8',
-  'texture-compression-bc',
-  'texture-compression-etc2',
-  'texture-compression-astc',
-  'timestamp-query',
-  'indirect-first-instance',
-  'rg11b10ufloat-renderable',
-  'bgra8unorm-storage',
-  'float32-filterable',
-  'float32-blendable',
-  'clip-distances',
-  'dual-source-blending',
-  'subgroups',
-  'rgba16float-storage',
-  'multiview',
-  'depth-clip-control',
-  'texture-formats-tier1',
-  'texture-formats-tier2',
-]
+    'core-features-and-limits',
+    'shader-f16',
+    'depth32float-stencil8',
+    'texture-compression-bc',
+    'texture-compression-etc2',
+    'texture-compression-astc',
+    'timestamp-query',
+    'indirect-first-instance',
+    'rg11b10ufloat-renderable',
+    'bgra8unorm-storage',
+    'float32-filterable',
+    'float32-blendable',
+    'clip-distances',
+    'dual-source-blending',
+    'subgroups',
+    'rgba16float-storage',
+    'multiview',
+    'depth-clip-control',
+    'texture-formats-tier1',
+    'texture-formats-tier2',
+];
 /**
  * The WebGPU spec's core limits — the values every conformant device
  * reports.
  */
 export const FAKE_WEBGPU_LIMITS = {
-  maxTextureDimension1D: 8192,
-  maxTextureDimension2D: 8192,
-  maxTextureDimension3D: 2048,
-  maxTextureArrayLayers: 256,
-  maxBindGroups: 4,
-  maxBindGroupsPlusVertexBuffers: 8,
-  maxBindingsPerBindGroup: 1000,
-  maxDynamicUniformOffsetsPerDraw: 8,
-  maxUniformBufferBindingSize: 65536,
-  maxStorageBufferBindingSize: 134217728,
-  maxVertexBuffers: 8,
-  minUniformBufferOffsetAlignment: 256,
-  minStorageBufferOffsetAlignment: 256,
-  maxVertexAttributes: 16,
-  maxVertexBufferArrayStride: 2048,
-  maxUniformBuffersPerRenderPipeline: 8,
-  maxSamplersPerBindGroup: 16,
-  maxSampledTexturesPerBindGroup: 16,
-  maxStorageBuffersPerBindGroup: 8,
-  maxStorageTexturesPerBindGroup: 8,
-  maxTotalTexturesPerStagePerPipeline: 128,
-  maxTotalSamplersPerStagePerPipeline: 16,
-  maxStorageBuffersAndTexturesPerStagePerPipeline: 12,
-  maxColorAttachments: 8,
-  maxColorAttachmentBytesPerSample: 32,
-  maxSampleCount: 4,
-  maxSubgroupSize: 4,
-}
+    maxTextureDimension1D: 8192,
+    maxTextureDimension2D: 8192,
+    maxTextureDimension3D: 2048,
+    maxTextureArrayLayers: 256,
+    maxBindGroups: 4,
+    maxBindGroupsPlusVertexBuffers: 8,
+    maxBindingsPerBindGroup: 1000,
+    maxDynamicUniformOffsetsPerDraw: 8,
+    maxUniformBufferBindingSize: 65536,
+    maxStorageBufferBindingSize: 134217728,
+    maxVertexBuffers: 8,
+    minUniformBufferOffsetAlignment: 256,
+    minStorageBufferOffsetAlignment: 256,
+    maxVertexAttributes: 16,
+    maxVertexBufferArrayStride: 2048,
+    maxUniformBuffersPerRenderPipeline: 8,
+    maxSamplersPerBindGroup: 16,
+    maxSampledTexturesPerBindGroup: 16,
+    maxStorageBuffersPerBindGroup: 8,
+    maxStorageTexturesPerBindGroup: 8,
+    maxTotalTexturesPerStagePerPipeline: 128,
+    maxTotalSamplersPerStagePerPipeline: 16,
+    maxStorageBuffersAndTexturesPerStagePerPipeline: 12,
+    maxColorAttachments: 8,
+    maxColorAttachmentBytesPerSample: 32,
+    maxSampleCount: 4,
+    maxSubgroupSize: 4,
+};
 /**
  * Wrap a fake GPU object so unknown method calls are no-ops, the same way
  * the fake WebGL context is resilient (see webgl.ts). Known properties (and
@@ -91,217 +91,210 @@ export const FAKE_WEBGPU_LIMITS = {
  * become no-op functions, and `then` stays undefined so fakes are never
  * thenable.
  */
-const withFallback = target =>
-  new Proxy(target, {
+const withFallback = (target) => new Proxy(target, {
     get(t, prop) {
-      if (prop in t) {
-        return t[prop]
-      }
-      if (is.string(prop) && prop !== 'then') {
-        return () => {}
-      }
-      return undefined
+        if (prop in t) {
+            return t[prop];
+        }
+        if (is.string(prop) && prop !== 'then') {
+            return () => { };
+        }
+        return undefined;
     },
     set() {
-      return true
+        return true;
     },
-  })
+});
 /**
  * A fake GPUTextureView.
  */
-const createFakeGPUTextureView = (descriptor = {}, texture = {}) =>
-  withFallback({
+const createFakeGPUTextureView = (descriptor = {}, texture = {}) => withFallback({
     dimension: descriptor.dimension ?? '2d',
     baseMipLevel: descriptor.baseMipLevel ?? 0,
-    mipLevelCount: descriptor.mipLevelCount ?? texture.mipLevelCount ?? 1,
+    mipLevelCount: descriptor.mipLevelCount ??
+        texture.mipLevelCount ??
+        1,
     baseArrayLayer: descriptor.baseArrayLayer ?? 0,
     arrayLayerCount: descriptor.arrayLayerCount ?? 1,
     format: texture.format ?? 'rgba8unorm',
     label: descriptor.label ?? '',
-    destroy() {},
-  })
+    destroy() { },
+});
 /**
  * A fake GPUBuffer. mapAsync()/getMappedRange() return zero-filled data so
  * readback paths (occlusion queries, attribute readback) can run end to
  * end.
  */
 const createFakeGPUBuffer = (descriptor = {}) => {
-  const size = descriptor.size ?? 0
-  // let mapped = false
-  const buffer = {
-    size,
-    usage: descriptor.usage ?? 0,
-    label: descriptor.label ?? '',
-    mapAsync() {
-      // mapped = true
-      return Promise.resolve()
-    },
-    getMappedRange(byteOffset = 0, byteLength) {
-      // mapped = true
-      return new ArrayBuffer(byteLength ?? size - byteOffset)
-    },
-    // unmap() {
-    //   mapped = false
-    // },
-    // destroy() {
-    //   mapped = false
-    // },
-  }
-  return withFallback(buffer)
-}
+    const size = descriptor.size ?? 0;
+    // let mapped = false
+    const buffer = {
+        size,
+        usage: descriptor.usage ?? 0,
+        label: descriptor.label ?? '',
+        mapAsync() {
+            // mapped = true
+            return Promise.resolve();
+        },
+        getMappedRange(byteOffset = 0, byteLength) {
+            // mapped = true
+            return new ArrayBuffer(byteLength ?? size - byteOffset);
+        },
+        // unmap() {
+        //   mapped = false
+        // },
+        // destroy() {
+        //   mapped = false
+        // },
+    };
+    return withFallback(buffer);
+};
 /**
  * A fake GPUTexture echoing its descriptor; createView() returns fake
  * views.
  */
 const createFakeGPUTexture = (descriptor = {}) => {
-  const size = descriptor.size ?? {
-    width: 1,
-    height: 1,
-  }
-  const texture = {
-    width: size.width,
-    height: size.height,
-    depthOrArrayLayers: size.depthOrArrayLayers ?? size.depth ?? 1,
-    mipLevelCount: descriptor.mipLevelCount ?? 1,
-    sampleCount: descriptor.sampleCount ?? 1,
-    format: descriptor.format ?? 'rgba8unorm',
-    dimension: descriptor.dimension ?? '2d',
-    usage: descriptor.usage ?? 0,
-    label: descriptor.label ?? '',
-    createView(viewDescriptor = {}) {
-      return createFakeGPUTextureView(viewDescriptor, texture)
-    },
-    destroy() {},
-  }
-  return withFallback(texture)
-}
+    const size = descriptor.size ?? {
+        width: 1,
+        height: 1,
+    };
+    const texture = {
+        width: size.width,
+        height: size.height,
+        depthOrArrayLayers: size.depthOrArrayLayers ?? size.depth ?? 1,
+        mipLevelCount: descriptor.mipLevelCount ?? 1,
+        sampleCount: descriptor.sampleCount ?? 1,
+        format: descriptor.format ?? 'rgba8unorm',
+        dimension: descriptor.dimension ?? '2d',
+        usage: descriptor.usage ?? 0,
+        label: descriptor.label ?? '',
+        createView(viewDescriptor = {}) {
+            return createFakeGPUTextureView(viewDescriptor, texture);
+        },
+        destroy() { },
+    };
+    return withFallback(texture);
+};
 /**
  * A fake GPUExternalTexture (video/XR textures).
  */
-const createFakeGPUExternalTexture = (descriptor = {}) =>
-  withFallback({
+const createFakeGPUExternalTexture = (descriptor = {}) => withFallback({
     source: descriptor.source ?? null,
     label: descriptor.label ?? '',
     createView(viewDescriptor = {}) {
-      return createFakeGPUTextureView(viewDescriptor, {})
+        return createFakeGPUTextureView(viewDescriptor, {});
     },
-    destroy() {},
-  })
+    destroy() { },
+});
 /**
  * A fake GPUShaderModule whose compilation "succeeds" with no messages.
  */
-const createFakeGPUShaderModule = (descriptor = {}) =>
-  withFallback({
+const createFakeGPUShaderModule = (descriptor = {}) => withFallback({
     code: descriptor.code ?? '',
     label: descriptor.label ?? '',
     getCompilationInfo() {
-      return Promise.resolve({ messages: [], isSuccess: true })
+        return Promise.resolve({ messages: [], isSuccess: true });
     },
-    destroy() {},
-  })
+    destroy() { },
+});
 /**
  * A fake GPURenderPipeline / GPUComputePipeline.
  */
 const createFakeGPUPipeline = (descriptor = {}) => {
-  const layout = descriptor.layout
-  const layouts = layout?.bindGroupLayouts ?? []
-  return withFallback({
-    label: descriptor.label ?? '',
-    layout: layout ?? null,
-    getBindGroupLayout(index) {
-      return layouts[index] ?? layouts[0] ?? null
-    },
-    destroy() {},
-  })
-}
+    const layout = descriptor.layout;
+    const layouts = layout?.bindGroupLayouts ?? [];
+    return withFallback({
+        label: descriptor.label ?? '',
+        layout: layout ?? null,
+        getBindGroupLayout(index) {
+            return layouts[index] ?? layouts[0] ?? null;
+        },
+        destroy() { },
+    });
+};
 /**
  * A fake GPURenderPassEncoder — every state-setting and draw method is a
  * no-op.
  */
-const createFakeGPURenderPassEncoder = () =>
-  withFallback({
-    setPipeline() {},
-    setBindGroup() {},
-    setVertexBuffer() {},
-    setIndexBuffer() {},
-    draw() {},
-    drawIndexed() {},
-    drawIndirect() {},
-    drawIndexedIndirect() {},
-    setBlendConstant() {},
-    setStencilReference() {},
-    setViewport() {},
-    setScissorRect() {},
-    executeBundles() {},
-    pushDebugGroup() {},
-    popDebugGroup() {},
-    insertDebugMarker() {},
-    endOcclusionQuery() {},
-    end() {},
-  })
+const createFakeGPURenderPassEncoder = () => withFallback({
+    setPipeline() { },
+    setBindGroup() { },
+    setVertexBuffer() { },
+    setIndexBuffer() { },
+    draw() { },
+    drawIndexed() { },
+    drawIndirect() { },
+    drawIndexedIndirect() { },
+    setBlendConstant() { },
+    setStencilReference() { },
+    setViewport() { },
+    setScissorRect() { },
+    executeBundles() { },
+    pushDebugGroup() { },
+    popDebugGroup() { },
+    insertDebugMarker() { },
+    endOcclusionQuery() { },
+    end() { },
+});
 /**
  * A fake GPUComputePassEncoder.
  */
-const createFakeGPUComputePassEncoder = () =>
-  withFallback({
-    setPipeline() {},
-    setBindGroup() {},
-    dispatchWorkgroups() {},
-    pushDebugGroup() {},
-    popDebugGroup() {},
-    insertDebugMarker() {},
-    end() {},
-  })
+const createFakeGPUComputePassEncoder = () => withFallback({
+    setPipeline() { },
+    setBindGroup() { },
+    dispatchWorkgroups() { },
+    pushDebugGroup() { },
+    popDebugGroup() { },
+    insertDebugMarker() { },
+    end() { },
+});
 /**
  * A fake GPURenderBundleEncoder; finish() returns a fake GPURenderBundle.
  */
-const createFakeGPURenderBundleEncoder = () =>
-  withFallback({
-    setPipeline() {},
-    setBindGroup() {},
-    setVertexBuffer() {},
-    setIndexBuffer() {},
-    draw() {},
-    drawIndexed() {},
+const createFakeGPURenderBundleEncoder = () => withFallback({
+    setPipeline() { },
+    setBindGroup() { },
+    setVertexBuffer() { },
+    setIndexBuffer() { },
+    draw() { },
+    drawIndexed() { },
     finish() {
-      return withFallback({})
+        return withFallback({});
     },
-  })
+});
 /**
  * A fake GPUCommandEncoder; finish() returns a fake GPUCommandBuffer.
  */
-const createFakeGPUCommandEncoder = (descriptor = {}) =>
-  withFallback({
+const createFakeGPUCommandEncoder = (descriptor = {}) => withFallback({
     label: descriptor.label ?? '',
     beginRenderPass(_renderPassDescriptor = {}) {
-      return createFakeGPURenderPassEncoder()
+        return createFakeGPURenderPassEncoder();
     },
     beginComputePass(_computePassDescriptor = {}) {
-      return createFakeGPUComputePassEncoder()
+        return createFakeGPUComputePassEncoder();
     },
     beginRenderBundleEncoder(_bundleDescriptor = {}) {
-      return createFakeGPURenderBundleEncoder()
+        return createFakeGPURenderBundleEncoder();
     },
-    copyBufferToBuffer() {},
-    copyTextureToBuffer() {},
-    copyBufferToTexture() {},
-    copyTextureToTexture() {},
-    copyExternalImageToTexture() {},
-    clearBuffer() {},
-    resolveQuerySet() {},
+    copyBufferToBuffer() { },
+    copyTextureToBuffer() { },
+    copyBufferToTexture() { },
+    copyTextureToTexture() { },
+    copyExternalImageToTexture() { },
+    clearBuffer() { },
+    resolveQuerySet() { },
     finish(_commandBufferDescriptor = {}) {
-      return withFallback({ label: '' })
+        return withFallback({ label: '' });
     },
-  })
+});
 /**
  * A fake GPUQueue — writeBuffer()/submit() are no-ops.
  */
-export const createFakeGPUQueue = () =>
-  withFallback({
+export const createFakeGPUQueue = () => withFallback({
     onuncapturederror: null,
-    writeBuffer() {},
-    submit() {},
-  })
+    writeBuffer() { },
+    submit() { },
+});
 /**
  * A fake GPUDevice.
  *
@@ -310,193 +303,184 @@ export const createFakeGPUQueue = () =>
  * - lost stays pending until destroy()
  * - error scopes push nothing and pop null
  */
-export const createFakeWebGPUDevice = (
-  features = FAKE_WEBGPU_FEATURES,
-  limits = FAKE_WEBGPU_LIMITS,
-) => {
-  let resolveLost
-  let resolveDestroyed
-  const lost = new Promise(resolve => {
-    resolveLost = resolve
-  })
-  const destroyed = new Promise(resolve => {
-    resolveDestroyed = resolve
-  })
-  const device = {
-    label: '',
-    features: new Set(features),
-    limits: { ...limits },
-    queue: createFakeGPUQueue(),
-    lost,
-    destroyed,
-    onuncapturederror: null,
-    ondevicelost: null,
-    forceFallbackAdapter: false,
-    requestAdapterInfo() {
-      return Promise.resolve({ ...ADAPTER_INFO })
-    },
-    pushErrorScope() {},
-    popErrorScope() {
-      return Promise.resolve(null)
-    },
-    destroy() {
-      resolveDestroyed()
-      resolveLost({ reason: 'destroyed', message: 'device destroyed' })
-    },
-    createBuffer(descriptor = {}) {
-      return createFakeGPUBuffer(descriptor)
-    },
-    createTexture(descriptor = {}) {
-      return createFakeGPUTexture(descriptor)
-    },
-    createSampler(descriptor = {}) {
-      return withFallback({ label: descriptor.label ?? '' })
-    },
-    createShaderModule(descriptor = {}) {
-      return createFakeGPUShaderModule(descriptor)
-    },
-    createBindGroupLayout(descriptor = {}) {
-      return withFallback({
-        label: descriptor.label ?? '',
-        entries: descriptor.entries ?? [],
-        destroy() {},
-      })
-    },
-    createPipelineLayout(descriptor = {}) {
-      return withFallback({
-        label: descriptor.label ?? '',
-        bindGroupLayouts: descriptor.bindGroupLayouts ?? [],
-        destroy() {},
-      })
-    },
-    createBindGroup(descriptor = {}) {
-      return withFallback({
-        label: descriptor.label ?? '',
-        layout: descriptor.layout ?? null,
-        entries: descriptor.entries ?? [],
-        destroy() {},
-      })
-    },
-    createRenderPipeline(descriptor = {}) {
-      return createFakeGPUPipeline(descriptor)
-    },
-    createRenderPipelineAsync(descriptor = {}) {
-      return Promise.resolve(createFakeGPUPipeline(descriptor))
-    },
-    createComputePipeline(descriptor = {}) {
-      return createFakeGPUPipeline(descriptor)
-    },
-    createComputePipelineAsync(descriptor = {}) {
-      return Promise.resolve(createFakeGPUPipeline(descriptor))
-    },
-    createCommandEncoder(descriptor = {}) {
-      return createFakeGPUCommandEncoder(descriptor)
-    },
-    createQuerySet(descriptor = {}) {
-      return withFallback({
-        type: descriptor.type ?? 'occlusion',
-        count: descriptor.count ?? 0,
-        label: descriptor.label ?? '',
-        destroy() {},
-      })
-    },
-    createExternalTexture(descriptor = {}) {
-      return createFakeGPUExternalTexture(descriptor)
-    },
-    importExternalTexture(sourceOrDescriptor = {}) {
-      return createFakeGPUExternalTexture(sourceOrDescriptor)
-    },
-  }
-  return withFallback(device)
-}
+export const createFakeWebGPUDevice = (features = FAKE_WEBGPU_FEATURES, limits = FAKE_WEBGPU_LIMITS) => {
+    let resolveLost;
+    let resolveDestroyed;
+    const lost = new Promise(resolve => {
+        resolveLost = resolve;
+    });
+    const destroyed = new Promise(resolve => {
+        resolveDestroyed = resolve;
+    });
+    const device = {
+        label: '',
+        features: new Set(features),
+        limits: { ...limits },
+        queue: createFakeGPUQueue(),
+        lost,
+        destroyed,
+        onuncapturederror: null,
+        ondevicelost: null,
+        forceFallbackAdapter: false,
+        requestAdapterInfo() {
+            return Promise.resolve({ ...ADAPTER_INFO });
+        },
+        pushErrorScope() { },
+        popErrorScope() {
+            return Promise.resolve(null);
+        },
+        destroy() {
+            resolveDestroyed();
+            resolveLost({ reason: 'destroyed', message: 'device destroyed' });
+        },
+        createBuffer(descriptor = {}) {
+            return createFakeGPUBuffer(descriptor);
+        },
+        createTexture(descriptor = {}) {
+            return createFakeGPUTexture(descriptor);
+        },
+        createSampler(descriptor = {}) {
+            return withFallback({ label: descriptor.label ?? '' });
+        },
+        createShaderModule(descriptor = {}) {
+            return createFakeGPUShaderModule(descriptor);
+        },
+        createBindGroupLayout(descriptor = {}) {
+            return withFallback({
+                label: descriptor.label ?? '',
+                entries: descriptor.entries ?? [],
+                destroy() { },
+            });
+        },
+        createPipelineLayout(descriptor = {}) {
+            return withFallback({
+                label: descriptor.label ?? '',
+                bindGroupLayouts: descriptor.bindGroupLayouts ?? [],
+                destroy() { },
+            });
+        },
+        createBindGroup(descriptor = {}) {
+            return withFallback({
+                label: descriptor.label ?? '',
+                layout: descriptor.layout ?? null,
+                entries: descriptor.entries ?? [],
+                destroy() { },
+            });
+        },
+        createRenderPipeline(descriptor = {}) {
+            return createFakeGPUPipeline(descriptor);
+        },
+        createRenderPipelineAsync(descriptor = {}) {
+            return Promise.resolve(createFakeGPUPipeline(descriptor));
+        },
+        createComputePipeline(descriptor = {}) {
+            return createFakeGPUPipeline(descriptor);
+        },
+        createComputePipelineAsync(descriptor = {}) {
+            return Promise.resolve(createFakeGPUPipeline(descriptor));
+        },
+        createCommandEncoder(descriptor = {}) {
+            return createFakeGPUCommandEncoder(descriptor);
+        },
+        createQuerySet(descriptor = {}) {
+            return withFallback({
+                type: descriptor.type ?? 'occlusion',
+                count: descriptor.count ?? 0,
+                label: descriptor.label ?? '',
+                destroy() { },
+            });
+        },
+        createExternalTexture(descriptor = {}) {
+            return createFakeGPUExternalTexture(descriptor);
+        },
+        importExternalTexture(sourceOrDescriptor = {}) {
+            return createFakeGPUExternalTexture(sourceOrDescriptor);
+        },
+    };
+    return withFallback(device);
+};
 /**
  * A fake GPUAdapter whose requestDevice() resolves the given device (or a
  * fresh one).
  */
-export const createFakeWebGPUAdapter = (
-  device = null,
-  features = FAKE_WEBGPU_FEATURES,
-  limits = FAKE_WEBGPU_LIMITS,
-) =>
-  withFallback({
+export const createFakeWebGPUAdapter = (device = null, features = FAKE_WEBGPU_FEATURES, limits = FAKE_WEBGPU_LIMITS) => withFallback({
     info: { ...ADAPTER_INFO },
     features: new Set(features),
     limits: { ...limits },
     isFallbackAdapter: false,
     requestDevice(_deviceDescriptor = {}) {
-      return Promise.resolve(device ?? createFakeWebGPUDevice())
+        return Promise.resolve(device ?? createFakeWebGPUDevice());
     },
     requestAdapterInfo() {
-      return Promise.resolve({ ...ADAPTER_INFO })
+        return Promise.resolve({ ...ADAPTER_INFO });
     },
-  })
+});
 /**
  * A fake GPU (the navigator.gpu object).
  */
-export const createFakeWebGPU = (adapter = null) =>
-  withFallback({
+export const createFakeWebGPU = (adapter = null) => withFallback({
     requestAdapter(_options = {}) {
-      return Promise.resolve(adapter ?? createFakeWebGPUAdapter())
+        return Promise.resolve(adapter ?? createFakeWebGPUAdapter());
     },
     requestAdapterInfo() {
-      return Promise.resolve({ ...ADAPTER_INFO })
+        return Promise.resolve({ ...ADAPTER_INFO });
     },
     getPreferredCanvasFormat() {
-      return 'bgra8unorm'
+        return 'bgra8unorm';
     },
-  })
+});
 /**
  * A fake GPUCanvasContext for a canvas. getCurrentTexture() returns a
  * texture sized to the canvas at call time.
  */
-export const createFakeGPUCanvasContext = canvas => {
-  let current = canvas
-  let format = 'bgra8unorm'
-  const context = {
-    format,
-    alphaMode: 'opaque',
-    baseArrayLayer: 0,
-    compatibilityMode: false,
-    configure(config = {}) {
-      if (config.format) {
-        format = config.format
-        context.format = format
-      }
-      context.alphaMode = config.alphaMode ?? context.alphaMode
-      context.baseArrayLayer = config.baseArrayLayer ?? 0
-      context._config = config
-    },
-    getCurrentTexture() {
-      return createFakeGPUTexture({
-        size: { width: current.width, height: current.height },
+export const createFakeGPUCanvasContext = (canvas) => {
+    let current = canvas;
+    let format = 'bgra8unorm';
+    const context = {
         format,
-        // GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
-        usage: 2 | 8,
-      })
-    },
-    setCanvas(next) {
-      current = next
-    },
-  }
-  return withFallback(context)
-}
-let installed = false
+        alphaMode: 'opaque',
+        baseArrayLayer: 0,
+        compatibilityMode: false,
+        configure(config = {}) {
+            if (config.format) {
+                format = config.format;
+                context.format = format;
+            }
+            context.alphaMode = config.alphaMode ?? context.alphaMode;
+            context.baseArrayLayer = config.baseArrayLayer ?? 0;
+            context._config = config;
+        },
+        getCurrentTexture() {
+            return createFakeGPUTexture({
+                size: { width: current.width, height: current.height },
+                format,
+                // GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+                usage: 2 | 8,
+            });
+        },
+        setCanvas(next) {
+            current = next;
+        },
+    };
+    return withFallback(context);
+};
+let installed = false;
 /**
  * The single shared fake GPU world installed by initWebGPU — one device,
  * one adapter, one navigator.gpu, so repeated requestAdapter() calls are
  * consistent.
  */
 export const getSharedFakeWebGPU = () => {
-  const shared = globalThis[Symbol.for('@magic/test.fake-webgpu')]
-  if (shared) {
-    return shared
-  }
-  const device = createFakeWebGPUDevice()
-  const adapter = createFakeWebGPUAdapter(device)
-  const value = { gpu: createFakeWebGPU(adapter), adapter, device }
-  globalThis[Symbol.for('@magic/test.fake-webgpu')] = value
-  return value
-}
+    const shared = globalThis[Symbol.for('@magic/test.fake-webgpu')];
+    if (shared) {
+        return shared;
+    }
+    const device = createFakeWebGPUDevice();
+    const adapter = createFakeWebGPUAdapter(device);
+    const value = { gpu: createFakeWebGPU(adapter), adapter, device };
+    globalThis[Symbol.for('@magic/test.fake-webgpu')] = value;
+    return value;
+};
 /**
  * Patch navigator.gpu and HTMLCanvasElement.prototype.getContext so
  * 'webgpu' returns a fake GPUCanvasContext (the same object on repeated
@@ -509,43 +493,43 @@ export const getSharedFakeWebGPU = () => {
  * No-op if already installed.
  */
 export const initWebGPU = () => {
-  if (installed) {
-    return
-  }
-  installed = true
-  const { gpu } = getSharedFakeWebGPU()
-  // install on every navigator in play (globalThis and the happy-dom
-  // window are the same object once initDOM ran, but initWebGPU must not
-  // depend on that)
-  const navigators = []
-  const g = globalThis
-  if (g.navigator) {
-    navigators.push(g.navigator)
-  }
-  if (g.window?.navigator && g.window.navigator !== g.navigator) {
-    navigators.push(g.window.navigator)
-  }
-  for (const navigator of navigators) {
-    Object.defineProperty(navigator, 'gpu', {
-      value: gpu,
-      writable: true,
-      configurable: true,
-      enumerable: true,
-    })
-  }
-  if (is.undefined(HTMLCanvasElement)) {
-    return
-  }
-  const proto = HTMLCanvasElement.prototype
-  const orig = proto.getContext
-  proto.getContext = function (type, attrs) {
-    if (type === 'webgpu') {
-      if (!this.__fakeWebGPU) {
-        this.__fakeWebGPU = createFakeGPUCanvasContext(this)
-      }
-      return this.__fakeWebGPU
+    if (installed) {
+        return;
     }
-    return orig ? orig.call(this, type ?? '2d', attrs) : null
-  }
-}
+    installed = true;
+    const { gpu } = getSharedFakeWebGPU();
+    // install on every navigator in play (globalThis and the happy-dom
+    // window are the same object once initDOM ran, but initWebGPU must not
+    // depend on that)
+    const navigators = [];
+    const g = globalThis;
+    if (g.navigator) {
+        navigators.push(g.navigator);
+    }
+    if (g.window?.navigator && g.window.navigator !== g.navigator) {
+        navigators.push(g.window.navigator);
+    }
+    for (const navigator of navigators) {
+        Object.defineProperty(navigator, 'gpu', {
+            value: gpu,
+            writable: true,
+            configurable: true,
+            enumerable: true,
+        });
+    }
+    if (is.undefined(HTMLCanvasElement)) {
+        return;
+    }
+    const proto = HTMLCanvasElement.prototype;
+    const orig = proto.getContext;
+    proto.getContext = function (type, attrs) {
+        if (type === 'webgpu') {
+            if (!this.__fakeWebGPU) {
+                this.__fakeWebGPU = createFakeGPUCanvasContext(this);
+            }
+            return this.__fakeWebGPU;
+        }
+        return orig ? orig.call(this, (type ?? '2d'), attrs) : null;
+    };
+};
 //# sourceMappingURL=webgpu.js.map

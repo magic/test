@@ -1,4 +1,4 @@
-import type { Test } from '../../types.js'
+import type { Test } from '../../types.js';
 /**
  * Suite key prefix for the virtual .d.ts test suites.
  *
@@ -9,7 +9,7 @@ import type { Test } from '../../types.js'
  * failure summary (`* fail:` block, keyed on `test.key === suite.name`) print
  * the per-test detail for these virtual suites.
  */
-export declare const DTS_SUITE_PREFIX = '/__dts__/'
+export declare const DTS_SUITE_PREFIX = "/__dts__/";
 /**
  * Build the full set of virtual .d.ts test suites for a project.
  *
@@ -32,7 +32,4 @@ export declare const DTS_SUITE_PREFIX = '/__dts__/'
  * `excludes` are CLI --exclude glob patterns: matching declaration files
  * (or everything below a matching directory) are not collected or checked.
  */
-export declare const buildDtsTestSuites: (
-  root: string,
-  excludes?: string[],
-) => Promise<Record<string, Test[]>>
+export declare const buildDtsTestSuites: (root: string, excludes?: string[]) => Promise<Record<string, Test[]>>;

@@ -1,1 +1,1 @@
-export type { ExportInfo } from '../types.js'
+export type { ExportInfo } from '../types.js';
