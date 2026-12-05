@@ -28,6 +28,24 @@ export default [
     info: 'getErrorLength returns undefined when not set',
   },
   {
+    // The run's own -s/--timing flag sets MAGIC_TEST_TIMING (t.ts) and/or
+    // argv for this process, so save+clear both and restore: the assertion
+    // must hold independent of how the suite itself was launched. The
+    // process.* mutation also routes this test to an isolated worker.
+    before: () => {
+      const envOld = process.env.MAGIC_TEST_TIMING
+      const argvOld = process.argv.slice()
+      delete process.env.MAGIC_TEST_TIMING
+      process.argv = process.argv.filter(a => a !== '--timing' && a !== '--slow' && a !== '-s')
+      return () => {
+        if (envOld === undefined) {
+          delete process.env.MAGIC_TEST_TIMING
+        } else {
+          process.env.MAGIC_TEST_TIMING = envOld
+        }
+        process.argv = argvOld
+      }
+    },
     fn: () => lib.env.isTimingEnabled(),
     expect: false,
     info: 'isTimingEnabled returns false when timing not enabled',
