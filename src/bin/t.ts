@@ -375,7 +375,10 @@ const run = async () => {
   const [load1Raw] = os.loadavg()
   const cores = os.availableParallelism()
   const load1 = load1Raw ?? 0
-  const yieldCpu = niceValue > 0 && shouldYieldCpu(load1, cores)
+  // CI runs on dedicated machines with no interactive work to yield to: nice
+  // there is pure loss (consistent with the worker pool's adaptive-disable
+  // on CI). An explicit --nice/MAGIC_TEST_NICE always wins.
+  const yieldCpu = niceValue > 0 && shouldYieldCpu(load1, cores) && !process.env.CI
   // Wall-clock budgets (discovery/import, per-test, worker round-trip) are
   // bumped independently of the nice decision: on a busy machine starved
   // work can exceed the stock budgets even without nice, so the budgets
