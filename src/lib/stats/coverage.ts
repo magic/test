@@ -12,12 +12,10 @@ export type { CoverageOptions }
  * NODE_V8_COVERAGE at process exit, so the child that ran the tests cannot
  * read its own coverage.
  */
-export const coverage = async (opts: CoverageOptions): Promise<void> => {
+export const coverage = async (opts: CoverageOptions): Promise<string> => {
   const files = await buildCoverageMap(opts)
 
-  printTextReport(files, {
-    cwd: opts.cwd,
-    color: opts.color,
-    maxCols: opts.maxCols,
-  })
+  const { cwd, color, maxCols, print } = opts
+
+  return printTextReport(files, { cwd, color, maxCols, print })
 }

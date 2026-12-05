@@ -357,8 +357,8 @@ const findWidth = (
  */
 export const printTextReport = (
   files: Map<string, FileCoverage>,
-  opts: { cwd?: string; color?: boolean; maxCols?: number } = {},
-): void => {
+  opts: { cwd?: string; color?: boolean; maxCols?: number; print?: boolean } = {},
+): string => {
   void opts.cwd
   const color = opts.color ?? Boolean(process.stdout.isTTY)
   const colorize = (s: string, cls: 'high' | 'medium' | 'low'): string => {
@@ -367,7 +367,8 @@ export const printTextReport = (
     return `\u001b[${codes[cls]}m${s}\u001b[0m`
   }
 
-  const maxCols = opts.maxCols ?? (process.stdout.columns || 100)
+  const { print = true, maxCols = process.stdout.columns || 100 } = opts
+
   const root = buildPkgTree(files)
 
   const nameWidth0 = Math.max(NAME_COL, findWidth(root, nodeName, depthFor))
@@ -431,5 +432,9 @@ export const printTextReport = (
   // Repeat the "All files" summary row at the end of the table
   out.push(formatRow(root))
   out.push(makeLine(nameWidth, missingWidth))
-  process.stdout.write(out.join('\n') + '\n')
+  const result = `${out.join('\n')}\n`
+  if (print) {
+    process.stdout.write(result)
+  }
+  return result
 }

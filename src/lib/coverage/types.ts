@@ -114,4 +114,6 @@ export interface CoverageOptions {
   color?: boolean
   /** max table width, defaults to stdout columns */
   maxCols?: number
+  /** should coverage be written to process.stdout? */
+  print?: boolean
 }

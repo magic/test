@@ -40,18 +40,8 @@ const files = new Map<string, FileCoverage>([
  * test runner's parallel test execution.
  */
 const render = (f: Map<string, FileCoverage>): string[] => {
-  const realWrite = process.stdout.write
-  let captured = ''
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    captured += String(chunk)
-    return true
-  }) as unknown as typeof process.stdout.write
-  try {
-    printTextReport(f, { color: false, maxCols: 100 })
-  } finally {
-    process.stdout.write = realWrite
-  }
-  return captured.split('\n')
+  const result = printTextReport(f, { color: false, maxCols: 100, print: false })
+  return result.split('\n')
 }
 
 export default [
