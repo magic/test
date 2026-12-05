@@ -16,6 +16,7 @@ const captureLog = async (fn: () => void | Promise<void>): Promise<string[]> => 
   const lines: string[] = []
   console.log = ((...args: unknown[]) => {
     lines.push(args.map(String).join(' '))
+    old(...args)
   }) as typeof console.log
   try {
     await fn()
