@@ -20,60 +20,45 @@ import { drainIsolationWorkers } from './run/lib/isolation/worker.js'
 import { runSuite } from './run/suite.js'
 
 /**
- * Aggregate raw test results into the store's results object.
- * This replaces the incremental stats.test() calls to avoid race conditions.
+ * Incrementally merge one suite's raw results into the store's results map.
+ * The map is mutated in place (store.set keeps the same reference), so
+ * printing one suite never re-aggregates the results of earlier suites —
+ * total cost is O(total tests) per run instead of O(suites × tests).
  */
-const aggregateResults = (rawResults: TestResult[], store: Store): void => {
-  const results: Record<string, { all: number; pass: number }> = {
-    __PACKAGE_ROOT__: { all: 0, pass: 0 },
+const mergeResults = (newResults: TestResult[], store: Store): void => {
+  if (newResults.length === 0) {
+    return
   }
 
-  for (const r of rawResults) {
-    if (!r) {
-      continue
+  const results = store.get<TestResults>('results') ?? {}
+  const bump = (key: string, pass: boolean): void => {
+    const entry = (results[key] ??= { all: 0, pass: 0 })
+    entry.all++
+    if (pass) {
+      entry.pass++
     }
+  }
 
-    const testKey = r.key || ''
-    if (!testKey) {
+  for (const r of newResults) {
+    if (!r || !r.key) {
       continue
     }
 
     // Test-level entry
-    if (!results[testKey]) {
-      results[testKey] = { all: 0, pass: 0 }
-    }
-    results[testKey]!.all++
-    if (r.pass) {
-      results[testKey]!.pass++
-    }
+    bump(r.key, !!r.pass)
 
     // Parent-level (suite)
-    if (r.parent && r.parent !== testKey) {
-      if (!results[r.parent]) {
-        results[r.parent] = { all: 0, pass: 0 }
-      }
-      results[r.parent]!.all++
-      if (r.pass) {
-        results[r.parent]!.pass++
-      }
+    if (r.parent && r.parent !== r.key) {
+      bump(r.parent, !!r.pass)
     }
 
     // Package-level
-    if (r.pkg && r.pkg !== r.parent && r.pkg !== testKey) {
-      if (!results[r.pkg]) {
-        results[r.pkg] = { all: 0, pass: 0 }
-      }
-      results[r.pkg]!.all++
-      if (r.pass) {
-        results[r.pkg]!.pass++
-      }
+    if (r.pkg && r.pkg !== r.parent && r.pkg !== r.key) {
+      bump(r.pkg, !!r.pass)
     }
 
     // Package root
-    results.__PACKAGE_ROOT__!.all++
-    if (r.pass) {
-      results.__PACKAGE_ROOT__!.pass++
-    }
+    bump('__PACKAGE_ROOT__', !!r.pass)
   }
 
   store.set({ results })
@@ -177,8 +162,6 @@ export const run = async (
   const startTime = globalStartTime || log.hrtime()
   store.set({ startTime, globalStartTime })
 
-  const rawResults: TestResult[] = []
-
   let testsObj: TestSuites = is.function(tests) ? tests() : tests
 
   if (!is.object(testsObj)) {
@@ -246,17 +229,20 @@ export const run = async (
       if (aborted) {
         return
       }
+      // Per-suite results array: its completion callback merges only its own
+      // results (see mergeResults), never the whole run's.
+      const suiteResults: TestResult[] = []
       const suite = await runSuite({
         pkg: name,
         parent: name,
         name,
         tests: testsValue as TestCollection,
         store,
-        rawResults,
+        rawResults: suiteResults,
       })
       if (suite) {
-        // Refresh results in store and print this suite's output immediately
-        aggregateResults(rawResults, store)
+        // Merge this suite's results and print its output immediately
+        mergeResults(suiteResults, store)
         const results = store.get<TestResults>('results') || {}
         stats.printSuite(suite, results)
       }
