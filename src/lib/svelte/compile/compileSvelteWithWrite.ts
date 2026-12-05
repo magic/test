@@ -68,40 +68,120 @@ const readCssSidecar = async (resolvedPath: string): Promise<CssObject | null> =
  * recompile (which rewrites the parent AND re-records its deps, healing the
  * island). Bare/node: specifiers resolve to node_modules and are not checked.
  */
-const compiledImportsExist = async (js: string, compiledFileAbs: string): Promise<boolean> => {
+const islandTargetPath = (src: string, dir: string, cacheRoot: string): string | null => {
+  if (src.startsWith('file://')) {
+    // Absolute cache reference: a node_modules_processed mirror or a
+    // compiled sibling .svelte.js. These used to be skipped (only relative
+    // imports were checked), so wiping the mirror while the compiled file
+    // survived left a permanently broken island — every mount of the
+    // component failed with ERR_MODULE_NOT_FOUND and never re-healed, since
+    // the source (and its manifest entry) was unchanged. Validate any
+    // file:// target that lands inside CACHE_DIR; targets outside it (the
+    // tool's own shims/dist) keep the old skip behavior.
+    const resolved = fileURLToPath(src.split('?')[0]!)
+    return resolved.startsWith(cacheRoot + path.sep) ? resolved : null
+  }
+  if (src.startsWith('.')) {
+    return path.resolve(dir, src.split('?')[0]!)
+  }
+  return null
+}
+
+/** All cache-dir import targets of a compiled file, in source order. */
+const islandTargets = (js: string, compiledFileAbs: string): string[] => {
   const dir = path.dirname(compiledFileAbs)
   const cacheRoot = path.join(getCwd(), CACHE_DIR)
+  const targets: string[] = []
   for (const imp of extractImportsSync(js)) {
-    const src = imp.source
-    if (!src) {
+    if (!imp.source) {
       continue
     }
-    let target: string
-    if (src.startsWith('file://')) {
-      // Absolute cache reference: a node_modules_processed mirror or a
-      // compiled sibling .svelte.js. These used to be skipped (only relative
-      // imports were checked), so wiping the mirror while the compiled file
-      // survived left a permanently broken island — every mount of the
-      // component failed with ERR_MODULE_NOT_FOUND and never re-healed, since
-      // the source (and its manifest entry) was unchanged. Validate any
-      // file:// target that lands inside CACHE_DIR; targets outside it (the
-      // tool's own shims/dist) keep the old skip behavior.
-      const resolved = fileURLToPath(src.split('?')[0]!)
-      if (resolved.startsWith(cacheRoot + path.sep)) {
-        target = resolved
-      } else {
-        continue
-      }
-    } else if (src.startsWith('.')) {
-      target = path.resolve(dir, src.split('?')[0]!)
-    } else {
-      continue
-    }
-    if (!(await fs.exists(target))) {
-      return false
+    const target = islandTargetPath(imp.source, dir, cacheRoot)
+    if (target) {
+      targets.push(target)
     }
   }
-  return true
+  return targets
+}
+
+const compiledImportsExist = async (targets: string[]): Promise<boolean> => {
+  // One parallel round instead of N sequential syscalls: the island check
+  // runs on EVERY cache hit, and the sequential version was the dominant
+  // cost of the hot path (measured: p50 8.8ms / p90 36ms per hit, and
+  // seconds under machine load).
+  if (targets.length === 0) {
+    return true
+  }
+  const exists = await Promise.all(targets.map(t => fs.exists(t).catch(() => false)))
+  return exists.every(Boolean)
+}
+
+/**
+ * Process-local memo of the cache-HIT path, keyed by source path and
+ * versioned by the source file's stat (mtime+size). A memo only ever
+ * short-circuits the manifest lookup, the compiled-file read and the css
+ * sidecar read — the island target check still runs on every memo hit
+ * (parallel exists), so stale-island self-healing and mid-run source
+ * deletion behave exactly as without the memo. A deleted source fails the
+ * stat and invalidates the entry. Bounded: a full memo is cleared, not
+ * grown — the worst case is one extra disk round for recently seen files.
+ */
+const HIT_MEMO_CAP = 512
+interface HitMemoEntry {
+  mtime: number
+  size: number
+  js: string
+  css: CssObject | null
+  targets: string[]
+}
+const hitMemo = new Map<string, HitMemoEntry>()
+
+/**
+ * Resolve the cache-hit entry for a source: memo fast path (source version
+ * unchanged since the last validated hit → reuse js/css/targets, skipping
+ * the manifest stat, the compiled-file read and the css sidecar read),
+ * else the full persistent-cache validation. The island target check is NOT
+ * done here — it still runs on every call (parallel exists) so stale-island
+ * self-healing and mid-run source deletion behave exactly as without the
+ * memo. Returns null on a cache miss.
+ */
+const getHitEntry = async (
+  resolvedPath: string,
+  tmpFileAbs: string,
+): Promise<HitMemoEntry | null> => {
+  const previous = hitMemo.get(resolvedPath)
+  if (previous) {
+    try {
+      const st = await fs.stat(resolvedPath)
+      if (st.mtimeMs === previous.mtime && st.size === previous.size) {
+        return previous
+      }
+    } catch {
+      // source deleted since the memo — full revalidation below
+    }
+    hitMemo.delete(resolvedPath)
+  }
+
+  const cached = await getCachedCompile(resolvedPath)
+  if (!cached) {
+    return null
+  }
+  const js = cached.js as string
+  const css = await readCssSidecar(resolvedPath)
+  const targets = islandTargets(js, tmpFileAbs)
+  const entry: HitMemoEntry = { mtime: 0, size: 0, js, css, targets }
+  try {
+    const st = await fs.stat(resolvedPath)
+    entry.mtime = st.mtimeMs
+    entry.size = st.size
+    if (hitMemo.size >= HIT_MEMO_CAP) {
+      hitMemo.clear()
+    }
+    hitMemo.set(resolvedPath, entry)
+  } catch {
+    // stat failed — serve this hit, just don't memo it
+  }
+  return entry
 }
 
 export const compileSvelteWithWrite = async (filePath: string): Promise<CompileWithWriteResult> => {
@@ -168,13 +248,13 @@ export const compileSvelteWithWrite = async (filePath: string): Promise<CompileW
 
   try {
     if (process.env.MAGIC_TEST_COMPILE_CACHE !== '0') {
-      const cached = await getCachedCompile(resolvedPath)
-      if (cached) {
-        if (await compiledImportsExist(cached.js as string, tmpFileAbs)) {
+      const entry = await getHitEntry(resolvedPath, tmpFileAbs)
+      if (entry) {
+        if (await compiledImportsExist(entry.targets)) {
           traceEnd(id, 'cached [persistent]')
           return {
-            js: cached.js as string,
-            css: await readCssSidecar(resolvedPath),
+            js: entry.js,
+            css: entry.css,
             tmpFile,
             importUrl: pathToFileURL(tmpFileAbs).href,
           }
@@ -186,10 +266,14 @@ export const compileSvelteWithWrite = async (filePath: string): Promise<CompileW
         // rewrite (source code unchanged) that still points at the deleted
         // artifacts — bypassing it is what actually re-resolves the deps.
         traceEnd(id, 'stale island, recompiling')
-        return await compileFresh(true)
+        const result = await compileFresh(true)
+        hitMemo.delete(resolvedPath)
+        return result
       }
     }
-    return await compileFresh()
+    const result = await compileFresh()
+    hitMemo.delete(resolvedPath)
+    return result
   } catch (e) {
     traceEnd(id, `ERROR: ${(e as Error).message}`)
     throw e
