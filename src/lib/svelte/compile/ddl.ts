@@ -49,6 +49,7 @@ const startWatchdog = (): void => {
     if (!g.__DDL || g.__DDL.map.size === 0) {
       return
     }
+
     const parts: string[] = []
     for (const [key, waiters] of g.__DDL.map) {
       parts.push(`${key} <- ${waiters.join(',')}`)
@@ -56,7 +57,7 @@ const startWatchdog = (): void => {
     ;(process as unknown as { _rawDebug(m: string): void })._rawDebug(
       `[DDL-waiting] ${parts.join(' | ')}`,
     )
-  }, 5000)
+  }, 1000)
   // Debug aid only: never let the watchdog itself keep the process alive. A
   // real deadlock is kept alive by its own handles (worker/timer/socket), so
   // the unref'd interval still fires while the process is pinned.
