@@ -2,7 +2,7 @@ import type { Test } from '#src/types.js'
 
 import { flushSync } from 'svelte'
 
-import { html, click, trigger, scroll, props } from '#src/svelte.js'
+import { html, click, trigger, scroll, props, ensureSvelte } from '#src/svelte.js'
 
 export default [
   {
@@ -118,5 +118,22 @@ export default [
     },
     expect: '<!----><!----> <button>Toggle</button>',
     info: 'SvelteKit component state after toggle',
+  },
+  {
+    fn: async () => {
+      const s = await ensureSvelte()
+      return typeof (s as { mount?: unknown }).mount
+    },
+    expect: 'function',
+    info: 'ensureSvelte resolves the svelte module (has mount)',
+  },
+  {
+    fn: async () => {
+      const a = await ensureSvelte()
+      const b = await ensureSvelte()
+      return a === b
+    },
+    expect: true,
+    info: 'ensureSvelte caches the svelte import (same module on repeat calls)',
   },
 ] satisfies Test[]
