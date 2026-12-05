@@ -72,6 +72,15 @@ export default [
     info: 'readRunSummary round-trips written summaries and tolerates corrupt files',
   },
   {
+    // Isolate in a worker: captureLog patches console.log, which is
+    // process-wide on the main thread — concurrent suites' output would be
+    // swallowed into the capture and flake the assertions. Workers have
+    // their own console global. The process.* reference routes this test
+    // through the isolation detector.
+    before: () => {
+      void process.env
+      return () => undefined
+    },
     fn: async () => {
       const dir = tmpDir()
       const file = path.join(dir, 'results.json')
@@ -87,6 +96,11 @@ export default [
     info: 'summary() prints total time then the Ran line from the results file',
   },
   {
+    // Isolate in a worker: same console.patching reason as above.
+    before: () => {
+      void process.env
+      return () => undefined
+    },
     fn: async () => {
       const lines = await captureLog(() =>
         summary(path.join(os.tmpdir(), 'magic-test-summary-missing.json')),
