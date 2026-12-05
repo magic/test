@@ -108,9 +108,6 @@ const analyzeSuite = async (
 }
 
 /**
- * Type guard: is this result a Suite (has a tests array) or a flat TestResult?
- */
-/**
  * Count pass/fail across a suite's results, recursing into nested suites.
  */
 const countTestResults = (items: (TestResult | Suite)[]): { pass: number; fail: number } => {
