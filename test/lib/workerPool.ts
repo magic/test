@@ -6,7 +6,7 @@ import {
   getEffectiveWorkerLimit,
   computeDefaultWorkerLimit,
   computeAdaptiveLimit,
-  DEFAULT_WORKER_CAP,
+  IDLE_WORKER_CAP,
   setLoadSampler,
   getSharedPoolLimitForTests,
   tickAdaptiveLimitForTests,
@@ -172,7 +172,7 @@ const tests: TestCase[] = [
     expect: 'ok',
     info: 'getWorkerPool() without limit works',
   },
-  // auto default is capped at DEFAULT_WORKER_CAP
+  // auto default is capped at IDLE_WORKER_CAP (idle) / DEFAULT_WORKER_CAP (busy)
   {
     fn: async () => {
       const original = process.env.MAGIC_TEST_WORKERS
@@ -181,10 +181,10 @@ const tests: TestCase[] = [
       if (original !== undefined) {
         process.env.MAGIC_TEST_WORKERS = original
       }
-      return { result, capped: result >= 1 && result <= DEFAULT_WORKER_CAP }
+      return { result, capped: result >= 1 && result <= IDLE_WORKER_CAP }
     },
     expect: (v: { result: number; capped: boolean }) => v.capped,
-    info: 'auto default is capped at DEFAULT_WORKER_CAP',
+    info: 'auto default is capped at the idle worker cap',
   },
   // explicit env var bypasses the cap
   {

@@ -12,11 +12,20 @@ const MAX_QUEUE_SIZE = 1000
  */
 export const DEFAULT_WORKER_CAP = 4
 
+/**
+ * Auto cap on an IDLE machine (1-min load average below half the core
+ * count): the queue is the tail of the run, and two extra workers drain it
+ * without the machine being contended for anything else. On a busy machine
+ * DEFAULT_WORKER_CAP applies (and the load-adaptive logic below can shrink
+ * further). Explicit limits still bypass both caps.
+ */
+export const IDLE_WORKER_CAP = 6
+
 /** How often the load-adaptive limit re-checks the 1-minute load average. */
 const ADAPTIVE_CHECK_MS = 5_000
 
-export const computeDefaultWorkerLimit = (cores: number): number =>
-  Math.max(1, Math.min(cores - 2, DEFAULT_WORKER_CAP))
+export const computeDefaultWorkerLimit = (cores: number, cap = DEFAULT_WORKER_CAP): number =>
+  Math.max(1, Math.min(cores - 2, cap))
 
 /**
  * Load-adaptive scaling of the auto (shared pool) limit, based on the
@@ -46,7 +55,10 @@ const getEffectiveLimit = (override?: number): number => {
       return Math.max(1, Math.floor(parsed))
     }
   }
-  return computeDefaultWorkerLimit(os.availableParallelism())
+  const cores = os.availableParallelism()
+  const load1 = os.loadavg()[0] ?? 0
+  const cap = load1 < cores / 2 ? IDLE_WORKER_CAP : DEFAULT_WORKER_CAP
+  return computeDefaultWorkerLimit(cores, cap)
 }
 
 export const WORKER_LIMIT = getEffectiveLimit()
