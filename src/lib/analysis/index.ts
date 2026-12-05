@@ -9,4 +9,7 @@ export {
   testImportsMutableModuleState,
   testUsesFixedPorts,
   testUsesSharedFiles,
+  getTestFileImportNames,
+  analyzeTestHooks,
 } from './isolationChecks.js'
+export type { TestHookAnalysis } from './isolationChecks.js'

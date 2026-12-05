@@ -17,15 +17,7 @@ import log from '@magic/log'
 import is from '@magic/types'
 
 import { beginTimerScope } from '../lib/dom/globals.js'
-import {
-  getFNS,
-  ERRORS,
-  suiteNeedsIsolation,
-  suiteModifiesGlobals,
-  testImportsMutableModuleState,
-  testUsesFixedPorts,
-  testUsesSharedFiles,
-} from '../lib/index.js'
+import { getFNS, ERRORS, getTestFileImportNames, analyzeTestHooks } from '../lib/index.js'
 import { Store } from '../lib/store.js'
 import { isolation } from './isolation.js'
 import {
@@ -77,29 +69,29 @@ type SuiteAnalysis = {
  * OR use fixed ports/files. Each worker has its own globalThis and fresh
  * module imports, providing better isolation. Tests with hooks but no
  * global modification run in the main thread for better performance.
+ *
+ * All hook-based flags come from ONE walk of the test tree
+ * (analyzeTestHooks); the test-file import list is memoized per file
+ * (getTestFileImportNames), so nested suite levels don't re-read/re-parse
+ * the same file.
  */
 const analyzeSuite = async (
   tests: TestCollection,
   testFilePath: string,
 ): Promise<SuiteAnalysis> => {
-  const needsIsolation = suiteNeedsIsolation(tests)
+  const importNames = testFilePath ? await getTestFileImportNames(testFilePath) : []
+  const hooks = analyzeTestHooks(tests, importNames)
+  const needsIsolation = hooks.needsIsolation
   const hasBeforeAll = suiteHasBeforeAllOrAfterAll(tests)
-  const modifiesGlobals = suiteModifiesGlobals(tests)
-
-  // Check for module import mutations
-  const usesModuleMutation = testFilePath
-    ? await testImportsMutableModuleState(tests, testFilePath)
-    : false
-
-  // Check for fixed port usage
-  const usesFixedPorts = testUsesFixedPorts(tests)
-
-  // Check for shared file usage
-  const usesSharedFiles = testUsesSharedFiles(tests)
 
   let useWorkers = false
   let suiteSnapshot: Snapshot | undefined
-  if (modifiesGlobals || usesModuleMutation || usesFixedPorts || usesSharedFiles) {
+  if (
+    hooks.modifiesGlobals ||
+    hooks.usesModuleMutation ||
+    hooks.usesFixedPorts ||
+    hooks.usesSharedFiles
+  ) {
     useWorkers = true
     if (is.objectNative(tests) && beforeAllModifiesGlobal((tests as TestObject).beforeAll)) {
       suiteSnapshot = isolation.buildSnapshot()
