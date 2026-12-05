@@ -2,31 +2,8 @@ import is from '@magic/types'
 
 import { has } from '#lib/has.js'
 import { parseFile, extractExports, extractImports } from '#lib/svelte/compile/astParse.js'
-
-const extractNamedImportsFromCode = (code: string, spec: string): string[] => {
-  const namedImports: string[] = []
-  const importRe = new RegExp(
-    `import\\s+\\{([^}]+)\\}\\s+from\\s+['"\`]${spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`,
-    'g',
-  )
-  for (const match of code.matchAll(importRe)) {
-    if (match[1]) {
-      const names = match[1].split(',').map(n => {
-        const trimmed = n.trim()
-        const asParts = trimmed.split(' as ')
-        return asParts.length > 1 && asParts[1] ? asParts[1] : trimmed
-      })
-      namedImports.push(...names.filter(Boolean))
-    }
-  }
-  return namedImports
-}
-
-const isSkipPattern = (spec: string): boolean => {
-  return (
-    spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('$') || spec.startsWith('/')
-  )
-}
+import { extractNamedImportsFromCode } from '#lib/svelte/compile/exportAnalysis.js'
+import { isSkipPattern } from '#lib/svelte/compile/pathUtils.js'
 
 export default [
   {
@@ -56,8 +33,8 @@ export default [
       const result = extractNamedImportsFromCode(code, spec)
       return result
     },
-    expect: [has.includes('F'), has.not.includes('Foo')],
-    info: 'extracts aliased import (Foo as F → F)',
+    expect: [has.includes('Foo'), has.not.includes('F')],
+    info: 'aliased import (Foo as F) reports the imported name Foo, not the local alias',
   },
   {
     fn: () => {
@@ -66,8 +43,8 @@ export default [
       const result = extractNamedImportsFromCode(code, spec)
       return result
     },
-    expect: [has.includes('Foo', 'B'), has.not.includes('Bar')],
-    info: 'extracts mixed aliased and non-aliased imports',
+    expect: [has.includes('Foo', 'Bar'), has.not.includes('B')],
+    info: 'mixed aliased and non-aliased imports report the imported names',
   },
   {
     fn: () => {
@@ -76,8 +53,8 @@ export default [
       const result = extractNamedImportsFromCode(code, spec)
       return result
     },
-    expect: [],
-    info: 'ignores default imports (no braces)',
+    expect: ['default'],
+    info: 'default import reports the name default',
   },
   {
     fn: () => {
@@ -86,8 +63,8 @@ export default [
       const result = extractNamedImportsFromCode(code, spec)
       return result
     },
-    expect: [],
-    info: 'ignores namespace imports',
+    expect: ['*'],
+    info: 'namespace import reports the name *',
   },
   {
     fn: () => {
@@ -97,7 +74,17 @@ export default [
       return result
     },
     expect: [],
-    info: 'only matches specified package',
+    info: 'only matches the specified package',
+  },
+  {
+    fn: () => {
+      const code = `import { 'weird name' as W } from 'pkg'`
+      const spec = 'pkg'
+      const result = extractNamedImportsFromCode(code, spec)
+      return result
+    },
+    expect: ['weird name'],
+    info: 'string-named import reports the imported string name',
   },
   {
     fn: () => {
@@ -133,6 +120,13 @@ export default [
     },
     expect: false,
     info: 'isSkipPattern returns false for bare package',
+  },
+  {
+    fn: () => {
+      return isSkipPattern('')
+    },
+    expect: true,
+    info: 'isSkipPattern returns true for empty specifier',
   },
   {
     fn: () => {
