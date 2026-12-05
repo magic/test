@@ -33,8 +33,19 @@ export const stripJsonComments = (content: string): string => {
       }
     } else {
       result += char
-      if (char === stringChar && content[i - 1] !== '\\') {
-        inString = false
+      if (char === stringChar) {
+        // The quote closes the string unless it is escaped: an ODD number of
+        // backslashes precedes an escaped quote; an even (e.g. \\") means the
+        // backslashes are themselves escaped and the quote is real.
+        let backslashes = 0
+        let j = i - 1
+        while (j >= 0 && content[j] === '\\') {
+          backslashes++
+          j--
+        }
+        if (backslashes % 2 === 0) {
+          inString = false
+        }
       }
     }
   }

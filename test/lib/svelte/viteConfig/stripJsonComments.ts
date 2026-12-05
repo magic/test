@@ -51,4 +51,14 @@ export default [
     expect: "{'a': '/* not a comment */'}",
     info: 'preserves /* */ inside single-quoted strings',
   },
+  {
+    fn: () => stripJsonComments(String.raw`{"a": "C:\\"}` + '\n// after the string\n' + '{"b": 2}'),
+    expect: String.raw`{"a": "C:\\"}` + '\n\n' + '{"b": 2}',
+    info: 'escaped backslash before the closing quote does not swallow the following comment',
+  },
+  {
+    fn: () => stripJsonComments(String.raw`{"a": "quote: \" inside"}`),
+    expect: String.raw`{"a": "quote: \" inside"}`,
+    info: 'an escaped quote inside a string does not end the string',
+  },
 ]
