@@ -71,4 +71,24 @@ export default [
     expect: [has.not.string("'../../caches/LRUCache.js'"), has.matches(/import \* as c from '/)],
     info: 'rewrites resolvable imports to their compiled path',
   },
+  {
+    fn: async () => {
+      const code = `import D, { LRUCache } from '../../caches/LRUCache.js'\nexport const w = D\n`
+      const source = path.join(
+        process.cwd(),
+        'src',
+        'lib',
+        'svelte',
+        'compile',
+        'processImports.ts',
+      )
+      const out = await processImports(code, source)
+      return out
+    },
+    expect: [
+      has.not.string("'../../caches/LRUCache.js'"),
+      has.matches(/import D, \{ LRUCache \} from 'file:\/\//),
+    ],
+    info: 'rewrites mixed default+named imports without dropping the default binding',
+  },
 ]

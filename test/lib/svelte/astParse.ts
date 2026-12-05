@@ -74,6 +74,34 @@ const tests: TestCase[] = [
   },
   {
     fn: () => {
+      const imports = extractImportsSync('import D, { A, B as C } from "p";')
+      return imports
+    },
+    expect: [
+      is.len.eq(1),
+      has.at(
+        0,
+        has.properties({
+          specifiers: 'D, { A, B as C }',
+          stub: 'D = {}, { A, B as C } = {}',
+        }),
+      ),
+    ],
+    info: 'extractImportsSync keeps the default binding in mixed imports (specifiers + stub)',
+  },
+  {
+    fn: () => {
+      const imports = extractImportsSync('import * as NS from "p";')
+      return imports
+    },
+    expect: [
+      is.len.eq(1),
+      has.at(0, has.properties({ specifiers: '* as NS', stub: 'NS = {}' })),
+    ],
+    info: 'extractImportsSync namespace stub binds the namespace local',
+  },
+  {
+    fn: () => {
       const imports = extractImportsSync('this is not valid code !!!')
       return imports
     },
@@ -111,6 +139,26 @@ const tests: TestCase[] = [
     fn: () => hasSvelteRunes('$effect(() => {})'),
     expect: true,
     info: 'hasSvelteRunes detects $effect',
+  },
+  {
+    fn: () => hasSvelteRunes('$effect.pre(() => {})'),
+    expect: true,
+    info: 'hasSvelteRunes detects $effect.pre member form',
+  },
+  {
+    fn: () => hasSvelteRunes('$effect.post(() => {})'),
+    expect: true,
+    info: 'hasSvelteRunes detects $effect.post member form',
+  },
+  {
+    fn: () => hasSvelteRunes('const d = $derived.by(() => 1)'),
+    expect: true,
+    info: 'hasSvelteRunes detects $derived.by member form',
+  },
+  {
+    fn: () => hasSvelteRunes('const s = $state.config(() => 1)'),
+    expect: true,
+    info: 'hasSvelteRunes detects $state.config member form',
   },
   {
     fn: () => hasSvelteRunes('let { x } = $props()'),

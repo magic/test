@@ -156,7 +156,10 @@ const analyzeCodeSync = (code: string): CodeAnalysis => {
 }
 
 const analyzeCode = (code: string): CodeAnalysis => {
-  const cacheKey = code.slice(0, 1000)
+  // Key on a hash of the full code: a prefix key (e.g. the first N chars)
+  // collides across different files that share a header, silently serving the
+  // wrong hasRunes/isCompiled result.
+  const cacheKey = crypto.createHash('sha256').update(code).digest('hex')
   const cached = analysisCache.get(cacheKey)
   if (cached) {
     return cached
@@ -507,7 +510,8 @@ export const extractPureNamedImportsFromCode = (code: string, spec: string): str
 
 // Types for simple import extraction (used by processImports)
 export type SimpleImport = {
-  specifiers: string // joined specifier string like "{ foo, bar }" or "* as name"
+  specifiers: string // joined specifier string like "default, { foo, bar }" or "* as name"
+  stub: string // const declarators for svelte-only stubs, e.g. "D = {}, { a } = {}"
   source: string
   originalText: string
   type: 'static' | 'namespace' | 'sideEffect'
@@ -536,6 +540,7 @@ export const extractImportsSync = (code: string): SimpleImport[] => {
 
         // Get specifier string
         let specifiers = ''
+        let stub = ''
         let type: 'static' | 'namespace' | 'sideEffect' = 'static'
         const localNames: string[] = []
 
@@ -543,11 +548,13 @@ export const extractImportsSync = (code: string): SimpleImport[] => {
         if (allSpecs.length === 0) {
           type = 'sideEffect'
           specifiers = ''
+          stub = ''
         } else if (allSpecs.some(s => s.type === 'ImportNamespaceSpecifier')) {
           type = 'namespace'
           for (const spec of allSpecs) {
             if (spec.type === 'ImportNamespaceSpecifier') {
               specifiers = `* as ${spec.local.name}`
+              stub = `${spec.local.name} = {}`
               localNames.push(spec.local.name)
               break
             }
@@ -567,22 +574,24 @@ export const extractImportsSync = (code: string): SimpleImport[] => {
               localNames.push(spec.local.name)
             }
           }
-          // Default imports don't get braces, named imports do
-          // Mix default + named: default comes first, no braces for defaults
           if (namedImports.length > 0 && defaultImports.length > 0) {
             // Mixed: import default, { named } from
-            specifiers = `{ ${namedImports.join(', ')} }`
+            specifiers = `${defaultImports.join(', ')}, { ${namedImports.join(', ')} }`
+            stub = `${defaultImports.join(', ')} = {}, { ${namedImports.join(', ')} } = {}`
           } else if (namedImports.length > 0) {
             // Only named imports
             specifiers = `{ ${namedImports.join(', ')} }`
+            stub = `{ ${namedImports.join(', ')} } = {}`
           } else {
             // Only default imports
             specifiers = defaultImports.join(', ')
+            stub = `${defaultImports.join(', ')} = {}`
           }
         }
 
         imports.push({
           specifiers,
+          stub,
           source,
           originalText,
           type,
@@ -608,7 +617,7 @@ export {
   getOriginal,
 }
 
-// Valid Svelte 5 rune names
+// Valid Svelte 5 rune names (member forms are matched as `$obj.prop`)
 const SVELTE_RUNE_NAMES = new Set([
   '$state',
   '$derived',
@@ -616,9 +625,9 @@ const SVELTE_RUNE_NAMES = new Set([
   '$props',
   '$bindable',
   '$state.config',
-  'effect.pre',
-  'effect.post',
-  'derived.by',
+  '$effect.pre',
+  '$effect.post',
+  '$derived.by',
 ])
 
 /**
