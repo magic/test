@@ -259,6 +259,50 @@ const tests: TestCase[] = [
     }),
     info: 'cleanup error captured but pass stays true',
   },
+  // component test mounts in the worker path (isolation routes component
+  // tests to workers; the mount context must not be lost there)
+  {
+    fn: async () => {
+      let sawContext = false
+      const r = await runTestFnInWorker(
+        makeTest({
+          fn: (ctx: { target?: unknown; component?: unknown; unmount?: unknown }) => {
+            sawContext =
+              !!ctx && 'target' in (ctx as object) && 'component' in (ctx as object)
+            return sawContext
+          },
+          expect: true,
+          component: '#lib/svelte/testFixtures/components/Button.svelte',
+        }),
+        'key15',
+      )
+      return { r, sawContext }
+    },
+    expect: has.properties({
+      sawContext: true,
+      r: has.properties({ pass: true }),
+    }),
+    info: 'component test in worker receives mounted { target, component, unmount } context',
+  },
+  // component test in the worker can assert on rendered output
+  {
+    fn: async () => {
+      const r = await runTestFnInWorker(
+        makeTest({
+          fn: (ctx: { target?: { innerHTML: string } }) =>
+            (ctx as { target?: { innerHTML: string } }).target?.innerHTML ?? '',
+          expect: (v: unknown) => String(v).includes('btn danger'),
+          component: '#lib/svelte/testFixtures/components/Button.svelte',
+          props: { variant: 'danger' },
+        }),
+        'key16',
+      )
+      return { r, html: String(r.result) }
+    },
+    expect: (v: { r: { pass: boolean }; html: string }) =>
+      v.r.pass === true && v.html.includes('btn danger'),
+    info: 'component test in worker renders with props',
+  },
 ]
 
 export default tests

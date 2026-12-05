@@ -4,10 +4,9 @@ import is from '@magic/types'
 
 import { toCleanError } from '../../lib/index.js'
 import { isolation } from '../isolation.js'
+import { executeTest } from './executeTest.js'
+import { prepareTest } from './prepareTest.js'
 import { runTestCore } from './runTestCore.js'
-
-/** Worker path has no mounted component: fn is called with an empty context. */
-type WorkerTestFn = (...args: unknown[]) => unknown
 
 type RunFnResult = {
   result: unknown
@@ -23,9 +22,15 @@ type RunFnResult = {
  * Worker-side test execution: runs `before`, the shared runTestCore (fn +
  * expectation + timeout + after), and `afterCleanup` outside the isolation
  * scope. No error logging — worker output is not visible in the parent.
+ *
+ * Component tests mount exactly like the main-thread path (executeTest):
+ * isolated component tests run in a worker (testNeedsIsolation), so the
+ * worker must provide the same { target, component, unmount, css } context —
+ * otherwise such a test runs against an undefined target.
  */
 export const runTestFnInWorker = async (test: WrappedTest, key: string): Promise<RunFnResult> => {
   const { before } = test
+  const { componentFile, componentProps, componentContext } = prepareTest(test)
 
   let afterCleanupError = null
 
@@ -47,10 +52,7 @@ export const runTestFnInWorker = async (test: WrappedTest, key: string): Promise
     const core = await runTestCore({
       key,
       test,
-      invoke: () =>
-        is.function(test.fn)
-          ? Promise.resolve((test.fn as WorkerTestFn)({}))
-          : Promise.resolve(test.fn),
+      invoke: () => executeTest(test.fn, key, componentFile, componentProps, componentContext),
     })
 
     return {
