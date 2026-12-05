@@ -442,8 +442,6 @@ export interface PropertyDescriptorRecord {
   enumerable: boolean
   writable?: boolean
   value?: unknown
-  get?: () => unknown
-  set?: (v: unknown) => void
 }
 
 /**

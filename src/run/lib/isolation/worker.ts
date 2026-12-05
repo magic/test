@@ -134,6 +134,25 @@ const createWorkerPromise = <T>(
 }
 
 /**
+ * Create the worker. The `new Worker` constructor structured-clones
+ * workerData: if the suite snapshot carries a non-cloneable value the
+ * constructor throws DataCloneError — fall back to running the test
+ * without the pre-beforeAll state restore rather than failing the batch.
+ */
+const spawnWorker = (data: Record<string, unknown>): Worker => {
+  const url = new URL('../../worker.js', import.meta.url)
+  try {
+    return new Worker(url, { workerData: data })
+  } catch (e) {
+    if ((e as Error).name === 'DataCloneError' && 'suiteSnapshot' in data) {
+      const { suiteSnapshot: _dropped, ...rest } = data
+      return new Worker(url, { workerData: rest })
+    }
+    throw e
+  }
+}
+
+/**
  * Run a single test in a worker thread for true isolation.
  */
 export const executeInWorker = (
@@ -147,15 +166,13 @@ export const executeInWorker = (
   },
   activeWorkers: Set<Worker>,
 ): Promise<TestResult> => {
-  const worker = new Worker(new URL('../../worker.js', import.meta.url), {
-    workerData: {
-      testFileUrl: options.testFileUrl,
-      testIndex: options.testIndex,
-      testPkg: options.testPkg,
-      testParent: options.testParent,
-      testName: options.testName,
-      suiteSnapshot: options.suiteSnapshot,
-    },
+  const worker = spawnWorker({
+    testFileUrl: options.testFileUrl,
+    testIndex: options.testIndex,
+    testPkg: options.testPkg,
+    testParent: options.testParent,
+    testName: options.testName,
+    suiteSnapshot: options.suiteSnapshot,
   })
 
   return createWorkerPromise(worker, r => r as TestResult, activeWorkers)
@@ -175,16 +192,14 @@ export const executeBatchInWorker = (
   },
   activeWorkers: Set<Worker>,
 ): Promise<TestResult[]> => {
-  const worker = new Worker(new URL('../../worker.js', import.meta.url), {
-    workerData: {
-      testFileUrl: options.testFileUrl,
-      testIndices: options.testIndices,
-      testPkg: options.testPkg,
-      testParent: options.testParent,
-      testNames: options.testNames,
-      suiteSnapshot: options.suiteSnapshot,
-      batchMode: true,
-    },
+  const worker = spawnWorker({
+    testFileUrl: options.testFileUrl,
+    testIndices: options.testIndices,
+    testPkg: options.testPkg,
+    testParent: options.testParent,
+    testNames: options.testNames,
+    suiteSnapshot: options.suiteSnapshot,
+    batchMode: true,
   })
 
   return createWorkerPromise(worker, r => r as TestResult[], activeWorkers)

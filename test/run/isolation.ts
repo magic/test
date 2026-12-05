@@ -285,6 +285,34 @@ export default [
     info: 'snapshot values are restored; globals created after the snapshot are cleaned up',
   },
   {
+    name: 'uncloneable global is omitted from the snapshot (not stored raw)',
+    fn: () => {
+      const KEY = '__iso_uncloneable_check'
+      const evil: Record<string, unknown> = new Proxy<Record<string, unknown>>({}, {
+        ownKeys() {
+          throw new Error('ownKeys trap boom')
+        },
+      })
+      Object.defineProperty(globalThis, KEY, {
+        value: evil,
+        configurable: true,
+        enumerable: true,
+      })
+      try {
+        const snap = isolation.buildSnapshot()
+        const stored = snap.props[KEY]
+        return {
+          omitted: stored === undefined,
+          rawLeak: stored?.value === evil,
+        }
+      } finally {
+        delete (globalThis as Record<string, unknown>)[KEY]
+      }
+    },
+    expect: has.properties({ omitted: true, rawLeak: false }),
+    info: 'a global whose deepClone throws is skipped, keeping the snapshot postMessage-safe',
+  },
+  {
     fn: () => {
       // Force the DOM timer-tracking state to exist on globalThis, then
       // snapshot + restore: the state (an AsyncLocalStorage + ID sets) must

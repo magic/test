@@ -95,11 +95,15 @@ const analyzeSuite = async (
   ) {
     useWorkers = true
     if (is.objectNative(tests) && !is.array(tests) && beforeAllModifiesGlobal(tests.beforeAll)) {
-      suiteSnapshot = isolation.buildSnapshot()
+      const snapshot = isolation.buildSnapshot()
+      // The snapshot crosses a postMessage boundary (workerData); if it is
+      // not structured-cloneable, drop it — the worker runs without the
+      // pre-beforeAll state rather than dying on construction.
       try {
-        structuredClone(suiteSnapshot)
+        structuredClone(snapshot)
+        suiteSnapshot = snapshot
       } catch {
-        // Snapshot not cloneable, workers still work without snapshot
+        suiteSnapshot = undefined
       }
     }
   }
