@@ -4,9 +4,8 @@ import { pathToFileURL } from 'node:url'
 
 import fs from '@magic/fs'
 
-import { defineCache, configCache, type AliasEntry } from './cache.js'
+import { defineCache, configCache } from './cache.js'
 import { findConfigFile } from './findConfigFile.js'
-import { normalizeAlias } from './normalizeAlias.js'
 import { VITE_CONFIG_NAMES } from './VITE_CONFIG_NAMES.js'
 
 export const loadViteConfig = async (rootDir: string): Promise<ViteConfig> => {
@@ -61,12 +60,4 @@ export const loadViteConfig = async (rootDir: string): Promise<ViteConfig> => {
     // Broken config: don't cache it so the next lookup retries
     return {}
   }
-}
-
-export const getViteAliases = (config: ViteConfig, configDir: string): AliasEntry[] => {
-  return normalizeAlias(config.resolve?.alias, configDir)
-}
-
-export const getViteDefine = (config: ViteConfig): Record<string, unknown> => {
-  return config.define ?? {}
 }

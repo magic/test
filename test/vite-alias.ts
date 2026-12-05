@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { CustomError } from '@magic/error'
 import { fs } from '@magic/fs'
 
-import { configCache, aliasCache, resolvedAliasCache } from '#lib/svelte/viteConfig/cache.js'
+import { configCache, aliasCache } from '#lib/svelte/viteConfig/cache.js'
 import { findProjectRoot } from '#lib/svelte/viteConfig/findProjectRoot.js'
 import { resolveAlias } from '#lib/svelte/viteConfig/index.js'
 import { CACHE_DIR } from '#src/constants.js'
@@ -67,7 +67,6 @@ export default {
 
     configCache.clear()
     aliasCache.clear()
-    resolvedAliasCache.clear()
 
     return async () => {
       await Promise.all([
