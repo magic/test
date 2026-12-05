@@ -9,7 +9,7 @@ import { env } from '../env.js'
 import { getDuration } from '../getDuration.js'
 import { Store } from '../store.js'
 import { stringify } from '../stringify.js'
-import { isTestResult } from './isTestResult.js'
+import { isDetailedTestResult } from './isDetailedTestResult.js'
 import { printPercent } from './printPercent.js'
 import { RESULTS_FILE_ENV, writeRunSummary } from './resultsFile.js'
 
@@ -37,7 +37,11 @@ const collectSlowTests = (suites: Suite[]): SlowTest[] => {
       return
     }
     const test = item
-    if (isTestResult(test) && is.number(test.duration) && test.duration >= SLOW_TEST_THRESHOLD_MS) {
+    if (
+      isDetailedTestResult(test) &&
+      is.number(test.duration) &&
+      test.duration >= SLOW_TEST_THRESHOLD_MS
+    ) {
       slow.push({
         name: test.name,
         key: test.key,
@@ -68,7 +72,7 @@ const formatDuration = (ms: number): string => {
  */
 const printTestLines = (tests: Test[], suiteName: string, useLogging: boolean): void => {
   tests.forEach(test => {
-    if (!isTestResult(test)) {
+    if (!isDetailedTestResult(test)) {
       return
     }
 
