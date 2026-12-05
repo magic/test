@@ -63,6 +63,82 @@ const formatDuration = (ms: number): string => {
 }
 
 /**
+ * Prints a single suite's test results (header, individual test lines, separator, summary line with duration)
+ * @param suite The suite to print
+ * @param results The test results store
+ * @param useLogging Whether to log output (for results file mode)
+ */
+export const printSuite = (
+  suite: Suite,
+  results: TestResults,
+  useLogging: boolean = true,
+): void => {
+  const { tests, duration, name } = suite
+  if (!tests) {
+    return
+  }
+
+  const result = results[name] || { all: 0, pass: 0 }
+  const { pass, all } = result
+  const passPercent = all > 0 ? (pass / all) * 100 : 0
+  const percentage = all > 0 ? (pass / all) * 100 : 0
+
+  if (env.isVerbose() || percentage < 100) {
+    log.info('\n')
+    log.info(`--- ${name}, Pass: ${pass}/${all} ${printPercent(percentage)}% ${duration}`)
+    log.info('')
+  }
+
+  tests.forEach(test => {
+    if (!isTestResult(test)) {
+      return
+    }
+
+    const { pass, result, expString, key, msg, info } = test
+
+    if (key !== name) {
+      return
+    }
+
+    if (pass) {
+      if (env.isVerbose()) {
+        log.info(log.color('green', '* pass:'), 'got', result, 'expected', expString)
+      }
+    } else {
+      const basename = path.basename(key)
+      const dirname = path.dirname(key).replace('.', '/')
+
+      const cleanKey = `${dirname}/${basename}`
+
+      if (useLogging) {
+        log(
+          log.color('red', '* fail:'),
+          cleanKey,
+          `executed: "${msg.toString().slice(0, 40).concat('...')}"\n`,
+          `got: "${JSON.stringify(stringify(result as InputValue), null, 2)}"\n`,
+          `wanted: "${JSON.stringify(stringify(expString as InputValue), null, 2)}"\n`,
+          info ? `info: ${log.paint('grey', info)}\n` : '',
+        )
+      }
+    }
+  })
+
+  if (env.isVerbose() || percentage < 100) {
+    log.info('--------------------------')
+  }
+
+  // Summary line: always printed for suites with results (matches original info() behavior)
+  if (useLogging && all > 0) {
+    const logOutput = `${name} => Pass: ${pass}/${all} ${printPercent(passPercent)}% ${duration}`
+    if (passPercent === 100) {
+      log.info(logOutput)
+    } else {
+      log.warn(logOutput)
+    }
+  }
+}
+
+/**
  * Prints test results for a package and its suites.
  */
 export const info = async (
@@ -148,7 +224,7 @@ export const info = async (
     const percentage = printPercent(passPercent)
 
     if (useLogging && all > 0) {
-      const logOutput = `${name} => Pass: ${pass}/${all} ${percentage}%`
+      const logOutput = `${name} => Pass: ${pass}/${all} ${printPercent(passPercent)}%`
       if (passPercent === 100) {
         log.info(logOutput)
       } else {
