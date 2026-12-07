@@ -15,8 +15,8 @@ export {
 } from './webgpu.js'
 export { initWorkerShim } from './worker.js'
 export { initMaplibre } from './maplibre.js'
-import { initGlobals, hasTrackedTimerGlobals } from './globals.js'
-export { initGlobals, hasTrackedTimerGlobals }
+import { initGlobals, hasTrackedTimerGlobals, armDomLazy } from './globals.js'
+export { initGlobals, hasTrackedTimerGlobals, armDomLazy }
 export const initDOM = () => {
   return initGlobals()
 }

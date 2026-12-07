@@ -29,8 +29,14 @@ const getCanvasModule = () => {
   }
 }
 let origGetContext = null
-export const createCanvasPolyfill = () => {
-  const HTMLCanvasElement = globalThis.HTMLCanvasElement
+export const createCanvasPolyfill = win => {
+  // The window is optional for backward compatibility with direct callers
+  // (e.g. the canvas tests call createCanvasPolyfill() bare). When omitted,
+  // the global window is used — reading it triggers the lazy DOM build if
+  // it has not happened yet, exactly like the original implementation,
+  // which read globalThis.HTMLCanvasElement directly.
+  const w = win ?? globalThis.window
+  const HTMLCanvasElement = w.HTMLCanvasElement
   if (origGetContext) {
     return
   }

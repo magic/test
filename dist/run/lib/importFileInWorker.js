@@ -20,7 +20,7 @@ var __rewriteRelativeImportExtension =
 import is from '@magic/types'
 
 import { loadTestDefines, parseDefineValue } from '../../bin/lib/loadTestDefines.js'
-import { initDOM } from '../../lib/dom/index.js'
+import { armDomLazy } from '../../lib/dom/index.js'
 import { toImportError } from '../../lib/importError.js'
 import { getViteDefine } from '../../lib/svelte/viteConfig/index.js'
 export const importFileInWorker = async filePath => {
@@ -36,8 +36,11 @@ export const importFileInWorker = async filePath => {
     }
     // Ensure DOM globals exist in this worker before importing the test
     // file: files that only type-import @magic/test never trigger the index
-    // module's initDOM() call. initGlobals is idempotent.
-    initDOM()
+    // module's arm call. armDomLazy is idempotent and cheap — it installs
+    // the tracked timer wrappers + lazy DOM getters so the one-time
+    // happy-dom build happens on first real DOM access instead of eagerly
+    // in every worker.
+    armDomLazy()
     const mod = await import(__rewriteRelativeImportExtension(filePath))
     if (mod && mod.default) {
       return mod.default

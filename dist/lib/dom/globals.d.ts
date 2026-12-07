@@ -41,6 +41,16 @@ export declare const beginTimerScope: () => TimerScope
 export declare const releaseDomHandles: () => number
 /** @internal test helper — how many DOM timers are currently tracked */
 export declare const trackedDomTimerCount: () => number
+/**
+ * Arm the lazy DOM (see file header): tracked timer wrappers + getters for
+ * every DOM global, so the one-time happy-dom build happens on first real
+ * DOM access instead of eagerly. Idempotent; cheap (no happy-dom require,
+ * no Window). Called by the import paths (index.ts, importFileInWorker.ts,
+ * readRecursive.ts, tsLoader.ts) in place of the old eager initDOM().
+ *
+ * MAGIC_TEST_EAGER_DOM=1 → build immediately (pre-lazy behavior).
+ */
+export declare const armDomLazy: () => void
 export declare const initGlobals: () => {
   window: HappyWindow
   document: HappyDocument

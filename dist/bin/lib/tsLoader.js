@@ -9,7 +9,7 @@ import is from '@magic/types'
 import { CACHE_DIR, getCwd } from '../../constants.js'
 import { cacheManager } from '../../lib/caches/cache.js'
 import { writeAtomic } from '../../lib/caches/persistentCache.js'
-import { initGlobals } from '../../lib/dom/globals.js'
+import { armDomLazy } from '../../lib/dom/globals.js'
 import { get as httpGet } from '../../lib/http.js'
 import { hasSvelteRunes, extractImportsSync } from '../../lib/svelte/compile/astParse.js'
 import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
@@ -85,9 +85,11 @@ const fetchRemoteModule = async url => {
 // deadlock Node's ESM loader, so eagerly load them here (outside hook context)
 // to populate the module map before any test module is imported.
 await loadViteConfig(process.cwd())
-// Initialize DOM globals (window, addEventListener, etc.) so that
-// .svelte.ts files using browser APIs don't crash in Node.js
-initGlobals()
+// Arm the lazy DOM (window, addEventListener, etc.) so that .svelte.ts files
+// using browser APIs don't crash in Node.js. armDomLazy is cheap: it arms the
+// tracked timer wrappers + lazy DOM getters, so the one-time happy-dom build
+// happens on first real DOM access in the loader thread instead of eagerly.
+armDomLazy()
 // Use shared cache manager for all Svelte compilation
 // Helper to get or compile a Svelte file with caching
 const compileSvelteFile = async filePath => {
@@ -1026,10 +1028,10 @@ const loadImplInner = async (url, context, nextLoad) => {
       const withResolvedImports = await resolveDollarLibImports(source, filePath)
       const transpiled = await cachedTranspile(withResolvedImports)
       // No in-memory preamble (e.g. a globalThis.addEventListener shim): the
-      // loader-init initGlobals() already installs those globals, and any
-      // in-memory-only prefix would shift V8 coverage offsets for c8 (c8
-      // remaps against the on-disk file, which has no such prefix), showing
-      // up as phantom uncovered import lines.
+      // loader-init armDomLazy() arms the DOM globals (built on first real
+      // access), and any in-memory-only prefix would shift V8 coverage offsets
+      // for c8 (c8 remaps against the on-disk file, which has no such prefix),
+      // showing up as phantom uncovered import lines.
       return {
         format: 'module',
         source: transpiled,

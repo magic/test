@@ -1,4 +1,17 @@
-import { loadImage } from '@napi-rs/canvas/node-canvas.js'
+import { createRequire } from 'node:module'
+// The @napi-rs/canvas native binding is loaded lazily on first data-URL use
+// (same pattern as ./canvas.ts): it is a ~85ms native-module load that every
+// process paying for it (main, every worker, every loader thread) does not
+// need unless a test actually decodes a PNG data URL through the Image
+// polyfill.
+let nativeLoadImage = null
+const getNativeLoadImage = () => {
+  if (!nativeLoadImage) {
+    const require = createRequire(import.meta.url)
+    nativeLoadImage = require('@napi-rs/canvas/node-canvas.js').loadImage
+  }
+  return nativeLoadImage
+}
 export const parsePngDimensions = dataUrl => {
   try {
     const base64 = dataUrl.split(',')[1]
@@ -24,7 +37,15 @@ export const parsePngDimensions = dataUrl => {
     return { width: 1, height: 1 }
   }
 }
+const imagePolyfillCache = new WeakMap()
 export const createImagePolyfill = win => {
+  const cached = imagePolyfillCache.get(win)
+  if (cached) {
+    // installDomGlobals() re-runs on every initGlobals() call; the polyfill
+    // must keep a STABLE identity per window or `instanceof Image` checks on
+    // an Image created before a reinstall would see a different prototype.
+    return cached
+  }
   const OriginalImage = win.Image
   const HTMLImageElement = win.HTMLImageElement
   const srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
@@ -83,7 +104,7 @@ export const createImagePolyfill = win => {
           enumerable: true,
         })
         const img = this
-        loadImage(value)
+        getNativeLoadImage()(value)
           .then(nodeImg => {
             img._nodeCanvasImage = nodeImg
             if (img.onload) {
@@ -111,6 +132,7 @@ export const createImagePolyfill = win => {
     },
     configurable: true,
   })
+  imagePolyfillCache.set(win, PolyfilledImage)
   return PolyfilledImage
 }
 //# sourceMappingURL=image.js.map

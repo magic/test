@@ -23,7 +23,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import fs from '@magic/fs'
 import is from '@magic/types'
 
-import { initDOM } from '../../lib/dom/index.js'
+import { armDomLazy } from '../../lib/dom/index.js'
 import { toImportError } from '../../lib/importError.js'
 import {
   resolveSvelteOnlyExports,
@@ -117,10 +117,11 @@ const importFile = async filePath => {
     }
     // Ensure DOM globals exist in this process before importing the test
     // file: files that only type-import @magic/test never trigger the index
-    // module's initDOM() call, and DOM-dependent source modules (e.g. svelte)
-    // would otherwise fail with "window is not defined". initGlobals is
-    // idempotent.
-    initDOM()
+    // module's arm call, and DOM-dependent source modules (e.g. svelte)
+    // would otherwise fail with "window is not defined". armDomLazy is
+    // idempotent and cheap — the one-time happy-dom build happens on first
+    // real DOM access instead of eagerly for every collected file.
+    armDomLazy()
     const mod = await import(__rewriteRelativeImportExtension(importPath))
     // catch es6 export default
     if (is.module(mod)) {
