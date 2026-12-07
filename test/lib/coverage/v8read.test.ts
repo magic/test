@@ -1,5 +1,5 @@
 import type { SourceMapCache, V8ScriptCoverage } from '#lib/coverage/types.js'
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -92,4 +92,4 @@ export default [
       script.functions[0]?.isBlockCoverage === true,
     info: 'loadCoverage handles block coverage',
   },
-] satisfies TestCase[]
+] satisfies Test[]

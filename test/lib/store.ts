@@ -1,10 +1,10 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
 import { Store, createStore } from '#lib/store.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // Initial state
   {
     fn: () => {

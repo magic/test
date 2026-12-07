@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { getDtsExcludes } from '#src/bin/unit.js'
 
@@ -74,4 +74,4 @@ export default [
     expect: ['docs', '42', 'null'],
     info: 'array entries are coerced to strings',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import {
   getImportNames,
@@ -7,7 +7,7 @@ import {
   getFilePaths,
 } from '#lib/analysis/codeParser.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // --- getImportNames ---
   {
     fn: () => getImportNames('import { foo, bar } from "pkg"'),

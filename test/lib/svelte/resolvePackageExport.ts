@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -9,7 +9,7 @@ import { resolvePackageExport } from '#src/lib/svelte/compile/resolvePackageExpo
 
 const SRC = getCwd()
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // skip patterns -> null, not svelte-only
   {
     fn: async () => {

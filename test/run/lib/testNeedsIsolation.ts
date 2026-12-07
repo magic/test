@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { testNeedsIsolation } from '#src/run/lib/testNeedsIsolation.js'
 
@@ -101,4 +101,4 @@ export default [
     expect: false,
     info: 'returns false for explicit __isolate: false',
   },
-] satisfies TestCase[]
+] satisfies Test[]

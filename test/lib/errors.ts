@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -46,4 +46,4 @@ export default [
     expect: 'Test error message',
     info: 'createError sets message property',
   },
-] satisfies TestCase[]
+] satisfies Test[]

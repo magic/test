@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { prepareTest } from '#src/run/lib/prepareTest.js'
 
@@ -104,4 +104,4 @@ export default [
     },
     info: 'preserves #lib import map paths for components',
   },
-] satisfies TestCase[]
+] satisfies Test[]

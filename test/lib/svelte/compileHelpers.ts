@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import path from 'node:path'
 
@@ -15,7 +15,7 @@ import { CACHE_DIR, getCwd } from '#src/constants.js'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // --- isSvelteFile ---
   { fn: () => isSvelteFile('Button.svelte'), expect: true, info: 'isSvelteFile true for .svelte' },
   { fn: () => isSvelteFile('page.svx'), expect: true, info: 'isSvelteFile true for .svx' },

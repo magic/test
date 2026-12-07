@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test, TestResult } from '#src/types.js'
 
 import log from '@magic/log'
 import is from '@magic/types'
@@ -6,6 +6,7 @@ import is from '@magic/types'
 import { has } from '#lib/has.js'
 import { createStore } from '#lib/store.js'
 import { runSuite } from '#src/run/suite.js'
+import routeProbeSuite, { PROBE_KEY } from './.fixtures/routeProbe.js'
 
 export default [
   {
@@ -78,32 +79,33 @@ export default [
     expect: 2,
   },
   {
-    name: 'runSuite object suite with global-mutating beforeAll restores globals (useWorkers routing)',
+    name: 'runSuite object suite with global-mutating beforeAll routes through the worker and restores globals',
     fn: async () => {
       const store = createStore()
       store.set({ startTime: log.hrtime() })
-      const key = '__MAGIC_TEST_ROUTE_PROBE__'
-      delete (globalThis as Record<PropertyKey, unknown>)[key]
+      delete (globalThis as Record<PropertyKey, unknown>)[PROBE_KEY]
       const result = await runSuite({
         name: 'route-probe',
         parent: 'suite-route1',
-        pkg: 'suite-route1-pkg',
-        tests: {
-          beforeAll: () => {
-            ;(globalThis as Record<PropertyKey, unknown>)[key] = 1
-          },
-          tests: [{ fn: () => 1, expect: 1, name: 'probe-test', pkg: 'p', parent: '' }],
-        },
+        pkg: 'run/.fixtures/routeProbe.ts',
+        tests: routeProbeSuite,
         store,
       })
-      const leaked = (globalThis as Record<PropertyKey, unknown>)[key]
-      delete (globalThis as Record<PropertyKey, unknown>)[key]
-      return { ran: !!result, leaked }
+      const leaked = (globalThis as Record<PropertyKey, unknown>)[PROBE_KEY]
+      delete (globalThis as Record<PropertyKey, unknown>)[PROBE_KEY]
+      const inner = result?.tests?.[0] as TestResult | undefined
+      return { ran: !!result, leaked, innerPass: inner?.pass, fail: result?.fail }
     },
     // The suite mutates a process global in beforeAll, so analyzeSuite sets
     // useWorkers; runTestObject must route it through the isolated
-    // (snapshot/restore) path or the probe would leak into the main thread.
-    expect: (v: { ran: boolean; leaked: unknown }) => v.ran && v.leaked === undefined,
+    // (snapshot/restore) worker path. The worker re-imports the fixture file
+    // and runs probe-test there (passing only if the worker-side beforeAll
+    // ran against the restored snapshot), and the main thread must restore
+    // the global afterwards (leaked === undefined). innerPass/fail catch a
+    // broken worker path — asserting on `ran` alone would let a dead worker
+    // hide behind a green suite.
+    expect: (v: { ran: boolean; leaked: unknown; innerPass?: boolean; fail?: number }) =>
+      v.ran && v.leaked === undefined && v.innerPass === true && v.fail === 0,
   },
   {
     name: 'runSuite handles beforeAll hook',
@@ -257,4 +259,4 @@ export default [
     },
     expect: (v: number | undefined) => is.number(v) && v > 0,
   },
-] satisfies TestCase[]
+] satisfies Test[]

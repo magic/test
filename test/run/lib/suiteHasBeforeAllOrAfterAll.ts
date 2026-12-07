@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { suiteHasBeforeAllOrAfterAll } from '#src/run/lib/suiteHasBeforeAllOrAfterAll.js'
 
@@ -53,4 +53,4 @@ export default [
     expect: false,
     info: 'returns false for array',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { reset } from '#lib/stats/reset.js'
@@ -61,4 +61,4 @@ export default [
     expect: '',
     info: 'multiple resets work correctly',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -10,7 +10,7 @@ import { has } from '#lib/has.js'
 import { getCwd } from '#src/constants.js'
 import { importFileInWorker } from '#src/run/lib/importFileInWorker.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // imports a module with a default export -> returns default
   {
     fn: async () => {

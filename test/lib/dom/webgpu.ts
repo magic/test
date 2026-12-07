@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -465,4 +465,4 @@ export default [
     expect: true,
     info: 'getCurrentTexture() reflects canvas size changes',
   },
-] satisfies TestCase[]
+] satisfies Test[]

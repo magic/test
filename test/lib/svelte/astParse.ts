@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -15,7 +15,7 @@ import {
   clearAstCache,
 } from '#lib/svelte/compile/astParse.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // --- extractImportsSync ---
   {
     fn: () => {

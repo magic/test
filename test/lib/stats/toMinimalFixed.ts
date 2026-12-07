@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { toMinimalFixed } from '#lib/stats/toMinimalFixed.js'
 
@@ -57,4 +57,4 @@ export default [
     expect: 0,
     info: 'rounds small positive numbers',
   },
-] satisfies TestCase[]
+] satisfies Test[]

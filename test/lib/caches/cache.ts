@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdir, writeFile, rm } from 'node:fs/promises'
 import os from 'node:os'
@@ -173,4 +173,4 @@ export default [
     expect: 0,
     info: 'CacheManager works with different generic types',
   },
-] satisfies TestCase[]
+] satisfies Test[]

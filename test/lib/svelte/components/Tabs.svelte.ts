@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { mount, html } from '#src/lib/svelte/index.js'
@@ -90,4 +90,4 @@ export default [
     expect: 'Prop keys must be strings, got symbol',
     info: 'throws when prop key is a symbol',
   },
-] satisfies TestCase[]
+] satisfies Test[]

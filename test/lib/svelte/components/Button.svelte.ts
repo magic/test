@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { html, props } from '#lib/svelte/index.js'
@@ -86,4 +86,4 @@ export default [
     expect: { class: 'btn primary' },
     info: 'props returns button element attributes',
   },
-] satisfies TestCase[]
+] satisfies Test[]

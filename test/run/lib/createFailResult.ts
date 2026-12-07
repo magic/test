@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -93,4 +93,4 @@ export default [
     expect: (e: unknown) => is.arr(e) && String((e as unknown[])[0] || '').includes('Error:'),
     info: 'primitives get wrapped and cleaned to array',
   },
-] satisfies TestCase[]
+] satisfies Test[]

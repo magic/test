@@ -1,9 +1,9 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { executeTest } from '#src/run/lib/executeTest.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // sync function
   {
     fn: () => executeTest(() => 42, 'key'),

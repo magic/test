@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -120,4 +120,4 @@ export default [
       v.ctx1 !== null && v.ctx2 !== null && v.ctx1 !== v.ctx2,
     info: 'different canvases get different contexts',
   },
-] satisfies TestCase[]
+] satisfies Test[]

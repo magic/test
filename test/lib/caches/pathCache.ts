@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import path from 'node:path'
 
@@ -11,7 +11,7 @@ const CWD = process.cwd()
 const existingFile = path.join(CWD, 'package.json')
 const missingFile = path.join(CWD, 'does-not-exist-' + Date.now() + '.txt')
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // statCached for existing file
   {
     fn: async () => {

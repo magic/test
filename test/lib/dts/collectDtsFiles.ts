@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -77,4 +77,4 @@ export default [
     expect: ['deep/nested/d.d.ts'],
     info: 'multiple excludes compose',
   },
-] satisfies TestCase[]
+] satisfies Test[]

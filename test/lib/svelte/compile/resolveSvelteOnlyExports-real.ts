@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -259,4 +259,4 @@ export { utilFn as utilAlias } from './src/dep.js'
       v.noneEmpty === null,
     info: 'buildOnDemandSvelteBarrel emits per-name re-exports and returns null for unresolvable names',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -122,4 +122,4 @@ export default [
     expect: (v: { a: string; b: string }) => v.a === v.b,
     info: 'compileBarrel returns cached result on second call',
   },
-] satisfies TestCase[]
+] satisfies Test[]

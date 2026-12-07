@@ -1,5 +1,5 @@
 import type { DtsCheckResult } from '#lib/dts/typeCheckDts.js'
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -94,4 +94,4 @@ export default [
     expect: (r: DtsCheckResult) => r.filePass && !hasGlobalError(r),
     info: 'tsconfig types: a missing @types package does not break the valid ones',
   },
-] satisfies TestCase[]
+] satisfies Test[]

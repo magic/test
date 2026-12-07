@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import log from '@magic/log'
 import is from '@magic/types'
@@ -72,4 +72,4 @@ export default [
     info: 'Number of test functions is equal to lib functions',
   },
   ...equalities,
-] satisfies TestCase[]
+] satisfies Test[]

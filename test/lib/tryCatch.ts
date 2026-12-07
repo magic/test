@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -39,4 +39,4 @@ export default [
     expect: is.error,
     info: 'can catch async await',
   },
-] satisfies TestCase[]
+] satisfies Test[]

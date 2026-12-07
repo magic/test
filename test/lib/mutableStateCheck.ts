@@ -1,4 +1,4 @@
-import type { TestCase, TestObject, WrappedTest } from '#src/types.js'
+import type { Test, TestObject, WrappedTest } from '#src/types.js'
 
 import fs from '@magic/fs'
 
@@ -374,4 +374,4 @@ export default [
     expect: false,
     info: 'testUsesFixedPorts handles object without tests property',
   },
-] satisfies TestCase[]
+] satisfies Test[]

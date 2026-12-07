@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -1383,4 +1383,4 @@ export default [
     expect: true,
     info: 'not.matches returns true for null',
   },
-] satisfies TestCase[]
+] satisfies Test[]

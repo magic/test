@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -62,4 +62,4 @@ export default [
     expect: is.undefined,
     info: 'returns undefined when all args are null/undefined',
   },
-] satisfies TestCase[]
+] satisfies Test[]

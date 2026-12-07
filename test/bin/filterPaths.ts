@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -95,5 +95,5 @@ export default {
       expect: expectError('does not support .d.ts'),
       info: '.d.ts files are rejected',
     },
-  ] satisfies TestCase[],
+  ] satisfies Test[],
 }

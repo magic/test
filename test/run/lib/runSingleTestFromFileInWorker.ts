@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 import type { WrappedTest } from '#src/types.js'
 
 import { has } from '#lib/has.js'
@@ -12,7 +12,7 @@ const mkTest = (name: string, fn: () => unknown, expect: unknown): WrappedTest =
   parent: '@magic/test',
 })
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // array format, valid index
   {
     fn: async () => {

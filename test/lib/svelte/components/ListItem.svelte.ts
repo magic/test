@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { html } from '#lib/svelte/index.js'
@@ -71,4 +71,4 @@ export default [
     expect: has.string('Long Text Here'),
     info: 'renders long item text',
   },
-] satisfies TestCase[]
+] satisfies Test[]

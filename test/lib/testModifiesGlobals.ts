@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { testModifiesGlobals, suiteModifiesGlobals } from '#lib/globalCheck.js'
 import {
@@ -287,4 +287,4 @@ export default [
     expect: false,
     info: 'detects fs imports for shared files check',
   },
-] satisfies TestCase[]
+] satisfies Test[]

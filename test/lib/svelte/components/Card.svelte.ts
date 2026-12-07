@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { html } from '#lib/svelte/index.js'
@@ -55,4 +55,4 @@ export default [
     expect: has.string('Custom Content Card'),
     info: 'renders card title correctly',
   },
-] satisfies TestCase[]
+] satisfies Test[]

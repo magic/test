@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { withSvelteKitStore } from '#lib/sveltekit.js'
 
@@ -53,4 +53,4 @@ export default [
     expect: (v: { res: unknown; arg: object }) => v.res === v.arg,
     info: 'no-op: identity of returned value preserved',
   },
-] satisfies TestCase[]
+] satisfies Test[]

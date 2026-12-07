@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import {
   GREATEST_LOWER_BOUND,
@@ -38,4 +38,4 @@ export default [
     }),
     info: 'sourcemap position helpers are exported as functions',
   },
-] satisfies TestCase[]
+] satisfies Test[]

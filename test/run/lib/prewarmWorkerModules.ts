@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import path from 'node:path'
 
@@ -90,4 +90,4 @@ export default [
     expect: true,
     info: 'ignores non-object nodes without component refs',
   },
-] satisfies TestCase[]
+] satisfies Test[]

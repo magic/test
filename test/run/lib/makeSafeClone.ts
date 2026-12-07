@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -257,4 +257,4 @@ export default [
     expect: has.properties({ isPlain: true, val: 1, methodDropped: true }),
     info: 'class instances become plain objects (prototype methods dropped)',
   },
-] satisfies TestCase[]
+] satisfies Test[]

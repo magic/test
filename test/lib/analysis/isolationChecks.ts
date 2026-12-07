@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import os from 'node:os'
@@ -28,7 +28,7 @@ const withTempFile = async (
   }
 }
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // --- testUsesFixedPorts ---
   {
     fn: () => testUsesFixedPorts([{ fn: () => {} }]),

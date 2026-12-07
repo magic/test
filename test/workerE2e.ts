@@ -7,7 +7,7 @@
  * test/workerDeath.ts) and asserted on via exit code + printed report.
  * -------------------------------------------------------------------------- */
 
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -279,4 +279,4 @@ export default [
       !r.timedOut && r.code === 0 && r.out.includes('Ran 1 test') && r.ms < 25000 * r.scale,
     info: 'a leaked fire-and-forget timer does not stall the exit — the child reports and exits well under the 30s backstop',
   },
-] satisfies TestCase[]
+] satisfies Test[]

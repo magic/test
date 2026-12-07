@@ -1,8 +1,8 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { getTestKey } from '#lib/getTestKey.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // No arguments
   {
     fn: () => getTestKey(),

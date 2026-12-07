@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { withTimeout } from '#src/run/lib/withTimeout.js'
@@ -66,4 +66,4 @@ export default [
     expect: has.string('fail'),
     info: 'propagates rejection when no timeout',
   },
-] satisfies TestCase[]
+] satisfies Test[]

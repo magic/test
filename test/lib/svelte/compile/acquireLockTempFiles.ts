@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -103,5 +103,5 @@ export default {
       ],
       info: 'writeTempFile dedups concurrent writes for the same source',
     },
-  ] satisfies TestCase[],
+  ] satisfies Test[],
 }

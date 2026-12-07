@@ -1,6 +1,6 @@
 const key = `before-${new Date().getTime() + Math.random() * 1000}` as const
 
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 export default [
   {
@@ -42,4 +42,4 @@ export default [
     fn: () => (globalThis as Record<string, unknown>)[key],
     expect: undefined,
   },
-] satisfies TestCase[]
+] satisfies Test[]

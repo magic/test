@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { html } from '#lib/svelte/index.js'
@@ -62,4 +62,4 @@ export default [
     expect: '<!---->',
     info: 'does not render title when modal is closed',
   },
-] satisfies TestCase[]
+] satisfies Test[]

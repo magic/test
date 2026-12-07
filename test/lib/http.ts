@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -142,4 +142,4 @@ export default [
     expect: is.function,
     info: 'http.post is a function',
   },
-] satisfies TestCase[]
+] satisfies Test[]

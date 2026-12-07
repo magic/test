@@ -1,5 +1,4 @@
 import type { Test } from '#src/types.js'
-import type { TestCase } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -201,4 +200,4 @@ export default [
     expect: (v: { fn: unknown }[]) => v.some(r => r.fn === false),
     info: 'returns false when function predicate fails',
   },
-] satisfies TestCase[]
+] satisfies Test[]

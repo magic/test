@@ -1,5 +1,5 @@
 import type { V8ScriptCoverage, RawSourceMap } from '#lib/coverage/types.js'
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -188,4 +188,4 @@ export default [
     expect: has.properties({ all: false, s: has.property('0', 5) }),
     info: 'mergeFileCoverage ignores empty report when real coverage exists',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,10 +1,10 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
 import { stringify } from '#lib/stringify.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // Test basic string handling
   {
     fn: () => stringify('hello'),

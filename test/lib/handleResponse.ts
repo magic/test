@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -71,7 +71,7 @@ const describeError = (o: Outcome) => ({
   value: o.value,
 })
 
-const handleResponseTests: TestCase[] = [
+const handleResponseTests: Test[] = [
   {
     fn: async () => {
       const res = makeRes({ statusCode: 200, headers: { 'content-type': 'application/json' } })

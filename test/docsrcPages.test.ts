@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { is } from '#src/index.js'
 
@@ -34,4 +34,4 @@ export default [
       is.len.eq(7)(pages) && pages.every(p => p.viewIsFn && is.gt(p.elementCount, 0)),
     info: 'Executes each docsrc page View and ensures a non-empty result array',
   },
-] satisfies TestCase[]
+] satisfies Test[]

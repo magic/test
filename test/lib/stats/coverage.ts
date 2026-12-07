@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -97,4 +97,4 @@ export default [
     expect: true,
     info: 'the returned report is the full table (non-empty, summary rows present)',
   },
-] satisfies TestCase[]
+] satisfies Test[]

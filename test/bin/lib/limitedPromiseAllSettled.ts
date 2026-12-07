@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -134,4 +134,4 @@ export default [
     expect: ['fulfilled', 'fulfilled'],
     info: 'limit > items processes all immediately',
   },
-] satisfies TestCase[]
+] satisfies Test[]

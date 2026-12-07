@@ -1,4 +1,4 @@
-import type { TestResult, TestCase } from '#src/types.js'
+import type { TestResult, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { handleWorkerError } from '#src/run/lib/handleWorkerError.js'
@@ -57,4 +57,4 @@ export default [
     expect: false,
     info: 'handles non-Error argument',
   },
-] satisfies TestCase[]
+] satisfies Test[]

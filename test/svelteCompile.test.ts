@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { is } from '#src/index.js'
 import { compileSvelte } from '#src/lib/svelte/compile/compileSvelte.js'
@@ -9,4 +9,4 @@ export default [
     expect: is.fn,
     info: 'compileSvelte is a function',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase, TestBeforeHook, TestAfterHook } from '#src/types.js'
+import type { Test, TestBeforeHook, TestAfterHook } from '#src/types.js'
 
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -253,4 +253,4 @@ export default [
     expect: 0,
     info: 'scanDir adds nothing for a missing directory',
   },
-] satisfies TestCase[]
+] satisfies Test[]

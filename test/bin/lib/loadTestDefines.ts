@@ -2,7 +2,7 @@
 // and relies on process.cwd(). These tests require complex setup.
 // For now, we test the function exists and returns expected types.
 
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -130,4 +130,4 @@ export default [
       is.objectNative(v.result) && Object.keys(v.result as object).length === 0 && v.warned,
     info: 'loadTestDefines warns and returns {} when the defines file fails to import',
   },
-] satisfies TestCase[]
+] satisfies Test[]

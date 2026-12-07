@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -170,5 +170,5 @@ export default {
       expect: (v: { hasComponent: boolean; cleanedUp: boolean }) => v.hasComponent && v.cleanedUp,
       info: 'compileBarrel recompiles when pending wrapper is missing and cleans up the entry',
     },
-  ] satisfies TestCase[],
+  ] satisfies Test[],
 }

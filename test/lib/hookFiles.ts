@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import {
   BEFORE_ALL_KEYS,
@@ -123,4 +123,4 @@ export default [
     expect: true,
     info: 'every AFTER_ALL_KEY basename is recognized by isAfterAllFile',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -84,4 +84,4 @@ export default [
     expect: 3,
     info: 'Multiple unique shards used',
   },
-] satisfies TestCase[]
+] satisfies Test[]

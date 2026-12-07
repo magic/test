@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { is } from '#src/index.js'
@@ -68,4 +68,4 @@ export default [
     expect: true,
     info: 'initWebGPU runs without error',
   },
-] satisfies TestCase[]
+] satisfies Test[]

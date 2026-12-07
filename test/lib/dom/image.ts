@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { initGlobals } from '#lib/dom/globals.js'
 import { parsePngDimensions, createImagePolyfill } from '#lib/dom/image.js'
@@ -180,4 +180,4 @@ export default [
     expect: 'no-throw',
     info: 'polyfilled image addEventListener is a safe no-op',
   },
-] satisfies TestCase[]
+] satisfies Test[]

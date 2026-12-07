@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { getWorkerPool } from '#lib/workerPool.js'
@@ -52,4 +52,4 @@ export default [
     }),
     info: 'pool rejects new tasks once the wait queue hits MAX_QUEUE_SIZE',
   },
-] satisfies TestCase[]
+] satisfies Test[]

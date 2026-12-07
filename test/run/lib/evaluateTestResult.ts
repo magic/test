@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { evaluateTestResult } from '#src/run/lib/evaluateTestResult.js'
 
@@ -73,4 +73,4 @@ export default [
     expect: false,
     info: 'handles promise expectation (strict equality fails)',
   },
-] satisfies TestCase[]
+] satisfies Test[]

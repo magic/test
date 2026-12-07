@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -23,4 +23,4 @@ export default [
     expect: has.properties({ js: is.str }),
     info: 'compileSvelte compiles a simple .svelte file and returns a js string',
   },
-] satisfies TestCase[]
+] satisfies Test[]

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import {
   functionModifiesGlobals,
@@ -6,7 +6,7 @@ import {
   suiteModifiesGlobals,
 } from '#lib/globalCheck.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // Test function with globalThis
   {
     fn: () =>

@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { DEFAULT_TEST_TIMEOUT } from '#src/constants.js'
 import { getTestTimeout } from '#src/run/lib/getTestTimeout.js'
@@ -81,4 +81,4 @@ export default [
     expect: (v: { after: number; restored: boolean }) => v.after === 1 && v.restored,
     info: 'withEnv restores the ambient MAGIC_TEST_TIMEOUT',
   },
-] satisfies TestCase[]
+] satisfies Test[]

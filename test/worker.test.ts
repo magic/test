@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { Worker } from 'node:worker_threads'
 
@@ -11,4 +11,4 @@ export default [
     expect: 0,
     info: 'spawns a worker and waits for a clean exit (code 0)',
   },
-] satisfies TestCase[]
+] satisfies Test[]

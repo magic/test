@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -55,4 +55,4 @@ export default [
     expect: has.property('afterAllCleanup', is.fn),
     info: 'returns empty cleanup for undefined',
   },
-] satisfies TestCase[]
+] satisfies Test[]

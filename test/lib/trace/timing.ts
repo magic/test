@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -16,7 +16,7 @@ import {
   getTraceData,
 } from '#lib/trace/timing.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // tracing disabled by default (unless TEST_TRACE=1)
   {
     fn: () => {

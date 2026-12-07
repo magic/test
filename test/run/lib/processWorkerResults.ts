@@ -1,5 +1,5 @@
 import type { TestResult } from '#src/types.js'
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -62,4 +62,4 @@ export default [
     expect: is.len.eq(2),
     info: 'handles results with afterCleanupError and afterError',
   },
-] satisfies TestCase[]
+] satisfies Test[]

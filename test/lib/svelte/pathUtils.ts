@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import path from 'node:path'
 
@@ -23,7 +23,7 @@ const buttonJsPath = path.join(
   'Button.js',
 )
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // isSkipPattern
   { fn: () => isSkipPattern(''), expect: true, info: 'isSkipPattern empty string' },
   { fn: () => isSkipPattern('./relative.js'), expect: true, info: 'isSkipPattern ./relative' },

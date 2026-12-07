@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { buildUnitCommand } from '#src/bin/t.js'
 
@@ -112,4 +112,4 @@ export default [
       Boolean(v.coverage),
     info: 'native coverage mode: other packages use node_modules bin',
   },
-] satisfies TestCase[]
+] satisfies Test[]

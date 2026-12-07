@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -422,4 +422,4 @@ export { default as Delta } from './Delta.svelte'`,
     expect: is.arr,
     info: 'extractNamedImportsFromCode tolerates unparseable code',
   },
-] satisfies TestCase[]
+] satisfies Test[]

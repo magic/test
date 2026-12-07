@@ -1,8 +1,8 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { curry } from '#lib/curry.js'
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // curry with function as first argument, one pre-filled arg
   {
     fn: () => {

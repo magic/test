@@ -9,7 +9,7 @@
  * report, and bounded wall time.
  * -------------------------------------------------------------------------- */
 
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -288,4 +288,4 @@ process.exit(0)
       result.code === 0 && result.out.includes('OK'),
     info: 'remote fetch bounded: non-responding http module times out with a clear error (was: hang)',
   },
-] satisfies TestCase[]
+] satisfies Test[]

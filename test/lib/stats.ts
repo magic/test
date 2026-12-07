@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -19,4 +19,4 @@ export default [
     expect: is.deep.equal(stats.info),
     info: 'lib.stats.info and stats.info are the same export',
   },
-] satisfies TestCase[]
+] satisfies Test[]

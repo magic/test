@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -214,4 +214,4 @@ export default [
     expect: { sameReference: true, length: 1 },
     info: 'parseTsConfig caches parsed aliases per root directory',
   },
-] satisfies TestCase[]
+] satisfies Test[]

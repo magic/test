@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { flushSync } from 'svelte'
 
@@ -93,4 +93,4 @@ export default [
     expect: 'changed',
     info: 'changed state reflects current state',
   },
-] satisfies TestCase[]
+] satisfies Test[]

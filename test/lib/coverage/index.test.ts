@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { buildCoverageMap } from '#lib/coverage/index.js'
 import { is } from '#src/index.js'
@@ -16,4 +16,4 @@ export default [
     expect: (map: unknown) => is.instance(map, Map),
     info: 'buildCoverageMap resolves to a coverage Map',
   },
-] satisfies TestCase[]
+] satisfies Test[]

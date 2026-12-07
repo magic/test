@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 export default [
   {
@@ -36,4 +36,4 @@ export default [
     expect: undefined,
     info: 'undefined constant',
   },
-] satisfies TestCase[]
+] satisfies Test[]

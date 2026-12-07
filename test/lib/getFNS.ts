@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { getFNS } from '#lib/getFNS.js'
 
@@ -53,4 +53,4 @@ export default [
     expect: ['fn1', 'fn2'],
     info: 'handles extra whitespace',
   },
-] satisfies TestCase[]
+] satisfies Test[]

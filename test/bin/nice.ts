@@ -1,5 +1,5 @@
 import type { UnitCommand } from '#src/bin/t.js'
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import {
   getEffectiveNice,
@@ -30,7 +30,7 @@ const withEnv = async (value: string | undefined, fn: () => number | UnitCommand
   }
 }
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   {
     fn: () => withEnv(undefined, () => getEffectiveNice()),
     expect: 10,

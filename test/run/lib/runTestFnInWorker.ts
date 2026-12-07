@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 import type { WrappedTest } from '#src/types.js'
 
 import is from '@magic/types'
@@ -14,7 +14,7 @@ const makeTest = (overrides: Partial<WrappedTest> = {}): WrappedTest =>
     ...overrides,
   }) as WrappedTest
 
-const tests: TestCase[] = [
+export default [
   // fn that passes
   {
     fn: async () => {
@@ -302,6 +302,4 @@ const tests: TestCase[] = [
       v.r.pass === true && v.html.includes('btn danger'),
     info: 'component test in worker renders with props',
   },
-]
-
-export default tests
+] satisfies Test[]

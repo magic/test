@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { html, createSnippet } from '#lib/svelte/index.js'
@@ -114,4 +114,4 @@ export default [
     expect: (v: { html: string; disabled: boolean }) => v.html.includes('btn') && !v.disabled,
     info: 'handles undefined props for both variant and disabled',
   },
-] satisfies TestCase[]
+] satisfies Test[]

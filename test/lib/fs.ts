@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { tryStat } from '#lib/fs.js'
 
@@ -27,4 +27,4 @@ export default [
     expect: (v: unknown) => v !== null,
     info: 'tryStat returns stat for existing directory',
   },
-] satisfies TestCase[]
+] satisfies Test[]

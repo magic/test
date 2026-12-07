@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { env } from '#lib/env.js'
 
@@ -156,4 +156,4 @@ export default [
     expect: false,
     info: 'isTimingEnabled returns false without flag or env',
   },
-] satisfies TestCase[]
+] satisfies Test[]

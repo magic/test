@@ -1,5 +1,5 @@
 import type { Worker } from 'node:worker_threads'
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -137,4 +137,4 @@ export default [
     expect: true,
     info: 'drainIsolationWorkers resolves true when no terminations are pending',
   },
-] satisfies TestCase[]
+] satisfies Test[]

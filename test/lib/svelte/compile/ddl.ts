@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import os from 'node:os'
 
@@ -10,32 +10,42 @@ import {
   ddlInitWatchdog,
 } from '#lib/svelte/compile/ddl.js'
 
-// The ddl helpers only act when MAGIC_TEST_DDL is set, and they write through
-// process._rawDebug and a shared globalThis.__DDL map. Tests in one file run in
-// parallel and share the process (env + _rawDebug) and globalThis, so each test
-// must set its own state defensively and never delete the shared __DDL object
-// (only its own keys), otherwise a sibling test's teardown wipes another
-// test's entries mid-flight.
+// The ddl helpers only act when MAGIC_TEST_DDL is set. `ddl` logs through
+// @magic/log (console.log) and the hold/release pair maintains a shared
+// globalThis.__DDL map. The watchdog interval no longer writes anything —
+// the old [DDL-hb] heartbeat and [DDL-waiting] pending-wait dump were
+// removed, so it only runs silently while holds exist.
 //
-// Cross-suite hazard: the 5s watchdog holds globalThis.__DDL while other
+// The env mutation lives in the `withEnv` helper below, NOT in any test fn
+// source — source-level global detection therefore cannot see it, so every
+// test is flagged `__isolate: true`: the runner routes them to an isolated
+// worker batch, where process.env is a private copy, so MAGIC_TEST_DDL never
+// leaks into sibling suites on the main thread (the old [DDL] noise in
+// parallel svelte-compile tests).
+//
+// In the shared worker the tests run sequentially, but each still sets its
+// own state defensively and never deletes the shared __DDL object (only its
+// own keys). Captures pass sibling output through and filter for the test's
+// own messages, so shared console.log traffic can't pollute expectations.
+//
+// Cross-suite hazard: the watchdog holds globalThis.__DDL while other
 // isolated main-thread tests run their snapshot/restore cycles. __DDL is in
 // the isolation skipProps list, so a sibling restore can no longer delete it
 // mid-test (the rare "waiting: false" flake). Covered by the "restore does
 // not delete a __DDL created after the snapshot" test in test/run/isolation.ts.
-type ProcWithDebug = { _rawDebug: unknown }
-const proc = process as unknown as ProcWithDebug
 
 const withEnv = async <T>(
-  fn: (capture: string[], stub: (m: string) => void) => Promise<T>,
+  fn: (capture: string[], stub: (...args: unknown[]) => void) => Promise<T>,
 ): Promise<T> => {
   const savedEnv = process.env.MAGIC_TEST_DDL
-  const savedDebug = proc._rawDebug
+  const savedLog = console.log
   const capture: string[] = []
-  const stub = (m: string) => {
-    capture.push(String(m))
+  const stub = (...args: unknown[]) => {
+    capture.push(args.map(String).join(' '))
+    savedLog(...args)
   }
   process.env.MAGIC_TEST_DDL = '1'
-  proc._rawDebug = stub
+  console.log = stub as typeof console.log
   try {
     return await fn(capture, stub)
   } finally {
@@ -44,7 +54,7 @@ const withEnv = async <T>(
     } else {
       process.env.MAGIC_TEST_DDL = savedEnv
     }
-    proc._rawDebug = savedDebug
+    console.log = savedLog
   }
 }
 
@@ -55,28 +65,29 @@ const dropKey = (key: string) => {
 
 export default [
   {
-    fn: () => withEnv(async capture => ddl('hello') ?? capture),
+    fn: () =>
+      withEnv(async capture => {
+        ddl('hello')
+        return capture.filter(m => m.includes('[DDL] hello'))
+      }),
     expect: ['[DDL] hello'],
-    info: 'ddl writes a prefixed message via _rawDebug when MAGIC_TEST_DDL is set',
+    __isolate: true,
+    info: 'ddl logs a prefixed message via @magic/log when MAGIC_TEST_DDL is set',
   },
   {
     fn: () =>
-      withEnv(async () => {
+      withEnv(async capture => {
         const saved = process.env.MAGIC_TEST_DDL
         delete process.env.MAGIC_TEST_DDL
-        const debug = proc._rawDebug
-        proc._rawDebug = () => {
-          throw new Error('should not be called')
-        }
         try {
           ddl('silent')
-          return 'no-throw'
+          return capture.filter(m => m.includes('[DDL] silent')).length
         } finally {
-          proc._rawDebug = debug
           process.env.MAGIC_TEST_DDL = saved
         }
       }),
-    expect: 'no-throw',
+    expect: 0,
+    __isolate: true,
     info: 'ddl is a no-op when MAGIC_TEST_DDL is unset',
   },
   {
@@ -94,6 +105,7 @@ export default [
         }
       }),
     expect: { a: ['w1', 'w2'], b: ['w3'] },
+    __isolate: true,
     info: 'ddlHold accumulates waiters per key on the process DDL map',
   },
   {
@@ -112,11 +124,13 @@ export default [
         }
       }),
     expect: { remaining: ['w2'], keyRemovedAfterLastRelease: true },
+    __isolate: true,
     info: 'ddlRelease removes a waiter and drops the key once empty',
   },
   {
     fn: () => withEnv(async () => (ddlRelease('missing', 'w'), 'no-throw')),
     expect: 'no-throw',
+    __isolate: true,
     info: 'ddlRelease tolerates unknown keys',
   },
   {
@@ -134,51 +148,44 @@ export default [
         }
       }),
     expect: 'no-throw',
+    __isolate: true,
     info: 'ddlInitWatchdog does nothing when MAGIC_TEST_DDL is unset',
   },
   {
     fn: () =>
       withEnv(async (capture, stub) => {
         ddlHold('stuck', 'holder')
-        ddlInitWatchdog()
-        // Wait for the dump with a deadline far beyond one 5s interval. The
-        // interval is unref'd, so a tick whose deadline expires while the main
-        // thread is blocked by other parallel suites (coverage runs starve it
-        // for seconds at a time) only runs when the loop next turns — a rigid
-        // 5.6s window lapsed before the overdue tick could fire and the test
-        // failed. A single tick can also be lost if a sibling restores
-        // _rawDebug at its exact instant; the next interval retries it. On a
-        // busy machine siblings (and the whole run) run many times longer,
-        // so the deadline scales with the load. A genuinely broken watchdog
-        // still fails via the runner's per-test timeout.
-        const scale = (os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 12 : 1
-        const start = Date.now()
-        while (Date.now() - start < 25_000 * scale) {
-          if (
-            capture.some(m => m.includes('[DDL-hb]')) &&
-            capture.some(m => m.includes('stuck <- holder'))
-          ) {
-            break
-          }
-          // Parallel sibling tests restore env/_rawDebug as they finish, so
-          // re-assert ours every tick. No test deletes the __DDL object, so the
-          // held key survives to the 5s interval.
-          process.env.MAGIC_TEST_DDL = '1'
-          proc._rawDebug = stub
-          ddlHold('stuck', 'holder')
-          await new Promise(r => setTimeout(r, 200))
-        }
         try {
+          ddlInitWatchdog()
+          // The watchdog no longer writes the old [DDL-hb] heartbeat or a
+          // [DDL-waiting] dump: wait past several 1s interval ticks and assert
+          // nothing watchdog-related was logged. A tick whose deadline expires
+          // while the main thread is blocked by other parallel suites only
+          // runs when the loop next turns (coverage runs starve it), so the
+          // deadline scales with the load — the silence must hold across the
+          // ticks that do fire. A regression that restores watchdog logging
+          // is caught by the first tick that lands in the window.
+          const scale = (os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 3 : 1
+          const start = Date.now()
+          while (Date.now() - start < 3_000 * scale) {
+            // Parallel sibling tests restore env/console.log as they finish,
+            // so re-assert ours every tick. No test deletes the __DDL object,
+            // so the held key survives to the interval.
+            process.env.MAGIC_TEST_DDL = '1'
+            console.log = stub as typeof console.log
+            await new Promise(r => setTimeout(r, 100))
+          }
           return {
             heartbeat: capture.some(m => m.includes('[DDL-hb]')),
-            waiting: capture.some(m => m.includes('stuck <- holder')),
+            waiting: capture.some(m => m.includes('[DDL-waiting]')),
           }
         } finally {
           ddlClearWatchdog()
           dropKey('stuck')
         }
       }),
-    expect: { heartbeat: true, waiting: true },
-    info: 'ddlInitWatchdog dumps pending waits on the 5s watchdog interval',
+    expect: { heartbeat: false, waiting: false },
+    __isolate: true,
+    info: 'the watchdog is silent: no [DDL-hb] heartbeat or [DDL-waiting] dump is logged',
   },
-] satisfies TestCase[]
+] satisfies Test[]

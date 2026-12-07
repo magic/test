@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { globToRegExp } from '#lib/coverage/filter.js'
 import { has } from '#lib/has.js'
@@ -31,4 +31,4 @@ export default [
     }),
     info: 'globToRegExp honors literal path prefixes',
   },
-] satisfies TestCase[]
+] satisfies Test[]

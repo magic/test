@@ -1,4 +1,4 @@
-import type { TestCase, TestResult } from '#src/types.js'
+import type { Test, TestResult } from '#src/types.js'
 
 import { is } from '@magic/types'
 
@@ -179,4 +179,4 @@ export default [
     },
     expect: 'actual',
   },
-] satisfies TestCase[]
+] satisfies Test[]

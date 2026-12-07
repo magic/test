@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import log from '@magic/log'
 
@@ -164,4 +164,4 @@ export default [
     expect: { threw: true, exitCode: 1 },
     info: 'handleError(Error) logs and exits 1',
   },
-] satisfies TestCase[]
+] satisfies Test[]

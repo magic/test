@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { flushSync } from 'svelte'
 
@@ -123,4 +123,4 @@ export default [
     expect: 'large',
     info: 'large class appears when count exceeds 5',
   },
-] satisfies TestCase[]
+] satisfies Test[]

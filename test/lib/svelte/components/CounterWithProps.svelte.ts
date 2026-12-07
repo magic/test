@@ -1,4 +1,4 @@
-import type { TestContext, TestCase } from '#src/types.js'
+import type { TestContext, Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { html, tick } from '#lib/svelte/index.js'
@@ -94,4 +94,4 @@ export default [
     expect: has.properties({ count: 0, html: has.string('+1', '-1') }),
     info: 'uses default initial of 0 when not provided',
   },
-] satisfies TestCase[]
+] satisfies Test[]

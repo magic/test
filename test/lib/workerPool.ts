@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import {
@@ -15,7 +15,7 @@ import * as reexported from '#src/run/lib/getWorkerPool.js'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-const tests: TestCase[] = [
+const tests: Test[] = [
   // override parameter
   {
     fn: () => getEffectiveWorkerLimit(3),

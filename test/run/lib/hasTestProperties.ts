@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { hasTestProperties } from '#src/run/lib/hasTestProperties.js'
 
@@ -53,4 +53,4 @@ export default [
     expect: false,
     info: 'returns false for function',
   },
-] satisfies TestCase[]
+] satisfies Test[]

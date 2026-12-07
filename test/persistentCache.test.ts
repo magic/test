@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
 import { is } from '#src/index.js'
@@ -53,4 +53,4 @@ export default [
     }),
     info: 'getCacheRelPath anchors outside files and maps .svelte to .svelte.js; getCacheDir returns CACHE_DIR',
   },
-] satisfies TestCase[]
+] satisfies Test[]

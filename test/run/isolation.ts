@@ -1,4 +1,4 @@
-import type { TestCase } from '#src/types.js'
+import type { Test } from '#src/types.js'
 
 import is from '@magic/types'
 
@@ -340,4 +340,4 @@ export default [
     expect: has.properties({ snapshotted: false, cleared: 1, fired: false }),
     info: 'the DOM timer state is not snapshotted; scopes keep working after a restore',
   },
-] satisfies TestCase[]
+] satisfies Test[]
