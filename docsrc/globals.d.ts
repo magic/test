@@ -22,3 +22,7 @@ declare const li: MagicView
 declare const Pre: MagicView
 declare const Link: MagicView
 declare const GitBadges: MagicView
+declare const table: MagicView
+declare const tr: MagicView
+declare const th: MagicView
+declare const td: MagicView

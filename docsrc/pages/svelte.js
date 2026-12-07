@@ -58,7 +58,7 @@ export default [
     li('media: play, pause, ended, volumeChange'),
     li('animation: animationStart, animationEnd, animationIteration, transitionEnd'),
     li(
-      'other: resize(target, w, h), scroll(target, x, y), checked, fireEvent, trigger(target, eventType, options?)',
+      'other: resize(target), scroll(target, x, y), checked, fireEvent, trigger(target, eventType, options?)',
     ),
   ]),
 
@@ -115,7 +115,7 @@ export default [
   p('and in the test:'),
 
   Pre(`
-import { mount } from '@magic/test'
+import { mount } from '@magic/test/svelte'
 
 export default [
   {

@@ -8,7 +8,7 @@ export const View = () => [
 
   Pre(`
 export default [
-  // This test runs in isolation from others
+  // local state is naturally isolated — no isolation needed
   {
     fn: () => {
       const state = { counter: 0 }
@@ -16,31 +16,48 @@ export default [
       return state.counter
     },
     expect: 1,
-    info: 'isolated test with local state',
+    info: 'test with local state',
   },
 ]
 `),
 
   h2({ id: 'isolate' }, '__isolate'),
 
-  p('Global Isolation Mode:'),
+  p(['__isolate is a **per-test property** (on the test object, not a file-level export).']),
 
   p([
-    'By default, tests in the same file share global state.',
-    ' To enable strict isolation where each test gets a fresh environment,',
-    ' add the __isolate export at the top of your test file:',
+    'The runner wraps the test in a globalThis snapshot/restore cycle:',
+    ' globals the test sets are removed afterwards and the test sees the state',
+    ' from before it ran. Component tests (component: property) are isolated automatically.',
   ]),
 
   Pre(`
-export const __isolate = true
-
-export default [
-  { fn: () => (global.test = 1), expect: 1 },
-  { fn: () => global.test === undefined, expect: true, info: 'fresh global state' },
-]
+export default {
+  // suites with hooks run their tests sequentially, so each
+  // __isolate test really starts from a fresh global state
+  beforeEach: () => {},
+  tests: [
+    { fn: () => (global.test = 1), expect: 1, __isolate: true },
+    { fn: () => global.test === undefined, expect: true, info: 'fresh global state', __isolate: true },
+  ],
+}
 `),
 
-  p(['each test starts with fresh globals.']),
+  p([
+    'note: a plain array suite runs its tests concurrently — a sibling that snapshots',
+    ' after another synchronous test set a global still sees it. when your tests depend',
+    ' on fresh globals, give the suite a beforeEach/afterEach hook (sequential execution)',
+    ' or rely on worker isolation (see Worker reuse).',
+  ]),
+
+  h2({ id: 'worker-reuse' }, 'Worker reuse'),
+
+  p([
+    'a file’s isolated tests run sequentially in one shared worker by default:',
+    ' the imported module graph (the expensive part) is shared, but tests in a batch',
+    ' share module-level state. set MAGIC_TEST_WORKER_REUSE=0 to force one fresh',
+    ' worker per test (full per-test isolation).',
+  ]),
 
   h2({}, 'Programmatic Detection'),
 

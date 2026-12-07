@@ -55,7 +55,7 @@ t
     li(
       '-f, --filter, --files N - Run only tests under the given test/ file(s) and/or dir(s), repeatable',
     ),
-    li('--shards N - Total number of shards to split tests across'),
+    li('--shards N (alias: --shard-count) - Total number of shards to split tests across'),
     li('--shard-id N - Shard ID (0-indexed) to run'),
     li('--error-length N - Max length for error strings (default 70, 0 = no limit)'),
     li('--timeout N - Test timeout in ms (default: 30000)'),

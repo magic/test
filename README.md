@@ -122,20 +122,17 @@ export default [
 
 edit package.json:
 
-```json5
+```json
 {
   "scripts": {
-    "test": "t -p", // quick test, only failing tests log
-    "coverage": "t", // get full test output and coverage reports
+    "test": "t -p",
+    "coverage": "t"
   }
 }
-
-repeated for easy copy pasting (without comments):
-  "scripts": {
-    "test": "t -p",
-    "coverage": "t",
-  }
 ```
+
+`t -p` runs the tests quick, only failing tests log. `t` gets full test
+output and coverage reports.
 
 run the tests:
 
@@ -244,6 +241,14 @@ if test/lib/index.js exists, no other files from that subdirectory will be loade
 
 ##### <a name="tests"></a>single test, literal value, function or promise
 
+a test is a single object with `fn` and (optionally) `expect`. test files
+normally export an **array** of such objects (see [multiple tests](#tests-multiple)).
+the `export default { ... }` examples below show the single-test mechanics —
+a file can also export one test object directly, but that is a debugging
+convenience: such a file only runs when selected with the `FN` env var
+(e.g. `FN=/yourFile.js t -p`), and the object's `fn` must be a function
+(literal values like `fn: true` only work as array elements).
+
 ```javascript
 export default { fn: true, expect: true, info: 'expect true to be true' }
 
@@ -265,7 +270,7 @@ export default { fn: true, expect: new Promise(r => r(true)), info: 'expect true
 // callback functions can be tested easily too:
 import { promise } from '@magic/test'
 const fnWithCallback = (err, arg, cb) => cb(err, arg)
-export default { fn: promise(fnWithCallback(null, 'arg', (e, a) => a)), expect: 'arg' }
+export default { fn: promise(cb => fnWithCallback(null, 'arg', cb)), expect: 'arg' }
 ```
 
 ###### <a name="tests-types"></a> testing types
@@ -418,14 +423,14 @@ export default [
 
 ##### <a name="tests-runs"></a>running tests multiple times
 
-Use the `runs` property to run a test multiple times:
+Use the `runs` property to run a test multiple times (each run re-invokes `fn` when it is a function):
 
 ```javascript
 import { is } from '@magic/test'
 
 export default [
   {
-    fn: Math.random(),
+    fn: () => Math.random(),
     expect: is.number,
     runs: 5,
     info: 'runs the test 5 times and expects all returns to be numbers',
@@ -456,7 +461,7 @@ export default [
 
 ##### <a name="tests-hooks"></a>run functions before and/or after individual tests
 
-Since before and after usually set up globals, all tests with before/after properties will be run in a worker to make sure they do not pollute the globals
+Since before and after usually set up globals, the runner isolates tests with before/after properties so they do not pollute the globals of other tests: suites detected as modifying globals or imported module state run those tests in a worker; all other suites run them sequentially on the main thread, with a globalThis snapshot taken before and restored after each test.
 
 ```javascript
 const after = () => {
@@ -483,7 +488,7 @@ export default [
 
 ##### <a name="tests-suite-hooks"></a><a name="tests-each-hooks"></a>run functions before and/or after a suite of tests
 
-Suites that use beforeAll, afterAll, beforeEach or afterEach will run in a worker to make sure we do not pollute globals for other suites.
+Suites that use beforeAll, afterAll, beforeEach or afterEach are wrapped in a globalThis snapshot/restore for the whole suite (and run in a worker when the suite is detected as modifying globals or imported module state), so they do not pollute globals for other suites.
 
 ```javascript
 import type { TestObject } from '@magic/test'
@@ -600,10 +605,11 @@ export default [
 
 **Available functions:**
 
-- `deep.equal(a, b)` - deep equality check
-- `deep.different(a, b)` - deep difference check
-- `deep.contains(container, item)` - deep inclusion check
-- `deep.changes(a, b)` - get differences between objects
+- `deep.equal(a, b)` (aliases `deep.equals`, `deep.eq`) - deep equality check
+- `deep.different(a, b)` (alias `deep.diff`) - deep difference check
+- `deep.flatten(...arr)` - flatten one level (items are shallow-copied)
+- `deep.loop(fn, ...items)` - apply `fn` to one or many items (arrays are walked recursively)
+- `deep.merge(o1, o2)` - deep-merge objects/arrays
 
 ###### <a name="lib-fs"></a>fs
 
@@ -660,11 +666,12 @@ log to test output, colors included.
 ```javascript
 import { log } from '@magic/test'
 
-log.debug('Debug info')
 log.info('Something happened')
+log.success('All good')
 log.warn('Heads up')
 log.error('Something went wrong')
-log.critical('Game over')
+log.time('operation')
+log.timeEnd('operation')
 ```
 
 supports multiple arguments, just as console.log:
@@ -717,25 +724,27 @@ check the environment, branch your tests on it.
 
 environment variables read by @magic/test:
 
-| Variable                              | Description                                                                                                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MAGIC_TEST_WORKERS`                  | max parallel workers (same as `--workers`)                                                                                                             |
-| `MAGIC_TEST_VERBOSE`                  | set to `1` for verbose output (same as `-l`)                                                                                                           |
-| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                          |
-| `MAGIC_TEST_ERROR_LENGTH`             | error string limit, `0` = unlimited (same as `--error-length`)                                                                                         |
-| `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                  |
-| `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (shows error length limits)                                                                                        |
-| `MAGIC_TEST_WORKER_REUSE`             | set to `0` to force one fresh worker per test (default: run a file's isolated tests in one shared worker — faster, but tests share module-level state) |
-| `MAGIC_TEST_PREWARM`                  | set to `0` to skip the pre-run component-graph prewarm (on by default)                                                                                 |
-| `MAGIC_TEST_PREWARM_WORKERS`          | prewarm thread count (default `4`)                                                                                                                     |
-| `MAGIC_TEST_TIMEOUT`                  | per-test timeout in ms (same as `--timeout`)                                                                                                           |
-| `MAGIC_TEST_DISCOVERY_TIMEOUT`        | per-file discovery/import budget in ms (default 30000, 120000 on a busy machine)                                                                       |
-| `MAGIC_TEST_WORKER_TIMEOUT_MS`        | worker round-trip backstop in ms (default 120000, 600000 on a busy machine)                                                                            |
-| `MAGIC_TEST_NICE`                     | CPU nice value 0-19 for the test process (same as `--nice`, default 10)                                                                                |
-| `MAGIC_TEST_ADAPTIVE`                 | set to `0` to disable load-adaptive worker throttling (also off on CI)                                                                                 |
-| `MAGIC_TEST_COMPILE_CACHE`            | set to `0` to disable the persistent svelte/ts compile cache                                                                                           |
-| `MAGIC_TEST_SKIP_DTS_TESTS`           | set to `1` to skip the auto-generated .d.ts type tests                                                                                                 |
-| `NODE_ENV`                            | set to `production` by the `-p` flag; defaults to `test`                                                                                               |
+| Variable                              | Description                                                                                                                                                                                                                                  |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAGIC_TEST_WORKERS`                  | max parallel workers (same as `--workers`)                                                                                                                                                                                                   |
+| `MAGIC_TEST_VERBOSE`                  | set to `1` for verbose output (same as `-l`)                                                                                                                                                                                                 |
+| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                                                                                                                |
+| `MAGIC_TEST_ERROR_LENGTH`             | error string limit, `0` = unlimited (same as `--error-length`)                                                                                                                                                                               |
+| `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                                                                                                        |
+| `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (detailed import/runtime error details)                                                                                                                                                                  |
+| `MAGIC_TEST_WORKER_REUSE`             | set to `0` to force one fresh worker per test (default: run a file's isolated tests in one shared worker — faster, but tests share module-level state)                                                                                       |
+| `MAGIC_TEST_PREWARM`                  | set to `0` to skip the pre-run component-graph prewarm (on by default)                                                                                                                                                                       |
+| `MAGIC_TEST_PREWARM_WORKERS`          | prewarm thread count (default `4`)                                                                                                                                                                                                           |
+| `MAGIC_TEST_TIMEOUT`                  | per-test timeout in ms (same as `--timeout`)                                                                                                                                                                                                 |
+| `MAGIC_TEST_DISCOVERY_TIMEOUT`        | per-file discovery/import budget in ms (default 30000, 120000 on a busy machine)                                                                                                                                                             |
+| `MAGIC_TEST_WORKER_TIMEOUT_MS`        | worker round-trip backstop in ms (default 120000, 600000 on a busy machine)                                                                                                                                                                  |
+| `MAGIC_TEST_NICE`                     | CPU nice value 0-19 for the test process (same as `--nice`, default 10)                                                                                                                                                                      |
+| `MAGIC_TEST_ADAPTIVE`                 | set to `0` to disable load-adaptive worker throttling (also off on CI)                                                                                                                                                                       |
+| `MAGIC_TEST_COMPILE_CACHE`            | set to `0` to disable the persistent svelte/ts compile cache                                                                                                                                                                                 |
+| `MAGIC_TEST_EAGER_DOM`                | set to `1` to build the DOM environment immediately on import (default: lazy — built on first DOM access)                                                                                                                                    |
+| `MAGIC_TEST_SKIP_DTS_TESTS`           | set to `1` to skip the auto-generated .d.ts type tests                                                                                                                                                                                       |
+| `FN`                                  | comma/space/semicolon-separated list of test file names — a file that exports a single test object (not an array) only runs when its name (e.g. `/yourFile.js`) is in the list (debugging convenience; the object’s `fn` must be a function) |
+| `NODE_ENV`                            | set to `production` by the `-p` flag; defaults to `test`                                                                                                                                                                                     |
 
 ```javascript
 import { env, isProd, isTest, isDev } from '@magic/test'
@@ -830,8 +839,8 @@ export default [
   },
   {
     fn: http.get('https://api.example.com/nonexistent'),
-    expect: res => res.status === 404,
-    info: 'handles 404 responses',
+    expect: e => e.responseStatusCode === 404,
+    info: 'non-2xx status codes reject with an error carrying responseStatusCode',
   },
 ]
 ```
@@ -841,6 +850,7 @@ export default [
 - Protocol detection (HTTP vs HTTPS)
 - JSON parsing for responses with `Content-Type: application/json`
 - Raw string returns for non-JSON responses
+- any non-2xx status code rejects (the error has a `responseStatusCode` property)
 - `rejectUnauthorized` defaults to `true`; pass `rejectUnauthorized: false` (or set `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED=false`) to accept self-signed certificates
 
 **HttpOptions:**
@@ -869,17 +879,20 @@ const healthy = () => true
 
 export default [
   {
-    fn: tryCatch(throwing()),
+    fn: tryCatch(throwing),
     expect: is.error,
     info: 'function throws an error',
   },
   {
-    fn: tryCatch(healthy()),
+    fn: tryCatch(healthy),
     expect: true,
     info: 'function does not throw',
   },
 ]
 ```
+
+pass the function, not the call — `tryCatch(throwing)` runs it inside the
+try/catch, while `tryCatch(throwing())` throws while building the test object.
 
 ###### <a name="lib-error"></a> error
 
@@ -890,7 +903,7 @@ import { error } from '@magic/test'
 
 export default [
   {
-    fn: tryCatch(error('Message', 'E_NAME')),
+    fn: () => error('Message', 'E_NAME'),
     expect: e => e.name === 'E_NAME' && e.message === 'Message',
     info: 'Errors have messages and (optional) names.',
   },
@@ -994,11 +1007,25 @@ export default [
 
 ###### <a name="lib-mock-log"></a>mock.log
 
-- `mock.log.log()` - Logs if not NODE_ENV=production
-- `mock.log.warn()` - Logs if not NODE_ENV=production
-- `mock.log.error()` - Always logs
-- `mock.log.time()` - Logs timing if not NODE_ENV=production
-- `mock.log.timeEnd()` - Logs timing end if not NODE_ENV=production
+mock log calls for asserting on logging behavior. instead of writing to the console, each call **returns a boolean**: whether that log call would run in the current environment — so it works directly as a test expectation.
+
+```javascript
+import { mock } from '@magic/test'
+
+export default [
+  { fn: mock.log.log('info'), expect: true, info: 'logs unless NODE_ENV=production' },
+  { fn: mock.log.warn('warn'), expect: true, info: 'logs unless NODE_ENV=production' },
+  { fn: mock.log.error('err'), expect: true, info: 'always logs' },
+  { fn: mock.log.time('op'), expect: true, info: 'logs timing unless NODE_ENV=production' },
+  { fn: mock.log.timeEnd('op'), expect: true, info: 'logs timing end unless NODE_ENV=production' },
+]
+```
+
+- `mock.log.log()` - returns `true` unless NODE_ENV=production
+- `mock.log.warn()` - returns `true` unless NODE_ENV=production
+- `mock.log.error()` - always returns `true`
+- `mock.log.time()` - returns `true` unless NODE_ENV=production
+- `mock.log.timeEnd()` - returns `true` unless NODE_ENV=production
 
 ##### <a name="lib-has"></a> has
 
@@ -1013,9 +1040,9 @@ import { has, is } from '@magic/test'
 ```js
 // With predicate
 {
-  fn: () => handleSuiteHooks({}),
-  expect: has.property('afterAllCleanup', is.fn),
-  info: 'returns cleanup function',
+  fn: () => getUser(),
+  expect: has.property('name', is.string),
+  info: 'user name is a string',
 }
 
 // With literal value (uses is.deep.equal)
@@ -1241,7 +1268,7 @@ Available: `has.not.property`, `has.not.properties`, `has.not.any`, `has.not.nes
 
 ##### <a name="lib-dom"></a>DOM Environment
 
-@magic/test automatically initializes a DOM environment when imported, making browser APIs available in Node.js.
+@magic/test automatically makes a DOM environment available in Node.js. The happy-dom window is built lazily on the first real DOM access, so plain non-DOM suites pay no DOM cost; `MAGIC_TEST_EAGER_DOM=1` restores the old behavior of building it immediately on import.
 
 **Available globals:**
 
@@ -1284,12 +1311,18 @@ happy-dom has no WebGL and no Web Workers. `initMaplibre` makes a real maplibre-
 ```javascript
 import { initMaplibre } from '@magic/test'
 
-initMaplibre(import.meta.url)
+initMaplibre({
+  workerBundle: require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs'),
+})
 ```
 
 - `initWebGL()` - patches `canvas.getContext('webgl2' | 'webgl')` to return a fake context: satisfies maplibre's capability probes, every other GL call is a no-op (Proxy). `createFakeWebGL2Context(canvas)` exposes the factory directly.
 - `initWorkerShim(workerBundlePath)` - installs a `globalThis.Worker` backed by `node:worker_threads`; every `new Worker(url)` runs `workerBundlePath` inside an emulated Web Worker scope (the worker entry is generated once per bundle in `os.tmpdir()`). No-op when a `Worker` global already exists.
-- `initMaplibre(import.meta.url)` - both of the above in one call; resolves the maplibre worker bundle automatically.
+- `initMaplibre({ workerBundle })` - both of the above in one call; `workerBundle` is the absolute path to the project's maplibre-gl worker bundle, e.g. `require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs')`.
+
+**WebGPU:**
+
+`initWebGPU()` patches `navigator.gpu` and `canvas.getContext('webgpu')` with a fake WebGPU API (adapter/device/queue, buffers, textures, encoders — every unimplemented call is a no-op), so renderers like three.js' WebGPURenderer construct and run their draw paths in the test DOM. rendering produces no pixels; the fake exists for exercising construction and pipeline-creation code. `createFakeWebGPUAdapter/Device/Queue`, `createFakeGPUCanvasContext` and `getSharedFakeWebGPU` expose the pieces directly.
 
 ###### <a name="lib-svelte"></a>Svelte Testing
 
@@ -1390,30 +1423,19 @@ the `context` option can be a factory function that receives the mount target an
 
 ```javascript
 import { mount } from '@magic/test/svelte'
-import { tryCatch } from '@magic/test'
 
 const component = './src/lib/svelte/components/Counter.svelte'
 
 export default [
   {
     component,
-    fn: async ({ target, context }) => {
-      // context is a function that receives the mount target and processed props
-      // You can pass dynamic values here
-      return context.target.scrollWidth,
-    },
+    // context can be a factory: it receives the mount target and the
+    // processed props, and returns the object of context entries the
+    // component can read with svelte's getContext()
+    context: ({ target, props }) => ({ mountTarget: target, message: props.message }),
+    fn: async ({ target }) => target.scrollWidth,
     expect: 0,
-    info: 'context is a function that receives the mount target',
-  },
-  {
-    component,
-    fn: async ({ target, context }) => {
-      // pass a computed value derived from the test context
-      const computed = context.target.scrollWidth * 2;
-      return computed;
-    },
-    expect: 400,
-    info: 'computed value from context is 400',
+    info: 'context factory receives the mount target and processed props',
   },
 ]
 ```
@@ -1562,7 +1584,7 @@ export default [
 
 ```javascript
 export default [
-  // This test runs in isolation from others
+  // local state is naturally isolated — no isolation needed
   {
     fn: () => {
       const state = { counter: 0 }
@@ -1570,26 +1592,45 @@ export default [
       return state.counter
     },
     expect: 1,
-    info: 'isolated test with local state',
+    info: 'test with local state',
   },
 ]
 ```
 
-**Global Isolation Mode:**
+**Per-test Isolation:**
 
-By default, tests in the same file share global state. To enable strict isolation where each test gets a fresh environment:
+By default, tests in the same file run on the main thread and share global state. To give a test a fresh environment, mark the test object with `__isolate: true`:
 
 ### <a name="test-isolate"></a>\_\_isolate
 
-```javascript
-// This runs each test in isolation with fresh globals
-export const __isolate = true
+`__isolate` is a **per-test property** (on the test object, not a file-level export). The runner wraps the test in a globalThis snapshot/restore cycle, so globals the test sets are removed afterwards and the test sees the state from before it ran. Component tests (`component:` property) are isolated automatically.
 
-export default [
-  { fn: () => (global.test = 1), expect: 1 },
-  { fn: () => global.test === undefined, expect: true, info: 'fresh global state' },
-]
+```javascript
+export default {
+  // suites with hooks run their tests sequentially, so each
+  // __isolate test really starts from a fresh global state
+  beforeEach: () => {},
+  tests: [
+    { fn: () => (global.test = 1), expect: 1, __isolate: true },
+    {
+      fn: () => global.test === undefined,
+      expect: true,
+      info: 'fresh global state',
+      __isolate: true,
+    },
+  ],
+}
 ```
+
+notes:
+
+- a plain array suite runs its tests concurrently: a sibling test that snapshots
+  after another synchronous test set a global still sees it. when your tests
+  depend on fresh globals, give the suite a `beforeEach`/`afterEach` hook
+  (sequential execution) or rely on worker isolation (see [worker reuse](#worker-reuse)).
+- with the default worker reuse, a file's isolated tests share one worker:
+  module-level state is shared inside the batch. `MAGIC_TEST_WORKER_REUSE=0`
+  runs each isolated test in its own fresh worker.
 
 **Programmatic Detection:**
 
@@ -1725,7 +1766,7 @@ npm run test -- -f test/lib/caches
 
 **Common Usage:**
 
-````bash
+```bash
 # Quick test run (no coverage, fails show errors)
 npm test        # or: t -p
 
@@ -1751,6 +1792,7 @@ t -i "src/**/*.js" -e "**/*.spec.js"
 
 # Run tests with sharding (for parallel CI)
 t --shards 4 --shard-id 0
+```
 
 #### Sharding Tests
 
@@ -1765,7 +1807,7 @@ t --shards 4 --shard-id 1
 
 # Combine with other flags
 t -p --shards 4 --shard-id 2
-````
+```
 
 tests are distributed with a hash of the test file path:
 
@@ -1847,8 +1889,9 @@ t -w 2
 MAGIC_TEST_WORKERS=2 t -p
 ```
 
-by default, @magic/test auto-detects CPU count and spawns `max(1, min(CPUs - 2, 4))` workers.
-on a busy machine it throttles itself (halves between 1x and 2x the core count, drops to 1 above that) —
+by default, @magic/test auto-detects CPU count and spawns `max(1, min(CPUs - 2, cap))` workers —
+cap is 6 on an idle machine (load average below half the core count) and 4 on a busy one.
+on a loaded machine it throttles itself (halves between 1x and 2x the core count, drops to 1 above that) —
 `MAGIC_TEST_ADAPTIVE=0` or CI disables the throttling, an explicit `-w` bypasses the cap.
 
 **Minimize async overhead:**
@@ -1872,8 +1915,10 @@ export default {
 **Use local state instead of globals:**
 
 ```javascript
-// Slower: global state requires isolation
-export const __isolate = true
+// Slower: global state requires per-test isolation (__isolate: true)
+export default [
+  { fn: () => (global.counter = 1), expect: 1, __isolate: true },
+]
 
 // Faster: local state is naturally isolated
 export default [

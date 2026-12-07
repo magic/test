@@ -85,7 +85,10 @@ export const state = {
     {
       to: '/test-isolation/',
       text: 'Test Isolation',
-      items: [{ to: '/test-isolation/#isolate', text: '__isolate' }],
+      items: [
+        { to: '/test-isolation/#isolate', text: '__isolate' },
+        { to: '/test-isolation/#worker-reuse', text: 'Worker reuse' },
+      ],
     },
     {
       to: '/error-codes/',

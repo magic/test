@@ -48,10 +48,12 @@ export default {
   p(['Global state requires isolation overhead. Local state is naturally isolated:']),
 
   Pre(`
-# Slower: global state requires isolation
-export const __isolate = true
+// Slower: global state requires per-test isolation (__isolate: true)
+export default [
+  { fn: () => (global.counter = 1), expect: 1, __isolate: true },
+]
 
-# Faster: local state is naturally isolated
+// Faster: local state is naturally isolated
 export default [
   {
     fn: () => {
@@ -81,14 +83,9 @@ export default [
   p([
     'Control max parallel workers with the',
     ' --workers ',
-    'flag. Default is auto-detect CPU count:',
-  ]),
-
-  p([
-    'Control max parallel workers with the',
-    ' --workers ',
-    'flag. The auto default spawns max(1, min(CPUs - 2, 4)) workers,',
-    ' and throttles itself on a busy machine (MAGIC_TEST_ADAPTIVE=0 or CI disables it):',
+    'flag. The auto default is max(1, min(CPUs - 2, cap)) workers — cap is 6 on an',
+    ' idle machine and 4 on a busy one — and it throttles itself on a loaded',
+    ' machine (MAGIC_TEST_ADAPTIVE=0 or CI disables it):',
   ]),
 
   Pre(`

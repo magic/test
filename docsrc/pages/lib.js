@@ -36,10 +36,11 @@ export default [
   p('Available functions:'),
 
   ul([
-    li('deep.equal(a, b) - deep equality check'),
-    li('deep.different(a, b) - deep difference check'),
-    li('deep.contains(container, item) - deep inclusion check'),
-    li('deep.changes(a, b) - get differences between objects'),
+    li('deep.equal(a, b) - deep equality check (aliases: deep.equals, deep.eq)'),
+    li('deep.different(a, b) - deep difference check (alias: deep.diff)'),
+    li('deep.flatten(...arr) - flatten one level (items are shallow-copied)'),
+    li('deep.loop(fn, ...items) - apply fn to one or many items (arrays walked recursively)'),
+    li('deep.merge(o1, o2) - deep-merge objects/arrays'),
   ]),
 
   h2({ id: 'lib-fs' }, 'fs'),
@@ -105,11 +106,12 @@ export default {
   Pre(`
 import { log } from '@magic/test'
 
-log.debug('Debug info')
 log.info('Something happened')
+log.success('All good')
 log.warn('Heads up')
 log.error('Something went wrong')
-log.critical('Game over')
+log.time('operation')
+log.timeEnd('operation')
 `),
 
   p('Supports multiple arguments:'),
@@ -188,8 +190,8 @@ export default [
   },
   {
     fn: env.isVerbose,
-    expect: process.argv.includes('-l'),
-    info: 'checks if -l flag is passed',
+    expect: process.argv.includes('--verbose'),
+    info: 'checks if -l/--verbose flag is passed (or MAGIC_TEST_VERBOSE=1)',
   },
   {
     fn: env.getErrorLength,
@@ -215,7 +217,13 @@ export default [
     li('MAGIC_TEST_ADAPTIVE — 0 = disable load-adaptive worker throttling (also off on CI)'),
     li('MAGIC_TEST_WORKER_REUSE — 0 = one fresh worker per test'),
     li('MAGIC_TEST_COMPILE_CACHE — 0 = disable the persistent svelte/ts compile cache'),
+    li(
+      'MAGIC_TEST_EAGER_DOM — 1 = build the DOM environment immediately on import (default: lazy)',
+    ),
     li('MAGIC_TEST_SKIP_DTS_TESTS — 1 = skip the auto-generated .d.ts type tests'),
+    li(
+      'FN — comma/space/semicolon-separated list of test file names: a file that exports a single test object (not an array) only runs when its name (e.g. /yourFile.js) is in the list (debugging convenience; fn must be a function)',
+    ),
     li('MAGIC_TEST_PREWARM — 0 = skip the pre-run component-graph prewarm'),
     li('MAGIC_TEST_PREWARM_WORKERS — prewarm thread count (default 4)'),
     li('MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED — false/0 = accept self-signed certificates'),
@@ -298,8 +306,8 @@ export default [
   },
   {
     fn: http.get('https://api.example.com/nonexistent'),
-    expect: res => res.status === 404,
-    info: 'handles 404 responses',
+    expect: e => e.responseStatusCode === 404,
+    info: 'non-2xx status codes reject with responseStatusCode',
   },
 ]
 `),
@@ -310,6 +318,7 @@ export default [
     li('Protocol detection (HTTP vs HTTPS)'),
     li('JSON parsing for responses with Content-Type: application/json'),
     li('Raw string returns for non-JSON responses'),
+    li('any non-2xx status code rejects (the error has a responseStatusCode property)'),
     li(
       'rejectUnauthorized defaults to true — pass false (or set MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED=false) for self-signed certificates',
     ),
@@ -342,17 +351,22 @@ const healthy = () => true
 
 export default [
   {
-    fn: tryCatch(throwing()),
+    fn: tryCatch(throwing),
     expect: is.error,
     info: 'function throws an error',
   },
   {
-    fn: tryCatch(healthy()),
+    fn: tryCatch(healthy),
     expect: true,
     info: 'function does not throw',
   },
 ]
 `),
+
+  p(
+    'pass the function, not the call — tryCatch(throwing) runs it inside the try/catch,',
+    ' while tryCatch(throwing()) throws while building the test object.',
+  ),
 
   h2({ id: 'lib-error' }, 'error'),
 
@@ -367,7 +381,7 @@ import { error } from '@magic/test'
 
 export default [
   {
-    fn: tryCatch(error('Message', 'E_NAME')),
+    fn: () => error('Message', 'E_NAME'),
     expect: e => e.name === 'E_NAME' && e.message === 'Message',
     info: 'Errors have messages and (optional) names.',
   },
@@ -443,16 +457,21 @@ export default [
 
   h3({ id: 'lib-mock-log' }, 'mock.log'),
 
-  p('log calls that respect NODE_ENV:'),
+  p(
+    'mock log calls for asserting on logging behavior: instead of writing to the console,',
+    ' each call returns a boolean — whether that log call would run in the current environment',
+  ),
 
   Pre(`
 import { mock } from '@magic/test'
 
-mock.log.log('Debug info')      // Logs if not NODE_ENV=production
-mock.log.warn('Heads up')       // Logs if not NODE_ENV=production
-mock.log.error('Something went wrong')  // Always logs
-mock.log.time('operation')     // Logs timing if not NODE_ENV=production
-mock.log.timeEnd('operation')   // Logs timing end if not NODE_ENV=production
+export default [
+  { fn: mock.log.log('info'), expect: true, info: 'logs unless NODE_ENV=production' },
+  { fn: mock.log.warn('warn'), expect: true, info: 'logs unless NODE_ENV=production' },
+  { fn: mock.log.error('err'), expect: true, info: 'always logs' },
+  { fn: mock.log.time('op'), expect: true, info: 'logs timing unless NODE_ENV=production' },
+  { fn: mock.log.timeEnd('op'), expect: true, info: 'logs timing end unless NODE_ENV=production' },
+]
 `),
 
   h2({ id: 'lib-has' }, 'has'),
@@ -610,8 +629,9 @@ export default version(lib, spec)
   h2({ id: 'lib-dom' }, 'DOM Environment'),
 
   p([
-    '@magic/test automatically initializes a DOM environment when imported,',
-    ' making browser APIs available in Node.js.',
+    '@magic/test automatically makes a DOM environment available in Node.js.',
+    ' The happy-dom window is built lazily on the first real DOM access, so plain non-DOM suites',
+    ' pay no DOM cost; MAGIC_TEST_EAGER_DOM=1 restores the old behavior of building it on import.',
   ]),
 
   h3({}, 'Available globals'),
@@ -666,7 +686,9 @@ initDOM()
   Pre(`
 import { initMaplibre } from '@magic/test'
 
-initMaplibre(import.meta.url)
+initMaplibre({
+  workerBundle: require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs'),
+})
 `),
 
   ul([
@@ -677,7 +699,17 @@ initMaplibre(import.meta.url)
       'initWorkerShim(workerBundlePath) - installs a globalThis.Worker backed by node:worker_threads; every new Worker(url) runs workerBundlePath inside an emulated Web Worker scope (the worker entry is generated once per bundle in os.tmpdir()). No-op when a Worker global already exists.',
     ),
     li(
-      'initMaplibre(import.meta.url) - both of the above in one call; resolves the maplibre worker bundle automatically.',
+      'initMaplibre({ workerBundle }) - both of the above in one call; workerBundle is the absolute path to the project’s maplibre-gl worker bundle, e.g. require.resolve("maplibre-gl/dist/maplibre-gl-worker.mjs").',
     ),
+  ]),
+
+  h3({}, 'WebGPU'),
+
+  p([
+    'initWebGPU() patches navigator.gpu and canvas.getContext("webgpu") with a fake WebGPU API',
+    ' (adapter/device/queue, buffers, textures, encoders — unimplemented calls are no-ops), so renderers',
+    ' like three.js’ WebGPURenderer construct and run their draw paths in the test DOM.',
+    ' Rendering produces no pixels; the fake exists for exercising construction and pipeline-creation code.',
+    ' createFakeWebGPUAdapter/Device/Queue, createFakeGPUCanvasContext and getSharedFakeWebGPU expose the pieces directly.',
   ]),
 ]

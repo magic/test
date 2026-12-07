@@ -3,7 +3,14 @@ export const View = () => [
 
   h2({ id: 'tests' }, 'Single Test'),
 
-  p('A test can be a literal value, function, or promise:'),
+  p([
+    'A test is a single object with fn and (optionally) expect. Test files normally',
+    ' export an array of such objects. The export default { ... } examples below show',
+    ' the single-test mechanics — a file can also export one test object directly,',
+    ' but that is a debugging convenience: such a file only runs when selected with',
+    ' the FN env var (e.g. FN=/yourFile.js t -p), and the object’s fn must be a',
+    ' function (literal values like fn: true only work as array elements).',
+  ]),
 
   Pre(`
 export default { fn: true, expect: true, info: 'expect true to be true' }
@@ -26,7 +33,7 @@ export default { fn: true, expect: new Promise(r => r(true)), info: 'expect is a
 // callback functions can be tested easily too:
 import { promise } from '@magic/test'
 const fnWithCallback = (err, arg, cb) => cb(err, arg)
-export default { fn: promise(fnWithCallback(null, 'arg', (e, a) => a)), expect: 'arg' }
+export default { fn: promise(cb => fnWithCallback(null, 'arg', cb)), expect: 'arg' }
 `),
 
   h2({ id: 'tests-multiple' }, 'Multiple Tests'),
@@ -53,14 +60,14 @@ export default {
 
   h2({ id: 'tests-runs' }, 'Running Tests Multiple Times'),
 
-  p('The runs property runs a test multiple times:'),
+  p('The runs property runs a test multiple times (each run re-invokes fn when it is a function):'),
 
   Pre(`
 import { is } from '@magic/test'
 
 export default [
   {
-    fn: Math.random(),
+    fn: () => Math.random(),
     expect: is.number,
     runs: 5,
     info: 'runs the test 5 times and expects all returns to be numbers',
