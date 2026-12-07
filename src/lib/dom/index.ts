@@ -31,9 +31,9 @@ export { initWorkerShim } from './worker.js'
 
 export { initMaplibre, type InitMaplibreOptions } from './maplibre.js'
 
-import { initGlobals, hasTrackedTimerGlobals } from './globals.js'
+import { initGlobals, hasTrackedTimerGlobals, armDomLazy } from './globals.js'
 
-export { initGlobals, hasTrackedTimerGlobals }
+export { initGlobals, hasTrackedTimerGlobals, armDomLazy }
 
 export const initDOM = (): { window: Window; document: Document } => {
   return initGlobals()

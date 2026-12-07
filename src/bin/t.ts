@@ -371,6 +371,22 @@ const run = async () => {
     .concat(['--enable-source-maps'])
     .join(' ')
 
+  // Persistent V8 compile cache for the child + all of its worker threads:
+  // every isolated test worker re-imports the runner graph (ESM) and
+  // re-requires happy-dom (611 CJS files) from scratch; the compile cache
+  // stores compiled bytecode so those repeated loads skip parse+compile.
+  // Project-local so it survives across runs but dies with node_modules.
+  // An explicit user value always wins; Node degrades gracefully (no
+  // cache, no error) when the directory is not writable.
+  if (!process.env.NODE_COMPILE_CACHE) {
+    process.env.NODE_COMPILE_CACHE = path.join(
+      cwd,
+      'node_modules',
+      '.cache',
+      'magic-test-node-compile',
+    )
+  }
+
   const niceValue = getEffectiveNice()
   const [load1Raw] = os.loadavg()
   const cores = os.availableParallelism()

@@ -1,5 +1,6 @@
 // Type-only import: erased at compile time, no runtime native-module load.
 import type { Canvas } from '@napi-rs/canvas/node-canvas.js'
+import type { Window } from 'happy-dom'
 
 import { createRequire } from 'node:module'
 
@@ -38,14 +39,22 @@ const getCanvasModule = (): CanvasModule => {
 
 let origGetContext: ((type: string, ...args: unknown[]) => unknown) | null = null
 
-export const createCanvasPolyfill = (): void => {
-  const HTMLCanvasElement = globalThis.HTMLCanvasElement as unknown as {
-    prototype: {
-      getContext: (type: string, ...args: unknown[]) => unknown
-      width: number
-      height: number
+export const createCanvasPolyfill = (win?: Window): void => {
+  // The window is optional for backward compatibility with direct callers
+  // (e.g. the canvas tests call createCanvasPolyfill() bare). When omitted,
+  // the global window is used — reading it triggers the lazy DOM build if
+  // it has not happened yet, exactly like the original implementation,
+  // which read globalThis.HTMLCanvasElement directly.
+  const w = (win ?? (globalThis.window as unknown as Window)) as unknown as {
+    HTMLCanvasElement: {
+      prototype: {
+        getContext: (type: string, ...args: unknown[]) => unknown
+        width: number
+        height: number
+      }
     }
   }
+  const HTMLCanvasElement = w.HTMLCanvasElement
 
   if (origGetContext) {
     return

@@ -1,7 +1,25 @@
 import type { Window } from 'happy-dom'
 import type { ImageInstance, ImageConstructor } from './types.js'
 
-import { loadImage } from '@napi-rs/canvas/node-canvas.js'
+import { createRequire } from 'node:module'
+
+// The @napi-rs/canvas native binding is loaded lazily on first data-URL use
+// (same pattern as ./canvas.ts): it is a ~85ms native-module load that every
+// process paying for it (main, every worker, every loader thread) does not
+// need unless a test actually decodes a PNG data URL through the Image
+// polyfill.
+let nativeLoadImage: ((dataUrl: string) => Promise<unknown>) | null = null
+const getNativeLoadImage = (): ((dataUrl: string) => Promise<unknown>) => {
+  if (!nativeLoadImage) {
+    const require = createRequire(import.meta.url)
+    nativeLoadImage = (
+      require('@napi-rs/canvas/node-canvas.js') as {
+        loadImage: (dataUrl: string) => Promise<unknown>
+      }
+    ).loadImage
+  }
+  return nativeLoadImage
+}
 
 export const parsePngDimensions = (dataUrl: string): { width: number; height: number } => {
   try {
@@ -32,7 +50,15 @@ export const parsePngDimensions = (dataUrl: string): { width: number; height: nu
   }
 }
 
+const imagePolyfillCache = new WeakMap<Window, new () => ImageInstance>()
 export const createImagePolyfill = (win: Window): new () => ImageInstance => {
+  const cached = imagePolyfillCache.get(win)
+  if (cached) {
+    // installDomGlobals() re-runs on every initGlobals() call; the polyfill
+    // must keep a STABLE identity per window or `instanceof Image` checks on
+    // an Image created before a reinstall would see a different prototype.
+    return cached
+  }
   const OriginalImage = win.Image as unknown as ImageConstructor
   const HTMLImageElement = win.HTMLImageElement as unknown as { prototype: ImageInstance }
   const srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
@@ -98,7 +124,7 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
         })
 
         const img = this as ImageInstance & { _nodeCanvasImage?: unknown }
-        loadImage(value)
+        getNativeLoadImage()(value)
           .then((nodeImg: unknown) => {
             img._nodeCanvasImage = nodeImg
 
@@ -128,5 +154,6 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
     configurable: true,
   })
 
+  imagePolyfillCache.set(win, PolyfilledImage)
   return PolyfilledImage
 }
