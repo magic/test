@@ -3,12 +3,37 @@
 #### 0.3.65
 
 - feat(cli): `t --filter`/`--files`/`-f` restricts a run to specific test files and/or dirs (repeatable; union of all matches) — e.g. `t -p -f test/lib/caches` or `t -p -f test/lib/caches/cache.ts`; the auto-generated .d.ts type-check suites are skipped while a filter is active, and invalid paths (missing, outside `test/`, non-test extension, `.d.ts`) fail fast with a clear error; note: when passing `-f` through `npm run`, prefix with `--` (`npm run test -- -f ...`) or npm silently swallows the flag and runs the full suite
-- feat: refactor(imports): use #lib path alias across src/ and test/sveltekit.ts — replaced all relative ../../lib/ imports with the #lib/ package alias for cleaner imports and better IDE resolution.
-- fix(dom/webgpu): comment out unused mapped/unmap/destroy in fake buffer — commented out unused mapped tracking and mapAsync/getMappedRange/unmap/destroy methods in the fake GPUBuffer to silence lint warnings.
-- refactor(dts/typeCheckDts): add braces to switch cases in renderProbeLine — wrapped each case in renderProbeLine with {} blocks for consistency and to allow per-case const declarations.
-- test(coverage): expand convert & v8read test cases — added test cases for convertScript with source maps, block coverage, branch mapping, mergeFileCoverage merging logic, and loadCoverage returning sourceMapCache and handling block coverage.
-- test(workerDeath): restructure child backstop/guard budget logic — replaced ad-hoc timeout scaling with an explicit budget model: WORKER_BACKSTOP_MS × load scale + DRAIN_CAP_MS + OVERHEAD_MS, plus an 8s guard.
-- test: add new test files — added test files for coverage filtering/sourcemaps, Svelte compile paths, worker pool saturation, isolation, persistent cache, lib/env branches, timing, WebGPU, and analysis.
+- feat: `has.start(prefixes)` / `has.end(suffixes)` checks — `has.start('1.')` passes when the string or number starts with every given prefix (works with numbers too; multiple prefixes must all match), `has.end(suffix)` mirrors it for suffixes
+- feat(coverage): `printTextReport`/`coverage()` now return the rendered report table and honor `opts.print` (default true); results can be asserted on instead of monkey-patching process.stdout
+- feat(stats): stats helpers (`info`, `readRunSummary`, `writeRunSummary`, `formatRunSummary`) made async so the per-suite report prints without racing parallel tests
+- feat(run): print each suite's results as it completes, plus a final overall summary (`Ran N tests in Xms. Passed P/N P%\n` plus `Total time (including discovery): ...` when discovery exceeded the run time)
+- feat(stats): `printSuite` for per-suite output, sharing the test-line printer with `info`
+- feat(dom): fake WebGPU implementation for `lib/dom` — `initWebGPU` installs `navigator.gpu` (GPU: `requestAdapter`/`requestAdapterInfo`/`getPreferredCanvasFormat`), `GPUAdapter` (full feature set + core limits), `GPUDevice` (create* API, queue, error scopes, lost), `GPUCanvasContext` (configure/getCurrentTexture), and buffer/texture/view/encoder/pass plain objects that renderer code probes in constructors and render loops; exported as `FAKE_WEBGPU_FEATURES`, `FAKE_WEBGPU_LIMITS`, `createFakeGPUQueue`, `createFakeWebGPUDevice`, `createFakeWebGPUAdapter`, `createFakeWebGPU`, `createFakeGPUCanvasContext`, `getSharedFakeWebGPU`, `initWebGPU` — for testing renderers such as three.js WebGPURenderer in happy-dom without real WebGPU
+- feat: component graph prewarm before test workers start (worker threads import each referenced component once into the shared disk cache); warm runs are hash-probed and pay nothing (`MAGIC_TEST_PREWARM=0` disables, `MAGIC_TEST_PREWARM_WORKERS=n` sets thread count); `MAGIC_TEST_WORKER_REUSE=1` runs a file's isolated tests sequentially in one shared worker (~40 ms mounts after the first)
+- perf(workerPool): auto worker cap raised to 6 when idle (1-min load below half the cores), else 4; load-adaptive shrinking stays as the safety valve
+- perf(t): skip CPU yielding (`nice`) on CI machines (no interactive work to yield to); `--nice`/`MAGIC_TEST_NICE` still wins explicitly
+- perf(discovery): cache the test-dir walk structure per directory in `node_modules/.magic-test-cache/discovery.json` (validated by dir mtime, cleared with `--clear-cache`); warm runs replace per-entry readdir/realpath/stat with one stat per directory
+- perf(compile): parallel island check + process-local hit memo (mtime+size) so a persistent-cache hit is a stat instead of a read+parse+sidecar; the island check still runs on every hit for stale-island healing
+- perf(run): single-walk suite isolation analysis + memoized test-file read/parse; incremental per-suite result merging (O(total tests) instead of O(suites × tests))
+- fix(svelte): mount timeout safety — a mount tripping the safety timeout is marked abandoned so its late completion can't unmount a newer mount; unmount is one-shot to prevent double-unmount
+- fix(svelte): live $app/stores in mounts — `page`/`navigating` now forward the current mount context's stores (ALS) with the default context as fallback, so `goto()`/`pushState` updates reach mounted components
+- fix(run): isolated component tests now mount on the worker path (`runTestFnInWorker` reuses `executeTest`), so they get `{ target, component, unmount, css }` like main-thread mounts
+- fix(store): `Store.get(key, def)` default parameter restored as a typed overload — returns `def` when the key is unset instead of silently returning `undefined`
+- fix(errors): dedupe import error wrapping into `toImportError` — multiple test files importing the same broken module no longer pollute each other's errors; wrapped fresh with `cause` preserving code/stack
+- fix: stop registering `unhandledRejection`/`uncaughtException` handlers at package import time (`src/index.ts`, `unit.ts`) — importing the package no longer exits the host process; the unit runner still installs them under `isMain`
+- fix: forward captured log to stdout in summary capture so captured lines also reach the real console
+- fix(run): skip non-object items in `countTestResults` — `null`/`undefined`/primitives no longer throw when dereferencing `.pass`
+- fix(viteConfig): escaped-quote string end in `stripJsonComments` — track backslash parity so `\\"` doesn't end the string early and corrupt comment scanning
+- fix(compile/bin): `extractImportsSync` mixed default+named imports no longer drop the default binding (`D, { A }` with per-shape const stubs); rune detection fixed (`$effect.pre`/`$effect.post`/`$derived.by` matched, entries were missing the `$` prefix); `analyzeCode` cache keyed on full-code hash instead of first-1000-chars prefix (cross-file collisions)
+- fix(dom): worker preamble URL points at the emitted `.js` instead of `.ts` (TS 6.0 rewrites import specifiers but not `new URL()` literals); preamble converted from `.mjs` to `.ts`
+- fix: use `@magic/fs` instead of `node:fs` across `src/`
+- fix(svelte): shim fs reads now async; `$app` shim cache bounded with LRU(50); path helpers use `node:url` `pathToFileURL` (handles spaces/non-ASCII)
+- refactor(svelte): move compile types to `lib/svelte/types` (`src/types.ts` re-exports); `prewarm` reuses `collectComponentPaths` from `warmComponentCompiles`
+- fix(isolation): keep suite snapshots worker-safe — skip uncloneable values instead of storing raw fallbacks, drop dead accessor branches, guard `new Worker` against `DataCloneError` with no-snapshot fallback
+- refactor(collector): extract `applyTestDefines`/`reportLoad-error` helpers so single-file selection reuses the same defines injection and error reporting
+- fix: lazy-load happy-dom and skip the svelte rune-detection parse for components without `$state(`/`$derived(` call sites; sharding config no longer exported to the process environment
+- deps: updates (oxc-parser etc.)
+- test: restructured worker-death backstop/guard budget (`WORKER_BACKSTOP_MS × load scale + DRAIN_CAP_MS + OVERHEAD_MS`, 8s guard); expanded coverage tests for convert/v8read (source maps, block coverage, branch mapping, mergeFileCoverage, loadCoverage sourceMapCache); added test files for coverage filtering/sourcemaps, Svelte compile paths, worker pool saturation, isolation, persistent cache, lib/env branches, timing, WebGPU, and analysis
 
 #### 0.3.64
 
