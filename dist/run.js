@@ -210,11 +210,12 @@ export const run = async (tests, options = {}) => {
   const duration = log.timeTaken(startTime, { log: false })
   const totalDuration = log.timeTaken(store.get('globalStartTime') || startTime, { log: false })
   const percentage = totalAll > 0 ? ((totalPass / totalAll) * 100).toFixed(2) : '0'
+  const logMsg = `Ran ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%`
   if (totalDuration && totalDuration !== duration) {
-    log(`\nRan ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%`)
+    log(`\n${logMsg}`)
     log(`Total time (including discovery): ${totalDuration}\n`)
   } else {
-    log(`Ran ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%\n`)
+    log(`${logMsg}\n`)
   }
   // Print compile trace summary if enabled
   if (isTraceEnabled()) {
