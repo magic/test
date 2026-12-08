@@ -5,6 +5,7 @@ import {
   getEffectiveNice,
   wrapWithNice,
   shouldYieldCpu,
+  isStarved,
   discoveryTimeoutMs,
   testTimeoutMs,
   workerTimeoutMs,
@@ -194,6 +195,48 @@ const tests: Test[] = [
     fn: () => workerTimeoutMs(40, 16, ''),
     expect: '600000',
     info: 'workerTimeoutMs: an empty env value is treated as unset',
+  },
+
+  // ---- isStarved: the container-aware budget trigger ----
+  {
+    fn: () => isStarved({ load1: 1, cores: 16 }),
+    expect: false,
+    info: 'isStarved: an idle workstation is not starved',
+  },
+  {
+    fn: () => isStarved({ load1: 20, cores: 16 }),
+    expect: true,
+    info: 'isStarved: a loaded host is starved',
+  },
+  {
+    fn: () => isStarved({ load1: 0, cores: 16, effectiveCpus: 1 }),
+    expect: true,
+    info: 'isStarved: a 1-CPU container is starved even when the host looks idle',
+  },
+  {
+    fn: () => isStarved({ load1: 0, cores: 16, pressureHot: true }),
+    expect: true,
+    info: 'isStarved: measured container pressure (PSI/throttling) raises the budgets',
+  },
+  {
+    fn: () => discoveryTimeoutMs(0, 16, undefined, 1),
+    expect: '120000',
+    info: 'discoveryTimeoutMs: a tiny container gets the 120 s budget',
+  },
+  {
+    fn: () => testTimeoutMs(0, 16, undefined, 2, true),
+    expect: '300000',
+    info: 'testTimeoutMs: pressure on a 2-CPU container bumps the per-test budget',
+  },
+  {
+    fn: () => workerTimeoutMs(0, 16, undefined, 16, false),
+    expect: undefined,
+    info: 'workerTimeoutMs: a healthy big machine keeps the stock budget',
+  },
+  {
+    fn: () => discoveryTimeoutMs(0, 16, '45000', 1, true),
+    expect: '45000',
+    info: 'discoveryTimeoutMs: an explicit env value still wins over every derived signal',
   },
 ]
 
