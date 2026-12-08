@@ -54,11 +54,33 @@ export const drainIsolationWorkers = (timeoutMs = 15_000) =>
       }
     })()
   })
+/** Default round-trip backstop: a worker that never posts a result. */
+export const DEFAULT_WORKER_TIMEOUT_MS = 120_000
+/**
+ * Resolve the round-trip backstop for ONE call: an explicit `timeoutMs`
+ * beats `MAGIC_TEST_WORKER_TIMEOUT_MS`, which beats the default.
+ *
+ * The per-call argument exists because the env var is process-global: a test
+ * that lowers it to exercise the timeout used to hand its 800 ms budget to
+ * every other suite spawning workers at the same moment, which failed
+ * unrelated isolated tests with "Worker round-trip timed out". Pass the
+ * budget instead of mutating the environment.
+ */
+export const resolveWorkerTimeoutMs = timeoutMs => {
+  if (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    return Math.floor(timeoutMs)
+  }
+  const fromEnv = parseInt(process.env.MAGIC_TEST_WORKER_TIMEOUT_MS || '', 10)
+  if (Number.isFinite(fromEnv) && fromEnv > 0) {
+    return fromEnv
+  }
+  return DEFAULT_WORKER_TIMEOUT_MS
+}
 /**
  * Create a worker promise with shared error/signal handling.
  */
-const createWorkerPromise = (worker, transform, activeWorkers) => {
-  const WORKER_TIMEOUT_MS = parseInt(process.env.MAGIC_TEST_WORKER_TIMEOUT_MS || '120000', 10)
+const createWorkerPromise = (worker, transform, activeWorkers, timeoutMs) => {
+  const WORKER_TIMEOUT_MS = resolveWorkerTimeoutMs(timeoutMs)
   return new Promise((resolve, reject) => {
     activeWorkers.add(worker)
     let settled = false
@@ -144,7 +166,7 @@ export const executeInWorker = (options, activeWorkers) => {
     testName: options.testName,
     suiteSnapshot: options.suiteSnapshot,
   })
-  return createWorkerPromise(worker, r => r, activeWorkers)
+  return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs)
 }
 /**
  * Run multiple tests in a single worker for better performance.
@@ -159,6 +181,6 @@ export const executeBatchInWorker = (options, activeWorkers) => {
     suiteSnapshot: options.suiteSnapshot,
     batchMode: true,
   })
-  return createWorkerPromise(worker, r => r, activeWorkers)
+  return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs)
 }
 //# sourceMappingURL=worker.js.map

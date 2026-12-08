@@ -45,6 +45,8 @@ export declare class Isolation {
     testParent: string
     testName: string
     suiteSnapshot?: Snapshot
+    /** round-trip backstop for this call instead of the env var */
+    timeoutMs?: number
   }): Promise<TestResult>
   /**
    * Run multiple tests in a single worker for better performance
@@ -56,6 +58,8 @@ export declare class Isolation {
     testParent: string
     testNames: string[]
     suiteSnapshot?: Snapshot
+    /** round-trip backstop for this call instead of the env var */
+    timeoutMs?: number
   }): Promise<TestResult[]>
 }
 /**
