@@ -1,10 +1,6 @@
 # @magic/test
 
-declaratively test your ecmascript module files
-
-no transpiling of either your codebase nor the tests.
-
-fast.
+declaratively test your ecmascript module files.
 
 [agent skill](./MAGIC-TEST-SKILL.md) — a ready-to-use skill that teaches coding
 agents how to write and debug tests for your project with this runner
