@@ -229,14 +229,14 @@ export const saveManifest = async (manifest?: CacheManifest): Promise<void> => {
  * Cross-process lock around manifest read-modify-write operations.
  * The lock file holds {pid, token, time}.
  *
- * - Acquisition is O_EXCL (atomic on POSIX) with a retry loop. There is NO
+ * - Acquisition is atomic (link/O_EXCL) with a retry loop. There is NO
  *   timeout escape: proceeding unlocked is exactly the lost-update bug this
  *   lock exists to prevent (under event-loop starvation — e.g. a sync svelte
  *   compile — a 500ms timeout let concurrent mutations interleave their
  *   read-modify-write windows).
  * - A waiter steals the lock when its holder is dead (pid check), the lock
- *   record is unreadable and >2s old (crash between create and write), or
- *   the age is >10s (pathological stall).
+ *   record is unreadable and >2s old, or the age is >10s (pathological
+ *   stall).
  * - Release is token-checked: a stale holder whose lock was stolen cannot
  *   delete the new holder's lock file.
  */
@@ -265,46 +265,93 @@ const pidAlive = (pid: number): boolean => {
   }
 }
 
+/**
+ * One acquisition attempt; true when this caller holds the lock.
+ *
+ * The record is staged in a temp file and `link`ed into place. link() is
+ * atomic and fails with EEXIST when the lock exists (same semantics as
+ * O_EXCL) but publishes a COMPLETE record. The old create-then-write order
+ * made the lock observable as an EMPTY file while the holder sat between the
+ * two syscalls — under event-loop starvation that window lasts seconds, every
+ * waiter read it as "holder crashed before writing its record" and stole the
+ * lock, and two processes then ran their read-modify-write concurrently, so
+ * one silently lost the entries it had just written (→ phantom misses for
+ * components another worker had recorded).
+ */
+const takeManifestLock = async (token: string): Promise<boolean> => {
+  const rec = JSON.stringify({
+    pid: process.pid,
+    token,
+    time: Date.now(),
+  } satisfies ManifestLockRecord)
+
+  const tmp = `${LOCK_FILE}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+  try {
+    await fs.writeFile(tmp, rec)
+  } catch {
+    // Cannot even stage the record (EMFILE, ENOSPC) — retry later
+    return false
+  }
+
+  try {
+    try {
+      await fs.link(tmp, LOCK_FILE)
+      return true
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+        return false
+      }
+      // link() unavailable here (exotic filesystem): fall back to the
+      // O_EXCL create+write order.
+      const fh = await openFile(LOCK_FILE, 'wx')
+      try {
+        await fh.writeFile(rec)
+        return true
+      } finally {
+        await fh.close().catch(() => undefined)
+      }
+    }
+  } catch {
+    return false
+  } finally {
+    await rmFile(tmp, { force: true }).catch(() => undefined)
+  }
+}
+
 const acquireManifestLock = async (): Promise<string> => {
   const token = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   for (;;) {
-    try {
-      const fh = await openFile(LOCK_FILE, 'wx')
-      await fh.writeFile(
-        JSON.stringify({ pid: process.pid, token, time: Date.now() } satisfies ManifestLockRecord),
-      )
-      await fh.close()
+    if (await takeManifestLock(token)) {
       return token
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
-        throw e
-      }
-      // Someone holds it — can we steal?
-      const rec = await readLockRecord()
-      let steal = false
-      try {
-        const st = await fs.stat(LOCK_FILE)
-        const age = Date.now() - st.mtimeMs
-        if (rec === null) {
-          // Unreadable record: crash between create and write
-          steal = age > 2000
-        } else if (rec.pid !== process.pid && !pidAlive(rec.pid)) {
-          steal = true
-        } else if (age > 10000) {
-          // Pathological stall (a same-pid holder is an async continuation
-          // behind a long sync task). Steal; the stale holder's release is
-          // neutralized by the token check.
-          steal = true
-        }
-      } catch {
-        // lock vanished mid-check — retry
-      }
-      if (steal) {
-        await rmFile(LOCK_FILE, { force: true }).catch(() => undefined)
-        continue
-      }
-      await new Promise(resolve => setTimeout(resolve, 2 + Math.random() * 6))
     }
+
+    // Someone holds it — can we steal?
+    const rec = await readLockRecord()
+    let steal = false
+    try {
+      const st = await fs.stat(LOCK_FILE)
+      const age = Date.now() - st.mtimeMs
+      if (rec === null) {
+        // Unreadable record: a foreign/unparseable lock file. (Our own
+        // acquisitions always publish a complete record — see
+        // takeManifestLock — so this is no longer our own create/write gap.)
+        steal = age > 2000
+      } else if (rec.pid !== process.pid && !pidAlive(rec.pid)) {
+        steal = true
+      } else if (age > 10000) {
+        // Pathological stall (a same-pid holder is an async continuation
+        // behind a long sync task). Steal; the stale holder's release is
+        // neutralized by the token check.
+        steal = true
+      }
+    } catch {
+      // lock vanished mid-check — retry
+    }
+    if (steal) {
+      await rmFile(LOCK_FILE, { force: true }).catch(() => undefined)
+      continue
+    }
+    await new Promise(resolve => setTimeout(resolve, 2 + Math.random() * 6))
   }
 }
 
