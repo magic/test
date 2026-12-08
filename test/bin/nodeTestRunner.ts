@@ -11,6 +11,8 @@ import {
   convertTest,
   discoveredFiles,
   extractExport,
+  getCollectionErrors,
+  resetCollectionErrorsForTests,
   getTestName,
   processFile,
   scanDir,
@@ -252,5 +254,28 @@ export default [
     },
     expect: 0,
     info: 'scanDir adds nothing for a missing directory',
+  },
+
+  // ---- collection errors are reported, never swallowed ----
+  //
+  // collectionErrors is module state shared by every test in this file (they run
+  // in parallel on the main thread), so this test carries a `before` hook: the
+  // hook resets the array right before the test and moves the file to the
+  // isolated-worker path, where the state is local.
+  {
+    before: resetCollectionErrorsForTests,
+    fn: async () => {
+      const missing = '/nonexistent/magic-ntr-collect-error.mjs'
+      const mod = await extractExport(missing)
+      const errors = getCollectionErrors()
+      return {
+        returnsNull: mod === null,
+        recorded: errors.some(e => e.file.includes('magic-ntr-collect-error')),
+        isError: errors.some(e => e.error instanceof Error),
+      }
+    },
+    expect: (v: { returnsNull: boolean; recorded: boolean; isError: boolean }) =>
+      v.returnsNull && v.recorded && v.isError,
+    info: 'extractExport records a failed import (named, with the error) instead of dropping it silently',
   },
 ] satisfies Test[]

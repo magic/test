@@ -83,9 +83,64 @@ export const extractExport = async (filePath: string): Promise<Record<string, un
   try {
     const mod = await import(filePath)
     return mod
-  } catch {
+  } catch (err) {
+    // Never swallow an import failure: a silently skipped file means a green
+    // run that never executed those tests. Recorded and reported as failing
+    // tests by registerCollectionErrors().
+    collectionErrors.push({ file: filePath, error: err })
     return null
   }
+}
+
+/**
+ * Files that failed to import during discovery (native runner).
+ *
+ * Same contract as the unit runner: a dropped test file fails the run instead
+ * of quietly reducing coverage. Opt out with MAGIC_TEST_ALLOW_PARTIAL=1.
+ */
+export const collectionErrors: Array<{ file: string; error: unknown }> = []
+
+export const getCollectionErrors = (): Array<{ file: string; error: unknown }> => [
+  ...collectionErrors,
+]
+
+/** Test hook: drop recorded import errors (module state shared by a suite). */
+export const resetCollectionErrorsForTests = (): void => {
+  collectionErrors.length = 0
+}
+
+/**
+ * Report dropped files as failing node:test cases (named by file), so
+ * `node --test` exits non-zero with the file and the import error in the
+ * output. Runs before the suites are registered.
+ */
+export const registerCollectionErrors = (): void => {
+  if (collectionErrors.length === 0) {
+    return
+  }
+
+  const allowPartial = process.env.MAGIC_TEST_ALLOW_PARTIAL === '1'
+
+  console.error(
+    `${collectionErrors.length} test file(s) failed to load${
+      allowPartial ? ' (MAGIC_TEST_ALLOW_PARTIAL=1)' : ''
+    }:`,
+  )
+  for (const { file, error } of collectionErrors) {
+    console.error(`  ${file}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+
+  if (allowPartial) {
+    return
+  }
+
+  describe('collection', () => {
+    for (const { file, error } of collectionErrors) {
+      it(`failed to load ${file}`, () => {
+        throw error instanceof Error ? error : new Error(String(error))
+      })
+    }
+  })
 }
 
 // Collect all beforeAll and afterAll hooks with their filenames
@@ -316,6 +371,11 @@ const registerTests = async () => {
     const suites = await processFile(filePath)
     allSuites.push(...suites)
   }
+
+  // Import errors are only known once every file has been imported, so the
+  // report has to come after the loop above (and before the suites are
+  // registered, so the failures show up first in the output).
+  registerCollectionErrors()
 
   // Run all beforeAll hooks in the defined order AFTER suites are collected
   // (matching t.ts/run.ts behavior - beforeAll runs once after all test files are loaded)

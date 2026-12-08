@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { readRecursive } from '#src/bin/lib/readRecursive.js'
+import { collectRecursive, getCollectionErrors, readRecursive } from '#src/bin/lib/readRecursive.js'
 
 const GOOD = `export default [
   { fn: () => 1, expect: 1, info: 'good test' },
@@ -105,5 +105,39 @@ export default [
       }),
     expect: (v: { empty: boolean }) => v.empty,
     info: 'readRecursive yields no suites when only a broken file is present (verbose error path runs)',
+  },
+
+  // ---- P0: dropped files are reported, not swallowed ----
+  {
+    before: silenceConsoleError,
+    fn: () =>
+      withTestDir({ 'good.mjs': GOOD, 'bad.mjs': BAD }, (rel, _dir) =>
+        collectRecursive(rel).then(result => ({
+          tests: Object.keys(result.tests).length,
+          errors: result.errors.length,
+          named: result.errors.some(e => e.file.includes('bad.mjs')),
+        })),
+      ),
+    expect: (v: { tests: number; errors: number; named: boolean }) =>
+      v.tests === 1 && v.errors === 1 && v.named,
+    info: 'collectRecursive surfaces the failed file (with its path) instead of dropping it silently',
+  },
+  {
+    before: silenceConsoleError,
+    fn: () =>
+      withTestDir({ 'good.mjs': GOOD }, (rel, _dir) =>
+        collectRecursive(rel).then(result => ({ errors: result.errors.length })),
+      ),
+    expect: (v: { errors: number }) => v.errors === 0,
+    info: 'a clean collection reports no errors',
+  },
+  {
+    before: silenceConsoleError,
+    fn: () =>
+      withTestDir({ 'bad.mjs': BAD }, (rel, _dir) =>
+        collectRecursive(rel).then(() => ({ count: getCollectionErrors().length })),
+      ),
+    expect: (v: { count: number }) => v.count === 1,
+    info: 'getCollectionErrors exposes the run-scoped list unit.ts fails on',
   },
 ] satisfies Test[]
