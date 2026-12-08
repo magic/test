@@ -29,6 +29,7 @@ import {
   resolveSvelteOnlyExports,
   writeTempFile,
 } from '../../lib/svelte/compile/resolveSvelteOnlyExports.js'
+import { getCollectionConcurrency } from '../../lib/system/index.js'
 import { limitedPromiseAllSettled } from './limitedPromiseAllSettled.js'
 import { loadTestDefines, parseDefineValue } from './loadTestDefines.js'
 import { loadWalkCache, getWalkDir, recordWalkDir, saveWalkCache } from './walkCache.js'
@@ -57,7 +58,15 @@ const isWalkEntry = v => {
     (e.type === 'file' || e.type === 'dir' || e.type === 'other')
   )
 }
-const CONCURRENCY_LIMIT = 50
+/**
+ * Test-file import concurrency for the collection walk.
+ *
+ * Derived from the container-aware CPU count (see lib/system) instead of the
+ * old hardcoded 50: 50 concurrent dynamic imports on a 1-CPU container meant
+ * every item waited behind ~49 siblings for its turn, which is exactly what
+ * blew the per-file discovery budget and silently dropped test files.
+ */
+export const getConcurrencyLimit = () => getCollectionConcurrency()
 /**
  * Resolve a directory's walk entries (name/type/realpath) — from the walk
  * cache when fresh, otherwise with a live concurrent realpath+stat that
@@ -70,23 +79,28 @@ const resolveWalkEntries = async (walkCache, targetDir, relDir) => {
     return cached.entries
   }
   const files = (await fs.readdir(targetDir)).filter(f => !f.startsWith('.'))
-  const resolved = await limitedPromiseAllSettled(files, CONCURRENCY_LIMIT, async file => {
-    const filePath = path.join(targetDir, file)
-    let realPath
-    try {
-      realPath = await fs.realpath(filePath)
-    } catch {
-      return null
-    }
-    let type
-    try {
-      const stat = await fs.stat(filePath)
-      type = stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : 'other'
-    } catch {
-      return null
-    }
-    return { name: file, type, realPath }
-  })
+  const resolved = await limitedPromiseAllSettled(
+    files,
+    getConcurrencyLimit(),
+    async file => {
+      const filePath = path.join(targetDir, file)
+      let realPath
+      try {
+        realPath = await fs.realpath(filePath)
+      } catch {
+        return null
+      }
+      let type
+      try {
+        const stat = await fs.stat(filePath)
+        type = stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : 'other'
+      } catch {
+        return null
+      }
+      return { name: file, type, realPath }
+    },
+    { label: file => file },
+  )
   const entries = []
   for (const r of resolved) {
     if (r.status === 'fulfilled' && isWalkEntry(r.value)) {
@@ -152,6 +166,20 @@ export const resetVisitedDirs = () => {
   visitedDirs.clear()
 }
 /**
+ * Load errors collected during the CURRENT collection run.
+ *
+ * The collector reports per directory as it walks, but a dropped test file must
+ * never be invisible: unit.ts reads this list and fails the run when anything
+ * failed to load (opt out with MAGIC_TEST_ALLOW_PARTIAL=1). Reset by every
+ * public entry point so a second collection in the same process cannot inherit
+ * the first one's errors.
+ */
+let collectionErrors = []
+export const resetCollectionErrors = () => {
+  collectionErrors = []
+}
+export const getCollectionErrors = () => [...collectionErrors]
+/**
  * Inject vite/test defines into globalThis for a file before import
  */
 const applyTestDefines = async (filePath, testDefines) => {
@@ -167,19 +195,17 @@ const applyTestDefines = async (filePath, testDefines) => {
 }
 /**
  * Log test-file load errors without throwing - the run continues with the
- * tests that loaded successfully
+ * tests that loaded successfully.
+ *
+ * Errors are accumulated for the caller (unit.ts) rather than printed here:
+ * printing per directory duplicated the final summary, and only the caller
+ * knows whether the run is allowed to continue (MAGIC_TEST_ALLOW_PARTIAL).
  */
 const reportLoadErrors = errors => {
   if (errors.length === 0) {
     return
   }
-  const errorMessages = errors
-    .map(e => {
-      const code = e.error.code ? ` [${e.error.code}]` : ''
-      return `${e.file}${code}: ${e.error.message}`
-    })
-    .join('\n')
-  console.error(`${errors.length} test file(s) failed to load (continuing): ${errorMessages}`)
+  collectionErrors.push(...errors)
   if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
     for (const e of errors) {
       console.error('--- error details for', e.file, '---')
@@ -222,51 +248,58 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
     // if dir/index.js does not exist, require all files and subdirectories of files
     const entries = await resolveWalkEntries(activeWalkCache ?? { dirs: {} }, targetDir, dir)
     // Use allSettled with concurrency limit to prevent file descriptor exhaustion
-    const results = await limitedPromiseAllSettled(entries, CONCURRENCY_LIMIT, async entry => {
-      const file = entry.name
-      const filePath = path.join(targetDir, file)
-      // Check if we've already visited this real path (circular symlink protection)
-      if (visitedDirs.has(entry.realPath)) {
+    const results = await limitedPromiseAllSettled(
+      entries,
+      getConcurrencyLimit(),
+      async entry => {
+        const file = entry.name
+        const filePath = path.join(targetDir, file)
+        // Check if we've already visited this real path (circular symlink protection)
+        if (visitedDirs.has(entry.realPath)) {
+          return { type: 'skip', file }
+        }
+        if (entry.type === 'dir') {
+          visitedDirs.add(entry.realPath)
+          try {
+            // Recursively get tests and file count from child directory
+            const deepResult = await readRecursiveImpl(dir ? path.join(dir, file) : file)
+            processedCount += deepResult.fileCount
+            if (onProgress) {
+              onProgress(processedCount)
+            }
+            return { type: 'directory', file, tests: deepResult.tests }
+          } catch (err) {
+            const relPath = path.join(dir || '', file)
+            const error = is.error(err) ? err : new Error(String(err))
+            return { type: 'error', file: relPath, error }
+          }
+        } else if (entry.type === 'file') {
+          if (!file.endsWith('js') && !file.endsWith('mjs') && !file.endsWith('ts')) {
+            return { type: 'skip', file }
+          }
+          if (file.endsWith('.d.ts')) {
+            return { type: 'skip', file }
+          }
+          const fileP = filePath.replace(testDir, '')
+          try {
+            await applyTestDefines(filePath, testDefines)
+            const test = await importFile(filePath)
+            processedCount++
+            if (onProgress) {
+              onProgress(processedCount)
+            }
+            return { type: 'file', file: fileP, test }
+          } catch (err) {
+            const error = is.error(err) ? err : new Error(String(err))
+            return { type: 'error', file: fileP, error }
+          }
+        }
         return { type: 'skip', file }
-      }
-      if (entry.type === 'dir') {
-        visitedDirs.add(entry.realPath)
-        try {
-          // Recursively get tests and file count from child directory
-          const deepResult = await readRecursiveImpl(dir ? path.join(dir, file) : file)
-          processedCount += deepResult.fileCount
-          if (onProgress) {
-            onProgress(processedCount)
-          }
-          return { type: 'directory', file, tests: deepResult.tests }
-        } catch (err) {
-          const relPath = path.join(dir || '', file)
-          const error = is.error(err) ? err : new Error(String(err))
-          return { type: 'error', file: relPath, error }
-        }
-      } else if (entry.type === 'file') {
-        if (!file.endsWith('js') && !file.endsWith('mjs') && !file.endsWith('ts')) {
-          return { type: 'skip', file }
-        }
-        if (file.endsWith('.d.ts')) {
-          return { type: 'skip', file }
-        }
-        const fileP = filePath.replace(testDir, '')
-        try {
-          await applyTestDefines(filePath, testDefines)
-          const test = await importFile(filePath)
-          processedCount++
-          if (onProgress) {
-            onProgress(processedCount)
-          }
-          return { type: 'file', file: fileP, test }
-        } catch (err) {
-          const error = is.error(err) ? err : new Error(String(err))
-          return { type: 'error', file: fileP, error }
-        }
-      }
-      return { type: 'skip', file }
-    })
+      },
+      // Label every item so a timeout/stall names the file instead of printing
+      // `[object Object]` (the walk entry) under the pseudo-path `unknown`.
+      { label: entry => path.join(dir || '', entry.name) },
+    )
     // Process results
     for (const result of results) {
       if (!result) {
@@ -328,16 +361,34 @@ export const readSingleTestFile = async (absFilePath, onProgress) => {
   reportLoadErrors(errors)
   return { tests, fileCount: processedCount }
 }
+export const collectRecursive = async (dir = '', onProgress) => {
+  resetCollectionErrors()
+  const walkCache = await loadWalkCache()
+  activeWalkCache = walkCache
+  try {
+    const result = await readRecursiveImpl(dir, onProgress)
+    return { ...result, errors: getCollectionErrors() }
+  } finally {
+    saveWalkCache(walkCache)
+    activeWalkCache = null
+  }
+}
+export const readRecursive = async (dir = '', onProgress) => {
+  const result = await collectRecursive(dir, onProgress)
+  return result.tests
+}
 /**
  * Collect tests from explicit --filter paths (files and/or dirs under
  * test/). Directory roots recurse like a normal walk (including the
  * index.js/ts shortcut); file roots import that single file.
  */
 export const readTestPaths = async (filePaths, onProgress) => {
+  resetCollectionErrors()
   const walkCache = await loadWalkCache()
   activeWalkCache = walkCache
   try {
-    return await readTestPathsImpl(filePaths, onProgress)
+    const result = await readTestPathsImpl(filePaths, onProgress)
+    return { ...result, errors: getCollectionErrors() }
   } finally {
     saveWalkCache(walkCache)
     activeWalkCache = null
@@ -362,16 +413,5 @@ const readTestPathsImpl = async (filePaths, onProgress) => {
     fileCount += result.fileCount
   }
   return { tests, fileCount }
-}
-export const readRecursive = async (dir = '', onProgress) => {
-  const walkCache = await loadWalkCache()
-  activeWalkCache = walkCache
-  try {
-    const result = await readRecursiveImpl(dir, onProgress)
-    return result.tests
-  } finally {
-    saveWalkCache(walkCache)
-    activeWalkCache = null
-  }
 }
 //# sourceMappingURL=readRecursive.js.map

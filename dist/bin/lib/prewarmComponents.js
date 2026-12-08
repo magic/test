@@ -16,7 +16,8 @@
  * during the actual test.
  *
  * MAGIC_TEST_PREWARM=0 disables the prewarm.
- * MAGIC_TEST_PREWARM_WORKERS sets the prewarm thread count (default 4).
+ * MAGIC_TEST_PREWARM_WORKERS sets the prewarm thread count (default: half the
+ * effective CPU count, capped at 4 - see lib/system/derive.ts).
  */
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -29,8 +30,8 @@ import {
   collectComponentPaths,
   resolveComponentPath,
 } from '../../lib/svelte/compile/warmComponentCompiles.js'
+import { getPrewarmWorkers } from '../../lib/system/index.js'
 import { traceStart, traceEnd } from '../../lib/trace/timing.js'
-const DEFAULT_PREWARM_WORKERS = 4
 const DEFAULT_PREWARM_TIMEOUT_MS = 120_000
 const WARM_PROBE_SAMPLE = 5
 /**
@@ -119,14 +120,10 @@ export const prewarmComponentGraphs = async tests => {
   if (urls.length === 0) {
     return
   }
-  const workerCount = Math.max(
-    1,
-    Math.min(
-      DEFAULT_PREWARM_WORKERS,
-      urls.length,
-      Number(process.env.MAGIC_TEST_PREWARM_WORKERS) || DEFAULT_PREWARM_WORKERS,
-    ),
-  )
+  // Sized from the container-aware CPU count (see lib/system/derive.ts): four
+  // prewarm threads on a 1-CPU container starve the very compilation they exist
+  // to speed up. MAGIC_TEST_PREWARM_WORKERS overrides (handled in getPrewarmWorkers).
+  const workerCount = Math.max(1, Math.min(getPrewarmWorkers(), urls.length))
   const timeoutMs = Number(process.env.MAGIC_TEST_PREWARM_TIMEOUT_MS) || DEFAULT_PREWARM_TIMEOUT_MS
   const id = traceStart('prewarmComponents')
   const slices = chunk(urls, Math.ceil(urls.length / workerCount))

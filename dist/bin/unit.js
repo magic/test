@@ -10,8 +10,9 @@ import is from '@magic/types'
 import { sweepStaleManifest } from '../lib/caches/persistentCache.js'
 import { releaseDomHandles } from '../lib/dom/globals.js'
 import { buildDtsTestSuites } from '../lib/dts/index.js'
+import { describeSystem, shouldDescribeSystem } from '../lib/system/index.js'
 import { run, abort } from '../run.js'
-import { maybeInjectMagic, readRecursive, readTestPaths, resetVisitedDirs } from './lib/index.js'
+import { collectRecursive, maybeInjectMagic, readTestPaths, resetVisitedDirs } from './lib/index.js'
 import { prewarmComponentGraphs } from './lib/prewarmComponents.js'
 // Create globalStartTime BEFORE anything else for accurate total timing
 const globalStartTime = log.hrtime()
@@ -73,6 +74,27 @@ export const getTestPaths = () => {
     return []
   }
 }
+/**
+ * Collection must not fail quietly: a run that drops test files reports a green
+ * suite covering a fraction of the code — and publishes the package anyway.
+ * Print everything needed to debug the drop, then exit 1 before any test runs.
+ */
+const failCollection = errors => {
+  console.error(`\n${errors.length} test file(s) failed to load - refusing to run a partial suite:`)
+  for (const e of errors) {
+    const code = e.error.code ? ` [${e.error.code}]` : ''
+    console.error(`  ${e.file}${code}: ${e.error.message}`)
+  }
+  console.error(describeSystem())
+  console.error(
+    'These files were NOT tested. Fix them, or set MAGIC_TEST_ALLOW_PARTIAL=1 to run anyway.',
+  )
+  // stderr/stdout to a pipe is asynchronous: give the writes a tick to land
+  // before the process goes away.
+  setTimeout(() => {
+    process.exit(1)
+  }, 0)
+}
 const init = async () => {
   try {
     // Consume the sharding IPC env vars (set by the t.ts CLI for this
@@ -85,6 +107,12 @@ const init = async () => {
     await maybeInjectMagic()
     // Reset state between runs to prevent stale cache issues
     resetVisitedDirs()
+    // One-line environment summary (cgroup limits, effective cpus, memory,
+    // pressure). Cheap, and the difference between a solvable CI log and an
+    // archaeology session.
+    if (shouldDescribeSystem()) {
+      log(describeSystem())
+    }
     // Drop compile-cache manifest entries whose source no longer exists
     // (e.g. /tmp fixture packages created by test runs). Fire-and-forget:
     // collection below doesn't depend on it, and a failed sweep must never
@@ -103,9 +131,11 @@ const init = async () => {
     // and would defeat a single-file run)
     const testPaths = getTestPaths()
     let tests
+    let collectionErrors = []
     if (testPaths.length > 0) {
       const selected = await readTestPaths(testPaths, onProgress)
       tests = selected.tests
+      collectionErrors = selected.errors
       // progress callbacks report per-root counters; use the summed count
       testFileCount = selected.fileCount
       process.stdout.write('\r' + ' '.repeat(50) + '\r')
@@ -114,7 +144,9 @@ const init = async () => {
         process.exit(1)
       }
     } else {
-      tests = await readRecursive('', onProgress)
+      const collected = await collectRecursive('', onProgress)
+      tests = collected.tests
+      collectionErrors = collected.errors
       // Inject virtual .d.ts type-check suites (one test per declared symbol
       // plus a "file compiles" test per declaration file) so `npm run test`
       // also verifies the package's declaration files automatically.
@@ -133,6 +165,22 @@ const init = async () => {
     }
     // Clear the progress line
     process.stdout.write('\r' + ' '.repeat(50) + '\r')
+    // A dropped test file is a silent lie: the run would report a green suite
+    // that never executed most of the tests (and publish the package). Fail the
+    // run instead; MAGIC_TEST_ALLOW_PARTIAL=1 opts back into the old behaviour.
+    if (collectionErrors.length > 0) {
+      if (process.env.MAGIC_TEST_ALLOW_PARTIAL !== '1') {
+        failCollection(collectionErrors)
+        return
+      }
+      log.warn(
+        `${collectionErrors.length} test file(s) failed to load ` +
+          `(MAGIC_TEST_ALLOW_PARTIAL=1) - their tests are NOT running:`,
+      )
+      for (const e of collectionErrors) {
+        console.error(`  ${e.file}: ${e.error.message}`)
+      }
+    }
     if (tests) {
       // Count total tests
       const countTests = obj => {

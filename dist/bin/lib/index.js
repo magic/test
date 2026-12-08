@@ -1,11 +1,20 @@
 import { maybeInjectMagic } from './maybeInjectMagic.js'
 import {
-  readRecursive as readRecursiveFn,
+  collectRecursive as collectRecursiveFn,
+  getCollectionErrors,
+  getConcurrencyLimit,
   readTestPaths as readTestPathsFn,
+  resetCollectionErrors,
   resetVisitedDirs,
 } from './readRecursive.js'
-export { resetVisitedDirs, maybeInjectMagic }
+export {
+  resetVisitedDirs,
+  maybeInjectMagic,
+  collectRecursiveFn as collectRecursive,
+  resetCollectionErrors,
+  getCollectionErrors,
+  getConcurrencyLimit,
+}
 // Re-export with explicit type for the progress callback parameter
-export const readRecursive = readRecursiveFn
 export const readTestPaths = readTestPathsFn
 //# sourceMappingURL=index.js.map

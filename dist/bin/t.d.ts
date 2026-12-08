@@ -46,26 +46,54 @@ export declare const getEffectiveNice: () => number
  * already busy (1-min load average above half the core count) the test run
  * is wrapped in `nice` so the user's own work stays responsive; on an idle
  * machine it runs at full speed.
+ *
+ * `cores` must be the EFFECTIVE (container-aware) count: inside a container
+ * os.availableParallelism() reports the host's cores, which makes an idle
+ * 1-CPU container look like a 32-core machine.
  */
 export declare const shouldYieldCpu: (load1: number, cores: number) => boolean
-/** Per-file discovery/import budget: stock 30 s → 120 s when busy. */
+/**
+ * Whether wall-clock budgets should be raised for this machine.
+ *
+ * Three independent reasons, any of which is enough:
+ *  - the host is loaded (load1 > cores / 2),
+ *  - the machine is a small container (stock 30 s budgets are sized for a
+ *    workstation; a cold `npm ci` on 1 CPU blows them routinely),
+ *  - the container is measurably stalled right now (PSI / CFS throttling /
+ *    anon memory - signals that stay meaningful on CI, where the host load
+ *    average does not).
+ * Pure helper, exported for testing.
+ */
+export declare const isStarved: (input: {
+  load1: number
+  cores: number
+  effectiveCpus?: number
+  pressureHot?: boolean
+}) => boolean
+/** Per-file discovery/import budget: stock 30 s → 120 s when starved. */
 export declare const discoveryTimeoutMs: (
   load1: number,
   cores: number,
   envValue?: string,
+  effectiveCpus?: number,
+  pressureHot?: boolean,
 ) => string | undefined
-/** Per-test budget: stock 30 s → 300 s when busy. */
+/** Per-test budget: stock 30 s → 300 s when starved. */
 export declare const testTimeoutMs: (
   load1: number,
   cores: number,
   envValue?: string,
+  effectiveCpus?: number,
+  pressureHot?: boolean,
 ) => string | undefined
-/** Worker round-trip backstop: stock 120 s → 600 s when busy (a batch of
+/** Worker round-trip backstop: stock 120 s → 600 s when starved (a batch of
  * starved tests may legitimately outlast the per-test budget). */
 export declare const workerTimeoutMs: (
   load1: number,
   cores: number,
   envValue?: string,
+  effectiveCpus?: number,
+  pressureHot?: boolean,
 ) => string | undefined
 /**
  * Wrap the runner command in `nice -n <value>` on POSIX so the whole test

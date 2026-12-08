@@ -10,6 +10,15 @@ import is from '@magic/types'
 
 import * as stats from '../lib/stats/index.js'
 import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
+import {
+  describeSystem,
+  getMaxOldSpaceMb,
+  getPressureSample,
+  getSystem,
+  pressureVerdict,
+  shouldDescribeSystem,
+} from '../lib/system/index.js'
+import { getEffectiveWorkerLimit } from '../lib/workerPool.js'
 import { abort } from '../run.js'
 import { isolation } from '../run/isolation.js'
 const cwd = process.cwd()
@@ -135,33 +144,53 @@ export const getEffectiveNice = () => {
  * already busy (1-min load average above half the core count) the test run
  * is wrapped in `nice` so the user's own work stays responsive; on an idle
  * machine it runs at full speed.
+ *
+ * `cores` must be the EFFECTIVE (container-aware) count: inside a container
+ * os.availableParallelism() reports the host's cores, which makes an idle
+ * 1-CPU container look like a 32-core machine.
  */
 export const shouldYieldCpu = (load1, cores) => load1 > cores / 2
 /**
- * Wall-clock budgets for the unit.js child, in ms. When the machine is busy
- * at spawn (load1 > cores / 2), starved work — file imports, test bodies,
- * worker round-trips — can take far longer than the stock budgets even
- * without nice (the worker pool fights for CPU), so the budgets follow the
- * load, not the nice decision. An explicit env value always wins. Returns
- * undefined when the stock default applies (env left unset).
+ * Whether wall-clock budgets should be raised for this machine.
+ *
+ * Three independent reasons, any of which is enough:
+ *  - the host is loaded (load1 > cores / 2),
+ *  - the machine is a small container (stock 30 s budgets are sized for a
+ *    workstation; a cold `npm ci` on 1 CPU blows them routinely),
+ *  - the container is measurably stalled right now (PSI / CFS throttling /
+ *    anon memory - signals that stay meaningful on CI, where the host load
+ *    average does not).
  * Pure helper, exported for testing.
  */
-const busyBudgetMs = (load1, cores, envValue, busyMs) => {
+export const isStarved = input =>
+  shouldYieldCpu(input.load1, input.cores) ||
+  (input.effectiveCpus !== undefined && input.effectiveCpus <= 2) ||
+  input.pressureHot === true
+/**
+ * Wall-clock budgets for the unit.js child, in ms. When the machine is busy or
+ * resource-starved at spawn, starved work — file imports, test bodies, worker
+ * round-trips — can take far longer than the stock budgets even without nice
+ * (the worker pool fights for CPU), so the budgets follow the resource state,
+ * not the priority. An explicit env value always wins. Returns undefined when
+ * the stock default applies (env left unset).
+ * Pure helper, exported for testing.
+ */
+const busyBudgetMs = (starved, envValue, busyMs) => {
   if (envValue !== undefined && envValue !== '') {
     return envValue
   }
-  return shouldYieldCpu(load1, cores) ? busyMs : undefined
+  return starved ? busyMs : undefined
 }
-/** Per-file discovery/import budget: stock 30 s → 120 s when busy. */
-export const discoveryTimeoutMs = (load1, cores, envValue) =>
-  busyBudgetMs(load1, cores, envValue, '120000')
-/** Per-test budget: stock 30 s → 300 s when busy. */
-export const testTimeoutMs = (load1, cores, envValue) =>
-  busyBudgetMs(load1, cores, envValue, '300000')
-/** Worker round-trip backstop: stock 120 s → 600 s when busy (a batch of
+/** Per-file discovery/import budget: stock 30 s → 120 s when starved. */
+export const discoveryTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) =>
+  busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '120000')
+/** Per-test budget: stock 30 s → 300 s when starved. */
+export const testTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) =>
+  busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '300000')
+/** Worker round-trip backstop: stock 120 s → 600 s when starved (a batch of
  * starved tests may legitimately outlast the per-test budget). */
-export const workerTimeoutMs = (load1, cores, envValue) =>
-  busyBudgetMs(load1, cores, envValue, '600000')
+export const workerTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) =>
+  busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '600000')
 /**
  * Wrap the runner command in `nice -n <value>` on POSIX so the whole test
  * process tree (main thread, worker threads, tsc type-checks, prewarm) runs
@@ -283,11 +312,36 @@ const run = async () => {
   // Enable Node.js source map capture for coverage remapping: Node caches
   // the source map of every loaded script in the V8 coverage data, which
   // the local coverage report uses to map dist/*.js back to src/*.ts.
-  process.env.NODE_OPTIONS = (process.env.NODE_OPTIONS || '')
-    .split(' ')
-    .filter(Boolean)
-    .concat(['--enable-source-maps'])
-    .join(' ')
+  const nodeOptions = (process.env.NODE_OPTIONS || '').split(' ').filter(Boolean)
+  if (!nodeOptions.some(o => o.startsWith('--enable-source-maps'))) {
+    nodeOptions.push('--enable-source-maps')
+  }
+  // Detect what this machine ACTUALLY has before sizing anything: inside a
+  // container os.loadavg()/availableParallelism() report the host, so every
+  // auto-tuned knob below would otherwise be sized for a machine that does not
+  // exist (see lib/system).
+  const sys = getSystem()
+  const cores = sys.cpus.effective
+  const pressureSample = getPressureSample()
+  const pressureHot = pressureVerdict(pressureSample).hot
+  // Heap guard: Node derives its default old-space limit from os.totalmem()
+  // (the HOST total), so in a small container V8 grows toward several GiB and
+  // the kernel OOM-kills the job (exit 137, no stack, no report) before Node
+  // can throw. Sizing the heap from the cgroup limit turns that into a
+  // catchable "JavaScript heap out of memory". Never raises the default.
+  const isolates = Math.max(1, getEffectiveWorkerLimit() + 1)
+  const maxOldSpaceMb = getMaxOldSpaceMb(isolates)
+  if (maxOldSpaceMb !== undefined && !nodeOptions.some(o => o.startsWith('--max-old-space-size'))) {
+    nodeOptions.push(`--max-old-space-size=${maxOldSpaceMb}`)
+  }
+  // libuv thread pool (fs/dns/zlib). Deliberately NOT auto-derived: it is fixed
+  // at 4 by default, changing it trades IO parallelism against CPU, and no
+  // symptom has justified a guess. Pass-through for anyone who measured it.
+  const threadPool = process.env.MAGIC_TEST_THREADPOOL_SIZE
+  if (threadPool && !process.env.UV_THREADPOOL_SIZE) {
+    process.env.UV_THREADPOOL_SIZE = threadPool
+  }
+  process.env.NODE_OPTIONS = nodeOptions.join(' ')
   // Persistent V8 compile cache for the child + all of its worker threads:
   // every isolated test worker re-imports the runner graph (ESM) and
   // re-requires happy-dom (611 CJS files) from scratch; the compile cache
@@ -305,32 +359,51 @@ const run = async () => {
   }
   const niceValue = getEffectiveNice()
   const [load1Raw] = os.loadavg()
-  const cores = os.availableParallelism()
   const load1 = load1Raw ?? 0
   // CI runs on dedicated machines with no interactive work to yield to: nice
-  // there is pure loss (consistent with the worker pool's adaptive-disable
-  // on CI). An explicit --nice/MAGIC_TEST_NICE always wins.
+  // there is pure loss. An explicit --nice/MAGIC_TEST_NICE always wins.
   const yieldCpu = niceValue > 0 && shouldYieldCpu(load1, cores) && !process.env.CI
   // Wall-clock budgets (discovery/import, per-test, worker round-trip) are
-  // bumped independently of the nice decision: on a busy machine starved
-  // work can exceed the stock budgets even without nice, so the budgets
-  // follow the load, not the priority. An explicit env value (or --timeout
-  // for the per-test budget) wins.
+  // bumped independently of the nice decision: on a busy or resource-starved
+  // machine (tiny container, throttled container) starved work can exceed the
+  // stock budgets. An explicit env value (or --timeout for the per-test
+  // budget) wins.
   const discoveryTimeout = discoveryTimeoutMs(
     load1,
     cores,
     process.env.MAGIC_TEST_DISCOVERY_TIMEOUT,
+    sys.cpus.effective,
+    pressureHot,
   )
   if (discoveryTimeout) {
     process.env.MAGIC_TEST_DISCOVERY_TIMEOUT = discoveryTimeout
   }
-  const testTimeout = testTimeoutMs(load1, cores, process.env.MAGIC_TEST_TIMEOUT)
+  const testTimeout = testTimeoutMs(
+    load1,
+    cores,
+    process.env.MAGIC_TEST_TIMEOUT,
+    sys.cpus.effective,
+    pressureHot,
+  )
   if (testTimeout) {
     process.env.MAGIC_TEST_TIMEOUT = testTimeout
   }
-  const workerTimeout = workerTimeoutMs(load1, cores, process.env.MAGIC_TEST_WORKER_TIMEOUT_MS)
+  const workerTimeout = workerTimeoutMs(
+    load1,
+    cores,
+    process.env.MAGIC_TEST_WORKER_TIMEOUT_MS,
+    sys.cpus.effective,
+    pressureHot,
+  )
   if (workerTimeout) {
     process.env.MAGIC_TEST_WORKER_TIMEOUT_MS = workerTimeout
+  }
+  if (shouldDescribeSystem()) {
+    log(
+      `${describeSystem()} · budgets: discovery ${process.env.MAGIC_TEST_DISCOVERY_TIMEOUT ?? '30000'}ms, ` +
+        `test ${process.env.MAGIC_TEST_TIMEOUT ?? '30000'}ms, workers ${getEffectiveWorkerLimit()}` +
+        (maxOldSpaceMb ? `, heap ${maxOldSpaceMb}MiB` : ''),
+    )
   }
   const { cmd, argv, coverage } = wrapWithNice(
     buildUnitCommand({
