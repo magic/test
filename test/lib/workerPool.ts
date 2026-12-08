@@ -1,6 +1,7 @@
 import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
+import { resetSystemCacheForTests } from '#lib/system/index.js'
 import {
   getWorkerPool,
   getEffectiveWorkerLimit,
@@ -14,6 +15,22 @@ import {
 import * as reexported from '#src/run/lib/getWorkerPool.js'
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+const GB = 1024 * 1024 * 1024
+
+/**
+ * Serialize the tests that mutate the memoized system detection: tests within a
+ * file run in parallel on the main thread and share this module state.
+ */
+let systemChain: Promise<unknown> = Promise.resolve()
+const systemLock = <T>(fn: () => T): Promise<T> => {
+  const run = systemChain.then(fn)
+  systemChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
 
 const tests: Test[] = [
   // override parameter
@@ -356,6 +373,87 @@ const tests: Test[] = [
     expect: (v: { samePool: boolean; sameLimit: boolean; workerLimitIsPositiveNumber: boolean }) =>
       v.samePool && v.sameLimit && v.workerLimitIsPositiveNumber,
     info: 'run/lib/getWorkerPool re-exports the same helpers as lib/workerPool',
+  },
+
+  // ---- container-aware sizing ----
+  //
+  // These mutate the memoized system detection (module state shared by every
+  // test in this file), so they run through a per-file promise chain.
+  {
+    fn: () =>
+      systemLock(() => {
+        const saved = process.env.MAGIC_TEST_WORKERS
+        delete process.env.MAGIC_TEST_WORKERS
+        try {
+          resetSystemCacheForTests({
+            cgroupVersion: 2,
+            cgroupRoot: '/fake',
+            limited: true,
+            // the CI case: 1-CPU quota inside a 32-core host
+            cpus: { affinity: 32, quota: 1, cpuset: undefined, raw: 1, effective: 1 },
+            memory: { limit: 64 * GB, total: 64 * GB, anon: undefined },
+          })
+          return getEffectiveWorkerLimit()
+        } finally {
+          resetSystemCacheForTests()
+          if (saved !== undefined) {
+            process.env.MAGIC_TEST_WORKERS = saved
+          }
+        }
+      }),
+    expect: 1,
+    info: 'a 1-CPU container gets one worker (the host affinity mask no longer decides)',
+  },
+  {
+    fn: () =>
+      systemLock(() => {
+        const saved = process.env.MAGIC_TEST_WORKERS
+        delete process.env.MAGIC_TEST_WORKERS
+        try {
+          resetSystemCacheForTests({
+            cgroupVersion: 2,
+            cgroupRoot: '/fake',
+            limited: true,
+            cpus: { affinity: 32, quota: 16, cpuset: undefined, raw: 16, effective: 16 },
+            // 1 GiB: 75% / 512 MiB per worker = 1
+            memory: { limit: GB, total: 64 * GB, anon: undefined },
+          })
+          return getEffectiveWorkerLimit()
+        } finally {
+          resetSystemCacheForTests()
+          if (saved !== undefined) {
+            process.env.MAGIC_TEST_WORKERS = saved
+          }
+        }
+      }),
+    expect: 1,
+    info: 'a small memory limit bounds the worker count as well',
+  },
+  {
+    fn: () =>
+      systemLock(() => {
+        const saved = process.env.MAGIC_TEST_WORKERS
+        process.env.MAGIC_TEST_WORKERS = '2'
+        try {
+          resetSystemCacheForTests({
+            cgroupVersion: 2,
+            cgroupRoot: '/fake',
+            limited: true,
+            cpus: { affinity: 32, quota: 1, cpuset: undefined, raw: 1, effective: 1 },
+            memory: { limit: undefined, total: 64 * GB, anon: undefined },
+          })
+          return getEffectiveWorkerLimit()
+        } finally {
+          resetSystemCacheForTests()
+          if (saved === undefined) {
+            delete process.env.MAGIC_TEST_WORKERS
+          } else {
+            process.env.MAGIC_TEST_WORKERS = saved
+          }
+        }
+      }),
+    expect: 2,
+    info: 'an explicit MAGIC_TEST_WORKERS always bypasses the derived limits',
   },
 ]
 

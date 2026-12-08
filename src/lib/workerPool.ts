@@ -1,5 +1,13 @@
 import os from 'node:os'
 
+import {
+  getSystem,
+  getWorkerMemBytes,
+  computeLimitFromPressure,
+  deriveWorkerLimit,
+  getPressureSample,
+} from './system/index.js'
+
 const MAX_QUEUE_SIZE = 1000
 
 /**
@@ -44,6 +52,16 @@ export const computeAdaptiveLimit = (configured: number, load1: number, cores: n
   return 1
 }
 
+/**
+ * Auto worker count, bounded by the resources this process actually has.
+ *
+ * `os.availableParallelism()` reports the affinity mask, which inside a
+ * container is the HOST's core count - a 1-CPU container on a 32-core host
+ * used to get 4-6 workers. getSystem() reduces the cgroup quota, the cpuset
+ * mask and the affinity mask to the binding constraint, and the memory limit
+ * bounds the count as well (each worker is a full V8 isolate with its own
+ * loader + happy-dom + Svelte compiler).
+ */
 const getEffectiveLimit = (override?: number): number => {
   if (override !== undefined) {
     return Math.max(1, override)
@@ -55,10 +73,15 @@ const getEffectiveLimit = (override?: number): number => {
       return Math.max(1, Math.floor(parsed))
     }
   }
-  const cores = os.availableParallelism()
+  const { cpus, memory } = getSystem()
   const load1 = os.loadavg()[0] ?? 0
-  const cap = load1 < cores / 2 ? IDLE_WORKER_CAP : DEFAULT_WORKER_CAP
-  return computeDefaultWorkerLimit(cores, cap)
+  const cap = load1 < cpus.affinity / 2 ? IDLE_WORKER_CAP : DEFAULT_WORKER_CAP
+  return deriveWorkerLimit({
+    cpus: cpus.raw,
+    memoryLimit: memory.limit,
+    cap,
+    workerMemBytes: getWorkerMemBytes(),
+  })
 }
 
 export const WORKER_LIMIT = getEffectiveLimit()
@@ -68,11 +91,20 @@ export const getEffectiveWorkerLimit = getEffectiveLimit
  * Load-adaptive throttling of the shared pool: when the system is loaded
  * beyond its core count the shared pool shrinks so the suite leaves CPU for
  * whatever else is running (a frozen dev machine is worse than a slower
- * suite). Disabled with MAGIC_TEST_ADAPTIVE=0 and on CI (dedicated machine:
- * slowing down under load is pure waste).
+ * suite).
+ *
+ * Two independent branches:
+ *  - host load (1-min load average). Disabled by MAGIC_TEST_ADAPTIVE=0 and on
+ *    CI, where the machine is dedicated and the load average belongs to the
+ *    host anyway.
+ *  - container pressure (PSI / CFS throttling / anon memory). ALWAYS on: these
+ *    signals are per-container, so they stay meaningful on CI - which is
+ *    precisely where the host load average lies.
  */
-const adaptiveDisabled = (): boolean =>
+const hostLoadDisabled = (): boolean =>
   process.env.MAGIC_TEST_ADAPTIVE === '0' || Boolean(process.env.CI)
+
+const adaptiveDisabled = (): boolean => process.env.MAGIC_TEST_ADAPTIVE === '0'
 
 let loadSampler: () => number = () => os.loadavg()[1] ?? 0
 
@@ -102,7 +134,16 @@ const updateAdaptiveLimit = (): number => {
     return sharedLimitFn()
   }
   sharedConfigured ??= getEffectiveLimit()
-  const next = computeAdaptiveLimit(sharedConfigured, loadSampler(), os.availableParallelism())
+
+  // Container pressure: per-cgroup PSI, throttle counters and anon memory.
+  let next = computeLimitFromPressure(sharedConfigured, getPressureSample())
+
+  // Host load: only meaningful outside a container / on a dedicated machine.
+  if (!hostLoadDisabled()) {
+    const byLoad = computeAdaptiveLimit(next, loadSampler(), getSystem().cpus.effective)
+    next = Math.min(next, byLoad)
+  }
+
   if (next !== sharedCurrent) {
     sharedCurrent = next
     sharedPool?.wake()
