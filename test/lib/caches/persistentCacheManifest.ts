@@ -13,16 +13,27 @@ import { CACHE_DIR } from '#src/constants.js'
 // Manifest-level semantics of the persistent compile cache. Fixture sources
 // live under the cache dir so they anchor to normal (non-outside) paths;
 // each test uses its own subdirectory so parallel tests never collide.
-// afterAll removes the fixtures and sweeps the manifest so no stale entries
-// survive in the shared manifest.
 
-const BASE = path.join(process.cwd(), CACHE_DIR, 'persistentCacheManifest')
+// The run token makes fixtures unique PER RUN, not just per test. The cache
+// dir is shared by every concurrent `t` process (two overlapping runs, a
+// watcher, CI matrix jobs), and these tests delete + re-read their fixtures:
+// with a shared BASE, run A's afterAll `rm -rf` removed the very file run B's
+// test had just recorded, so getCachedCompile saw a missing source and
+// returned a phantom miss ({ a: null, same: true }) — or recordCompile threw
+// ENOENT on a fixture that had just vanished.
+const RUN = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+const BASE = path.join(process.cwd(), CACHE_DIR, 'persistentCacheManifest', RUN)
 const SRC = (name: string) => path.join(BASE, name, 'Fixture.svelte')
+
+// Every fixture this run created (source + its compiled artifact), so
+// afterAll can clean up exactly what it owns.
+const created: string[] = []
 
 const mk = async (name: string, content: string) => {
   const file = SRC(name)
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, content)
+  created.push(file)
   return file
 }
 
@@ -34,7 +45,17 @@ export default {
   },
   afterAll: async () => {
     await rm(BASE, { recursive: true, force: true }).catch(() => undefined)
-    await sweepStaleManifest().catch(() => undefined)
+    // Compiled artifacts mirror the source path UNDER the cache dir, so they
+    // live outside BASE (cache/<rel>/...) and are not covered by the rm above.
+    await Promise.all(
+      created.map(file =>
+        rm(path.join(process.cwd(), CACHE_DIR, getCacheRelPath(file)), { force: true }).catch(
+          () => undefined,
+        ),
+      ),
+    )
+    // No sweepStaleManifest() here: it is global and would drop entries a
+    // concurrent run just recorded. The next run sweeps at startup.
   },
   tests: [
     {
@@ -96,9 +117,14 @@ export default {
         await recordCompile(file, 'jsS')
         await rm(file)
         const dropped = await sweepStaleManifest()
-        return { droppedAtLeast1: dropped >= 1 }
+        // The sweep runs over the WHOLE shared manifest, so a concurrent run
+        // can drop this entry first — our own count is then 0 while the
+        // behaviour under test still holds. Assert the outcome, keep the
+        // count in the result for the failure printout.
+        const m = await loadManifest()
+        return { dropped, entryGone: !m?.sources[file] }
       },
-      expect: (v: { droppedAtLeast1: boolean }) => v.droppedAtLeast1,
+      expect: (v: { dropped: number; entryGone: boolean }) => v.entryGone,
       info: 'sweepStaleManifest drops entries whose source is gone',
     },
     {
