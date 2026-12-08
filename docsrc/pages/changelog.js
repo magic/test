@@ -1,6 +1,34 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.66'),
+  ul([
+    li(
+      'feat(system): container-aware resource detection (lib/system) - cgroup v2 (cpu.max, cpuset.cpus.effective, memory.max, memory.stat) and v1 (cpu.cfs_quota_us, memory.limit_in_bytes) plus the affinity mask, reduced to the binding constraint. Node reports HOST resources inside a container (os.availableParallelism() ignores the --cpus quota, os.loadavg() is not namespaced), which sized every auto-tuned knob for a machine that does not exist. New one-line env banner with -l / -s / MAGIC_TEST_ENV_INFO=1',
+    ),
+    li(
+      'fix(collection): test files are no longer dropped silently. "unknown: Error: Task timeout for: [object Object]" named neither the file nor the phase and still exited 0; every timeout/stall now names the file, the elapsed time and whether the process burned CPU (queued/CPU-bound) or was blocked, and any collection failure exits 1 before a single test runs (MAGIC_TEST_ALLOW_PARTIAL=1 opts out)',
+    ),
+    li(
+      'feat(collection): progress-based deadline extension - an item whose budget expires while OTHER files are still loading is slow (queued behind siblings on a CPU-limited container), not stuck, so its deadline is re-armed; a stall watchdog (MAGIC_TEST_STALL_TIMEOUT, default 90s) aborts only when nothing completes, and ends the await instead of waiting out an uncancelable import',
+    ),
+    li(
+      'feat(collection): import concurrency derives from the effective CPU count (MAGIC_TEST_COLLECTION_CONCURRENCY) instead of a hardcoded 50 - 50 concurrent dynamic imports on a 1-CPU container is what blew the per-file budget; unchanged at 50 on >=13-core machines',
+    ),
+    li(
+      'perf(workerPool): worker count is bounded by the cgroup CPU quota and the memory limit (MAGIC_TEST_WORKER_MEM_MB, default 512 MiB/worker); load-adaptive throttling now uses per-container PSI / CFS-throttling / anon-memory signals that stay meaningful on CI, and the blanket "disable adaptive on CI" only applies to the host load-average branch (MAGIC_TEST_ADAPTIVE=0 remains the full opt-out)',
+    ),
+    li(
+      'perf(prewarm): prewarm threads and svelte barrel-compile concurrency scale with the effective CPU count (MAGIC_TEST_PREWARM_WORKERS / MAGIC_TEST_COMPILE_CONCURRENCY still win)',
+    ),
+    li(
+      "feat(t): budgets (discovery / per-test / worker round-trip) are raised on small containers and under measured pressure, not only on a busy host; --max-old-space-size is derived from the cgroup memory limit (divided by the isolate count, never raising Node's default) so a small container gets a catchable heap error instead of an OOM-kill (exit 137); MAGIC_TEST_THREADPOOL_SIZE passes UV_THREADPOOL_SIZE through",
+    ),
+    li(
+      'feat(cache): MAGIC_TEST_CACHE_DIR moves the compile cache out of node_modules (cwd-relative, must stay inside the project) so CI can cache compiled artifacts between jobs - npm ci deletes node_modules wholesale, which otherwise forces a cold, timeout-prone run',
+    ),
+  ]),
+
   h2({}, '0.3.65'),
   ul([
     li(

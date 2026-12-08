@@ -116,7 +116,21 @@ npm run test:shard:0 & npm run test:shard:1 & npm run test:shard:2 & npm run tes
   p('| Exit Code | Meaning |'),
   p('| --------- | ------- |'),
   p('| 0 | All tests passed |'),
-  p('| 1 | One or more tests failed |'),
+  p('| 1 | One or more tests failed, or test files failed to load |'),
+
+  p(
+    'A run that could not load one or more test files fails with 1 before any test runs: a silently dropped file would otherwise report a green suite that never executed those tests. Set MAGIC_TEST_ALLOW_PARTIAL=1 to run anyway.',
+  ),
+
+  h3({ id: 'collection-safety' }, 'Collection safety'),
+
+  p(
+    'Collecting a suite means importing every file under test/. Import concurrency, worker count and the wall-clock budgets are derived from the cgroup CPU quota / cpuset and the memory limit, because os.availableParallelism() and os.loadavg() report the HOST inside a container. An item whose budget expires while other files are still loading is extended (slow), and only a collection where nothing completes for MAGIC_TEST_STALL_TIMEOUT is aborted (stuck) - both named by file. Run with -l, -s or MAGIC_TEST_ENV_INFO=1 to see what was detected.',
+  ),
+
+  Pre(`
+env: cgroup: v2 (/sys/fs/cgroup) · cpus 1.00 → 1, quota 1, affinity 16 · mem 2.0 GiB, anon 381 MiB · pressure: ok · budgets: discovery 120000ms, test 300000ms, workers 1, heap 768MiB
+`),
 
   Pre(`
 # Run tests and check exit code

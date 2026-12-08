@@ -724,27 +724,37 @@ check the environment, branch your tests on it.
 
 environment variables read by @magic/test:
 
-| Variable                              | Description                                                                                                                                                                                                                                  |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MAGIC_TEST_WORKERS`                  | max parallel workers (same as `--workers`)                                                                                                                                                                                                   |
-| `MAGIC_TEST_VERBOSE`                  | set to `1` for verbose output (same as `-l`)                                                                                                                                                                                                 |
-| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                                                                                                                |
-| `MAGIC_TEST_ERROR_LENGTH`             | error string limit, `0` = unlimited (same as `--error-length`)                                                                                                                                                                               |
-| `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                                                                                                        |
-| `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (detailed import/runtime error details)                                                                                                                                                                  |
-| `MAGIC_TEST_WORKER_REUSE`             | set to `0` to force one fresh worker per test (default: run a file's isolated tests in one shared worker — faster, but tests share module-level state)                                                                                       |
-| `MAGIC_TEST_PREWARM`                  | set to `0` to skip the pre-run component-graph prewarm (on by default)                                                                                                                                                                       |
-| `MAGIC_TEST_PREWARM_WORKERS`          | prewarm thread count (default `4`)                                                                                                                                                                                                           |
-| `MAGIC_TEST_TIMEOUT`                  | per-test timeout in ms (same as `--timeout`)                                                                                                                                                                                                 |
-| `MAGIC_TEST_DISCOVERY_TIMEOUT`        | per-file discovery/import budget in ms (default 30000, 120000 on a busy machine)                                                                                                                                                             |
-| `MAGIC_TEST_WORKER_TIMEOUT_MS`        | worker round-trip backstop in ms (default 120000, 600000 on a busy machine)                                                                                                                                                                  |
-| `MAGIC_TEST_NICE`                     | CPU nice value 0-19 for the test process (same as `--nice`, default 10)                                                                                                                                                                      |
-| `MAGIC_TEST_ADAPTIVE`                 | set to `0` to disable load-adaptive worker throttling (also off on CI)                                                                                                                                                                       |
-| `MAGIC_TEST_COMPILE_CACHE`            | set to `0` to disable the persistent svelte/ts compile cache                                                                                                                                                                                 |
-| `MAGIC_TEST_EAGER_DOM`                | set to `1` to build the DOM environment immediately on import (default: lazy — built on first DOM access)                                                                                                                                    |
-| `MAGIC_TEST_SKIP_DTS_TESTS`           | set to `1` to skip the auto-generated .d.ts type tests                                                                                                                                                                                       |
-| `FN`                                  | comma/space/semicolon-separated list of test file names — a file that exports a single test object (not an array) only runs when its name (e.g. `/yourFile.js`) is in the list (debugging convenience; the object’s `fn` must be a function) |
-| `NODE_ENV`                            | set to `production` by the `-p` flag; defaults to `test`                                                                                                                                                                                     |
+| Variable                              | Description                                                                                                                                                                                                                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAGIC_TEST_WORKERS`                  | max parallel workers (same as `--workers`)                                                                                                                                                                                                                  |
+| `MAGIC_TEST_VERBOSE`                  | set to `1` for verbose output (same as `-l`)                                                                                                                                                                                                                |
+| `MAGIC_TEST_TIMING`                   | set to `1` for slow-test timing output (same as `-s` / `--slow` / `--timing`)                                                                                                                                                                               |
+| `MAGIC_TEST_ERROR_LENGTH`             | error string limit, `0` = unlimited (same as `--error-length`)                                                                                                                                                                                              |
+| `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                                                                                                                       |
+| `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (detailed import/runtime error details)                                                                                                                                                                                 |
+| `MAGIC_TEST_WORKER_REUSE`             | set to `0` to force one fresh worker per test (default: run a file's isolated tests in one shared worker — faster, but tests share module-level state)                                                                                                      |
+| `MAGIC_TEST_PREWARM`                  | set to `0` to skip the pre-run component-graph prewarm (on by default)                                                                                                                                                                                      |
+| `MAGIC_TEST_PREWARM_WORKERS`          | prewarm thread count (default: half the effective CPU count, capped at `4`)                                                                                                                                                                                 |
+| `MAGIC_TEST_TIMEOUT`                  | per-test timeout in ms (same as `--timeout`)                                                                                                                                                                                                                |
+| `MAGIC_TEST_DISCOVERY_TIMEOUT`        | per-file discovery/import budget in ms (default 30000, 120000 on a busy or resource-starved machine); an item whose budget expires while other files are still loading is extended, not dropped                                                             |
+| `MAGIC_TEST_STALL_TIMEOUT`            | abort the collection when _no_ file completes for this long while files are in flight (default 90000)                                                                                                                                                       |
+| `MAGIC_TEST_ALLOW_PARTIAL`            | set to `1` to run the suite even when test files failed to load. Default: the run **fails before any test runs** — a silently dropped file would otherwise report a green suite that never executed those tests                                             |
+| `MAGIC_TEST_COLLECTION_CONCURRENCY`   | test-file import concurrency during collection (default `4 ×` effective CPUs, clamped to 4–50; was a hardcoded 50)                                                                                                                                          |
+| `MAGIC_TEST_WORKER_MEM_MB`            | memory budget per worker for the auto worker cap (default `512`)                                                                                                                                                                                            |
+| `MAGIC_TEST_MAX_OLD_SPACE_MB`         | `--max-old-space-size` for the child in MiB (default: derived from the cgroup memory limit, only ever lowering Node's default)                                                                                                                              |
+| `MAGIC_TEST_COMPILE_CONCURRENCY`      | svelte barrel-compile concurrency (default: effective CPU count, capped at `5`)                                                                                                                                                                             |
+| `MAGIC_TEST_THREADPOOL_SIZE`          | sets `UV_THREADPOOL_SIZE` for the child (deliberately not auto-derived)                                                                                                                                                                                     |
+| `MAGIC_TEST_CGROUP_ROOT`              | read cgroup limits from this directory instead of `/sys/fs/cgroup` (tests, sandboxes)                                                                                                                                                                       |
+| `MAGIC_TEST_ENV_INFO`                 | set to `1` to print the one-line environment banner (also printed by `-l` / `-s`)                                                                                                                                                                           |
+| `MAGIC_TEST_WORKER_TIMEOUT_MS`        | worker round-trip backstop in ms (default 120000, 600000 on a busy machine)                                                                                                                                                                                 |
+| `MAGIC_TEST_NICE`                     | CPU nice value 0-19 for the test process (same as `--nice`, default 10)                                                                                                                                                                                     |
+| `MAGIC_TEST_ADAPTIVE`                 | set to `0` to disable adaptive worker throttling entirely (on CI only the host load-average branch is disabled — per-container PSI/throttle/memory signals stay on)                                                                                         |
+| `MAGIC_TEST_COMPILE_CACHE`            | set to `0` to disable the persistent svelte/ts compile cache                                                                                                                                                                                                |
+| `MAGIC_TEST_CACHE_DIR`                | where compiled artifacts and the compile manifest live, cwd-relative (default `node_modules/.magic-test-cache`) — point it outside `node_modules` so CI can cache it between jobs (`npm ci` deletes `node_modules` wholesale); must stay inside the project |
+| `MAGIC_TEST_EAGER_DOM`                | set to `1` to build the DOM environment immediately on import (default: lazy — built on first DOM access)                                                                                                                                                   |
+| `MAGIC_TEST_SKIP_DTS_TESTS`           | set to `1` to skip the auto-generated .d.ts type tests                                                                                                                                                                                                      |
+| `FN`                                  | comma/space/semicolon-separated list of test file names — a file that exports a single test object (not an array) only runs when its name (e.g. `/yourFile.js`) is in the list (debugging convenience; the object’s `fn` must be a function)                |
+| `NODE_ENV`                            | set to `production` by the `-p` flag; defaults to `test`                                                                                                                                                                                                    |
 
 ```javascript
 import { env, isProd, isTest, isDev } from '@magic/test'
@@ -1842,15 +1852,54 @@ npm run test:shard:0 & npm run test:shard:1 & npm run test:shard:2 & npm run tes
 
 exit codes:
 
-| Exit Code | Meaning                  |
-| --------- | ------------------------ |
-| `0`       | All tests passed         |
-| `1`       | One or more tests failed |
+| Exit Code | Meaning                                                |
+| --------- | ------------------------------------------------------ |
+| `0`       | All tests passed                                       |
+| `1`       | One or more tests failed, or test files failed to load |
+
+A run that could not load one or more test files **fails with `1` before any test
+runs** (see [Collection safety](#collection-safety)). Set `MAGIC_TEST_ALLOW_PARTIAL=1`
+to run the suite anyway.
 
 ```bash
 # Run tests and check exit code
 npm test
 echo "Exit code: $?"  # 0 = success, 1 = failure
+```
+
+#### <a name="collection-safety"></a>Collection safety
+
+Collecting a suite means `import()`ing every file under `test/`. That phase used to
+have a single, silent failure mode: a per-file wall-clock budget (30 s) whose expiry
+was reported as
+
+```
+3 test file(s) failed to load (continuing): unknown: Error: Task timeout for: [object Object]
+```
+
+— no file name, no phase, exit code `0`, and a green summary covering a fraction of
+the suite. On a CPU-limited CI container (where `os.availableParallelism()` reports
+the _host's_ cores, not the cgroup quota) 50 concurrent imports queue behind each
+other and blow that budget, so a whole package can be published almost untested.
+
+What happens instead now:
+
+- **Sized for the machine that exists.** Import concurrency, worker count, prewarm
+  threads, compile parallelism and the wall-clock budgets are derived from the
+  cgroup CPU quota / cpuset / affinity mask and the memory limit (see
+  [Environment Constants](#lib-env-constants)).
+- **Slow is not stuck.** An item whose budget expires while _other_ files are still
+  loading is re-armed rather than dropped; only a collection where nothing at all
+  completes for `MAGIC_TEST_STALL_TIMEOUT` (90 s) is aborted, and that abort names
+  every file still in flight.
+- **Failures are loud and named.** Timeouts and stalls report the file, the elapsed
+  time and whether the process burned CPU (queued/CPU-bound) or was blocked, and
+  any dropped file fails the run.
+
+Run with `-l`, `-s` or `MAGIC_TEST_ENV_INFO=1` to see what the runner detected:
+
+```
+env: cgroup: v2 (/sys/fs/cgroup) · cpus 1.00 → 1, quota 1, affinity 16 · mem 2.0 GiB, anon 381 MiB · pressure: ok · budgets: discovery 120000ms, test 300000ms, workers 1, heap 768MiB
 ```
 
 #### .d.ts type tests

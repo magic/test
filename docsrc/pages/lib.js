@@ -211,12 +211,38 @@ export default [
     li('MAGIC_TEST_TIMING — 1 = slow-test timing output (same as -s / --slow / --timing)'),
     li('MAGIC_TEST_ERROR_LENGTH — error string limit, 0 = unlimited (same as --error-length)'),
     li('MAGIC_TEST_TIMEOUT — per-test timeout in ms (same as --timeout)'),
-    li('MAGIC_TEST_DISCOVERY_TIMEOUT — per-file discovery/import budget in ms'),
+    li(
+      'MAGIC_TEST_DISCOVERY_TIMEOUT — per-file discovery/import budget in ms; an item that expires while other files are still loading is extended, not dropped',
+    ),
+    li(
+      'MAGIC_TEST_STALL_TIMEOUT — abort the collection when no file completes for this long while files are in flight (default 90000)',
+    ),
+    li(
+      'MAGIC_TEST_ALLOW_PARTIAL — 1 = run the suite even when test files failed to load (default: the run fails before any test runs)',
+    ),
+    li(
+      'MAGIC_TEST_COLLECTION_CONCURRENCY — test-file import concurrency (default 4 × effective CPUs, clamped 4–50)',
+    ),
+    li('MAGIC_TEST_WORKER_MEM_MB — memory budget per worker for the auto worker cap (default 512)'),
+    li(
+      "MAGIC_TEST_MAX_OLD_SPACE_MB — --max-old-space-size for the child (default: derived from the cgroup memory limit, never raising Node's default)",
+    ),
+    li(
+      'MAGIC_TEST_COMPILE_CONCURRENCY — svelte barrel-compile concurrency (default: effective CPUs, capped at 5)',
+    ),
+    li('MAGIC_TEST_THREADPOOL_SIZE — sets UV_THREADPOOL_SIZE for the child (not auto-derived)'),
+    li('MAGIC_TEST_CGROUP_ROOT — read cgroup limits from this directory instead of /sys/fs/cgroup'),
+    li('MAGIC_TEST_ENV_INFO — 1 = print the one-line environment banner (also printed by -l / -s)'),
     li('MAGIC_TEST_WORKER_TIMEOUT_MS — worker round-trip backstop in ms'),
     li('MAGIC_TEST_NICE — CPU nice value 0-19 (same as --nice)'),
-    li('MAGIC_TEST_ADAPTIVE — 0 = disable load-adaptive worker throttling (also off on CI)'),
+    li(
+      'MAGIC_TEST_ADAPTIVE — 0 = disable adaptive worker throttling entirely (on CI only the host load-average branch is off; container pressure signals stay on)',
+    ),
     li('MAGIC_TEST_WORKER_REUSE — 0 = one fresh worker per test'),
     li('MAGIC_TEST_COMPILE_CACHE — 0 = disable the persistent svelte/ts compile cache'),
+    li(
+      'MAGIC_TEST_CACHE_DIR — cwd-relative directory for compiled artifacts and the compile manifest (default node_modules/.magic-test-cache); point it outside node_modules so CI can cache it between jobs, it must stay inside the project',
+    ),
     li(
       'MAGIC_TEST_EAGER_DOM — 1 = build the DOM environment immediately on import (default: lazy)',
     ),
@@ -225,7 +251,9 @@ export default [
       'FN — comma/space/semicolon-separated list of test file names: a file that exports a single test object (not an array) only runs when its name (e.g. /yourFile.js) is in the list (debugging convenience; fn must be a function)',
     ),
     li('MAGIC_TEST_PREWARM — 0 = skip the pre-run component-graph prewarm'),
-    li('MAGIC_TEST_PREWARM_WORKERS — prewarm thread count (default 4)'),
+    li(
+      'MAGIC_TEST_PREWARM_WORKERS — prewarm thread count (default: half the effective CPU count, capped at 4)',
+    ),
     li('MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED — false/0 = accept self-signed certificates'),
     li('MAGIC_TEST_VERBOSE_ERRORS — 1 = verbose error output'),
   ]),
