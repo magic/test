@@ -1,5 +1,7 @@
 import type { Test } from '#src/types.js'
 
+import os from 'node:os'
+
 import is from '@magic/types'
 
 import { limitedPromiseAllSettled } from '#src/bin/lib/limitedPromiseAllSettled.js'
@@ -7,6 +9,15 @@ import { limitedPromiseAllSettled } from '#src/bin/lib/limitedPromiseAllSettled.
 /** The message of a rejection reason (reasons are Errors, not strings). */
 const reasonText = (reason: unknown): string =>
   reason instanceof Error ? reason.message : String(reason)
+
+/**
+ * Wall-clock budgets here are only meaningful relative to machine load: a
+ * full run keeps every core busy, and a starved process delays EVERY timer,
+ * so a 250 ms watchdog interval can be observed seconds late without the
+ * watchdog misbehaving at all. Same convention as test/workerDeath.ts:
+ * tight on an idle machine, relaxed when the box is saturated.
+ */
+const busyScale = (): number => ((os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 12 : 1)
 
 export default [
   // Empty array
@@ -196,15 +207,22 @@ export default [
   },
   {
     fn: async () => {
+      const itemTimeoutMs = 60_000
       const started = Date.now()
       const results = await limitedPromiseAllSettled(
         ['a.ts', 'b.ts'],
         2,
         async () => new Promise(() => undefined), // both hang forever
-        { itemTimeoutMs: 60_000, stallTimeoutMs: 30 },
+        { itemTimeoutMs, stallTimeoutMs: 30 },
       )
+      const elapsed = Date.now() - started
       return {
-        elapsedBounded: Date.now() - started < 5_000,
+        // The watchdog runs on a ~250 ms interval, so an idle machine aborts
+        // almost immediately. The bound only has to prove it aborted instead
+        // of waiting out the item timeout - and it stays far below that even
+        // when the box is saturated.
+        elapsedBounded: elapsed < Math.min(5_000 * busyScale(), itemTimeoutMs / 2),
+        elapsed,
         statuses: results.map(r => r.status),
         stalled: results.every(r => reasonText(r.reason).includes('stalled')),
         listed: results.some(r => reasonText(r.reason).includes('in flight')),
