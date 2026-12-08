@@ -61,6 +61,30 @@ export const drainIsolationWorkers = (timeoutMs = 15_000): Promise<boolean> =>
     })()
   })
 
+/** Default round-trip backstop: a worker that never posts a result. */
+export const DEFAULT_WORKER_TIMEOUT_MS = 120_000
+
+/**
+ * Resolve the round-trip backstop for ONE call: an explicit `timeoutMs`
+ * beats `MAGIC_TEST_WORKER_TIMEOUT_MS`, which beats the default.
+ *
+ * The per-call argument exists because the env var is process-global: a test
+ * that lowers it to exercise the timeout used to hand its 800 ms budget to
+ * every other suite spawning workers at the same moment, which failed
+ * unrelated isolated tests with "Worker round-trip timed out". Pass the
+ * budget instead of mutating the environment.
+ */
+export const resolveWorkerTimeoutMs = (timeoutMs?: number): number => {
+  if (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    return Math.floor(timeoutMs)
+  }
+  const fromEnv = parseInt(process.env.MAGIC_TEST_WORKER_TIMEOUT_MS || '', 10)
+  if (Number.isFinite(fromEnv) && fromEnv > 0) {
+    return fromEnv
+  }
+  return DEFAULT_WORKER_TIMEOUT_MS
+}
+
 /**
  * Create a worker promise with shared error/signal handling.
  */
@@ -68,8 +92,9 @@ const createWorkerPromise = <T>(
   worker: Worker,
   transform: (result: unknown) => T,
   activeWorkers: Set<Worker>,
+  timeoutMs?: number,
 ): Promise<T> => {
-  const WORKER_TIMEOUT_MS = parseInt(process.env.MAGIC_TEST_WORKER_TIMEOUT_MS || '120000', 10)
+  const WORKER_TIMEOUT_MS = resolveWorkerTimeoutMs(timeoutMs)
 
   return new Promise((resolve, reject) => {
     activeWorkers.add(worker)
@@ -163,6 +188,8 @@ export const executeInWorker = (
     testParent: string
     testName: string
     suiteSnapshot?: Snapshot
+    /** round-trip backstop for this call (see resolveWorkerTimeoutMs) */
+    timeoutMs?: number
   },
   activeWorkers: Set<Worker>,
 ): Promise<TestResult> => {
@@ -175,7 +202,7 @@ export const executeInWorker = (
     suiteSnapshot: options.suiteSnapshot,
   })
 
-  return createWorkerPromise(worker, r => r as TestResult, activeWorkers)
+  return createWorkerPromise(worker, r => r as TestResult, activeWorkers, options.timeoutMs)
 }
 
 /**
@@ -189,6 +216,8 @@ export const executeBatchInWorker = (
     testParent: string
     testNames: string[]
     suiteSnapshot?: Snapshot
+    /** round-trip backstop for this call (see resolveWorkerTimeoutMs) */
+    timeoutMs?: number
   },
   activeWorkers: Set<Worker>,
 ): Promise<TestResult[]> => {
@@ -202,5 +231,5 @@ export const executeBatchInWorker = (
     batchMode: true,
   })
 
-  return createWorkerPromise(worker, r => r as TestResult[], activeWorkers)
+  return createWorkerPromise(worker, r => r as TestResult[], activeWorkers, options.timeoutMs)
 }

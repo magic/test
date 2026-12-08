@@ -146,6 +146,8 @@ export class Isolation {
     testParent: string
     testName: string
     suiteSnapshot?: Snapshot
+    /** round-trip backstop for this call instead of the env var */
+    timeoutMs?: number
   }): Promise<TestResult> {
     return runInWorker(options, this.activeWorkers)
   }
@@ -160,6 +162,8 @@ export class Isolation {
     testParent: string
     testNames: string[]
     suiteSnapshot?: Snapshot
+    /** round-trip backstop for this call instead of the env var */
+    timeoutMs?: number
   }): Promise<TestResult[]> {
     return runBatchInWorker(options, this.activeWorkers)
   }
