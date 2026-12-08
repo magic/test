@@ -11,6 +11,22 @@ import { clearResolveTransformCache } from './resolveTransformCache.js'
 const MANIFEST_FILE = path.join(CACHE_DIR, 'manifest.json')
 const LOCK_FILE = path.join(CACHE_DIR, 'manifest.lock')
 
+/**
+ * Definitive "this path is not there" errors. EVERYTHING else is transient:
+ * EMFILE/ENFILE (fd exhaustion under a 16-worker run), EIO, ENOMEM, EAGAIN…
+ * — the file may well exist and a retry would have succeeded.
+ *
+ * Cache code must never act DESTRUCTIVELY on a transient error: dropping an
+ * entry, rewriting the manifest from an unreadable copy, or invalidating the
+ * whole cache turns one moment of resource pressure into a wiped warm cache
+ * and phantom misses that look like cache bugs. Report a miss instead and
+ * leave the on-disk state alone.
+ */
+const isMissing = (e: unknown): boolean => {
+  const code = (e as NodeJS.ErrnoException | undefined)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
 interface SourceEntry {
   mtime: number
   /** File size at record time. Together with mtime this is a fast-path
@@ -104,8 +120,15 @@ const getInstalledSvelteVersion = async (): Promise<string> => {
         'utf-8',
       )
       version = (JSON.parse(pkgData) as { version?: string }).version ?? 'unknown'
-    } catch {
-      // svelte not installed
+    } catch (e) {
+      if (!isMissing(e)) {
+        // Transient read error (fd exhaustion, EIO): do NOT memoize
+        // 'unknown' — a permanently wrong version would make every later
+        // loadManifest see a mismatch and rm -rf the shared cache dir for
+        // every worker. Re-read on the next call instead.
+        return 'unknown'
+      }
+      // svelte genuinely not installed → memoize 'unknown'
     }
     installedSvelteVersion = version
   }
@@ -135,15 +158,28 @@ export const loadManifest = async (): Promise<CacheManifest | null> => {
     // Compiler changed since the cache was recorded → the compiled output is
     // stale even though every source hash still matches. Invalidate once;
     // the next recordCompile rewrites the manifest with the new version.
-    if (m.svelteVersion !== (await getInstalledSvelteVersion())) {
+    //
+    // An UNRESOLVED version ('unknown': svelte not installed here, or a
+    // transient read failure) must never invalidate: a process that merely
+    // could not read the version would otherwise rm -rf the cache dir shared
+    // with every other worker of the run.
+    const installed = await getInstalledSvelteVersion()
+    if (installed !== 'unknown' && m.svelteVersion !== installed) {
       await clearCacheLocked()
       return null
     }
     manifestCache = m
     manifestMtime = stats.mtimeMs
     return manifestCache
-  } catch {
-    return null
+  } catch (e) {
+    if (isMissing(e)) {
+      // No manifest on disk yet — a genuine cold cache.
+      return null
+    }
+    // Transient stat/read error (or an unparseable manifest): fall back to
+    // the last good in-memory copy. Reporting "no cache" here would force a
+    // recompile of every component and look exactly like a broken cache.
+    return manifestCache
   }
 }
 
@@ -297,7 +333,15 @@ const mutateManifest = async (
     let m: CacheManifest
     try {
       m = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8')) as CacheManifest
-    } catch {
+    } catch (e) {
+      if (!isMissing(e) && !(e instanceof SyntaxError)) {
+        // Transient read error: rebuilding from an UNREADABLE manifest would
+        // write back an empty one and drop every other worker's entries. Skip
+        // this mutation instead — the entry is recorded on the next compile.
+        return null
+      }
+      // No manifest yet, or one we cannot parse (atomic writes make a torn
+      // file impossible; this is the corrupt-foreign-file case).
       m = { version: 1, svelteVersion: await getInstalledSvelteVersion(), sources: {} }
     }
     await fn(m)
@@ -335,14 +379,19 @@ export const getCachedCompile = async (
     if (entry.size === undefined || stats.mtimeMs !== entry.mtime || stats.size !== entry.size) {
       currentHash = await hashFile(sourcePath)
     }
-  } catch {
-    // Source deleted since recording → stale entry; drop it so the manifest
-    // doesn't grow unboundedly (e.g. /tmp fixture packages from test runs).
-    // Fire-and-forget, under the manifest lock so the deletion is not
-    // re-merged from a stale on-disk copy.
-    void mutateManifest(m => {
-      delete m.sources[sourcePath]
-    }).catch(() => undefined)
+  } catch (e) {
+    if (isMissing(e)) {
+      // Source deleted since recording → stale entry; drop it so the
+      // manifest doesn't grow unboundedly (e.g. /tmp fixture packages from
+      // test runs). Fire-and-forget, under the manifest lock so the deletion
+      // is not re-merged from a stale on-disk copy.
+      void mutateManifest(m => {
+        delete m.sources[sourcePath]
+      }).catch(() => undefined)
+    }
+    // Any other error is transient (EMFILE/EIO/…): report a miss, but keep
+    // the entry — deleting it here would evict a perfectly good cache entry
+    // because of one failed stat.
     return null
   }
 
@@ -353,7 +402,12 @@ export const getCachedCompile = async (
 
   // Check compiled file exists
   const compiledPath = getCachePath(sourcePath)
-  if (!(await fs.exists(compiledPath))) {
+  // A missing artifact is a miss. Note this must never drop the manifest
+  // entry: the compiled file can be re-written by the next compile, while a
+  // dropped entry loses the mtime/size/hash record.
+  try {
+    await fs.stat(compiledPath)
+  } catch {
     return null
   }
 
@@ -422,13 +476,26 @@ export const sweepStaleManifest = async (): Promise<number> => {
     return 0
   }
   const keys = Object.keys(m.sources)
-  const existing = await Promise.all(keys.map(k => fs.exists(k).catch(() => false)))
-  const missing = keys.filter((_, i) => !existing[i])
+  // fs.exists() reports false for EVERY error, so a transient EMFILE/EIO on
+  // one of these checks used to read as "source gone" and delete live
+  // entries. Only a definitive miss may drop an entry.
+  const gone = await Promise.all(
+    keys.map(async key => {
+      try {
+        await fs.stat(key)
+        return false
+      } catch (e) {
+        return isMissing(e)
+      }
+    }),
+  )
+  // (gone[i] === true → the source is gone → this entry is stale)
+  const missing = keys.filter((_, i) => gone[i])
   if (missing.length === 0) {
     return 0
   }
   let dropped = 0
-  await mutateManifest(mm => {
+  const written = await mutateManifest(mm => {
     for (const key of missing) {
       if (mm.sources[key]) {
         delete mm.sources[key]
@@ -436,7 +503,9 @@ export const sweepStaleManifest = async (): Promise<number> => {
       }
     }
   })
-  return dropped
+  // The mutation is skipped when the manifest could not be read (transient
+  // error) — nothing was deleted, so nothing was dropped.
+  return written ? dropped : 0
 }
 
 export const getCacheDir = (): string => CACHE_DIR
