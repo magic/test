@@ -71,7 +71,7 @@
     "@magic/types": "0.1.42",
     "@napi-rs/canvas": "1.2.1",
     "happy-dom": "21.0.4",
-    "oxc-parser": "0.161.0",
+    "oxc-parser": "0.162.0",
     "typescript": "npm:@typescript/typescript6"
   },
   "devDependencies": {
@@ -81,9 +81,9 @@
     "@magic-modules/pre": "0.0.12",
     "@magic-themes/docs": "0.0.15",
     "@magic/core": "0.0.166",
-    "@magic/format": "0.0.85",
-    "@magic/lint": "0.0.8",
-    "@types/node": "26.6.11",
+    "@magic/format": "0.0.86",
+    "@magic/lint": "0.0.9",
+    "@types/node": "26.6.12",
     "svelte": "5.60.2"
   },
   "overrides": {
