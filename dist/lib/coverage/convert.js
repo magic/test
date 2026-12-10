@@ -567,6 +567,64 @@ export const mergeFileCoverage = (map, fc) => {
   )
   existing.b = b.hits
   existing.branchMap = b.map
+  collapseDuplicateFunctions(existing)
+}
+/**
+ * Collapses function entries that describe the same function twice.
+ *
+ * `mergeCoverageSection` keys entries by exact position
+ * (start line | start column | end line | end column). The same source file is
+ * routinely covered by two compilations — loaded directly by the tests, and
+ * again as the `dist` build remapped through its source map — and those two
+ * remaps can describe one function with slightly different columns. The exact
+ * keys then differ, the merge keeps BOTH, and the file ends up with a function
+ * listed twice: one entry with the real hit count and one with a phantom `0`.
+ *
+ * That silently understates the function metric, and it is indistinguishable
+ * from genuinely uncovered code in the report.
+ *
+ * Within a single original file, a function name anchored at one start line IS
+ * that function — two entries cannot both be correct. So collapse entries that
+ * agree on name and start line, keeping the highest hit count and the widest
+ * location. Names repeated on DIFFERENT lines are left alone: that is a method
+ * reused across objects, which is legitimate.
+ */
+const collapseDuplicateFunctions = fc => {
+  const f = fc.f
+  const fnMap = fc.fnMap
+  if (!f || !fnMap) return
+  const startLine = key => {
+    const m = fnMap[key]
+    return m?.decl?.start?.line ?? m?.loc?.start?.line
+  }
+  // name -> start line -> the surviving key
+  const winners = new Map()
+  for (const key of Object.keys(f)) {
+    const name = fnMap[key]?.name
+    const line = startLine(key)
+    if (!name || line === undefined) continue
+    let byLine = winners.get(name)
+    if (!byLine) {
+      byLine = new Map()
+      winners.set(name, byLine)
+    }
+    const kept = byLine.get(line)
+    if (kept === undefined) {
+      byLine.set(line, key)
+      continue
+    }
+    // same function seen twice: keep whichever has been hit more. Both records
+    // are dropped for the loser so `f` and `fnMap` stay keyed in parallel —
+    // leaving a hits entry behind with no function entry is an orphan.
+    if ((f[key] ?? 0) > (f[kept] ?? 0)) {
+      byLine.set(line, key)
+      delete f[kept]
+      delete fnMap[kept]
+    } else {
+      delete f[key]
+      delete fnMap[key]
+    }
+  }
 }
 const toMap = rec => {
   const m = new Map()

@@ -160,6 +160,72 @@ export const buildCoverageMap = async opts => {
   }
   return files
 }
+/**
+ * Finds files whose coverage was assembled from two DIFFERENT compilations of
+ * the same source.
+ *
+ * The same source file under src/ routinely arrives twice:
+ *   1. loaded directly by the tests through the project TS loader, and
+ *   2. as the compiled file under dist/ (the runner itself executes from
+ *      dist), remapped back onto the original src path through its source map.
+ *
+ * `mergeFileCoverage` matches entries by position, so when the two compilations
+ * agree the merge collapses them into one entry. When `dist` is stale — built
+ * from an older `src` — the remapped positions are offset, positions no longer
+ * match, and the merge emits BOTH: one function name appears at two nearby
+ * lines, one with a `0` count and one with real hits.
+ *
+ * That corrupts the report in two directions at once:
+ *   - the function metric is understated (phantom zeros count as uncovered),
+ *   - the statement/branch metrics are overstated, because the stale offsets
+ *     land on unrelated statements and mark them covered.
+ *
+ * Heuristic, deliberately narrow. Repeated function names are NORMAL and must
+ * not be reported — a test file is full of `{ fn: ... }` properties, classes
+ * share V8's synthetic `<instance_members_initializer>`, and two unrelated
+ * helpers can be called the same thing. What distinguishes the stale-build
+ * case is that the two entries are within a few lines of each other (the drift
+ * is small) and exactly one of them is never hit. Anything outside that shape
+ * is left alone: a false "your build is stale" warning is worse than none.
+ */
+export const findStaleBuildFiles = files => {
+  const stale = []
+  // V8 synthesises these names; they repeat by design and carry no identity.
+  const isSynthetic = name => name.startsWith('<') || name.includes('anonymous') || name === ''
+  for (const [filePath, fc] of files) {
+    const byName = new Map()
+    for (const key of Object.keys(fc.f ?? {})) {
+      const fnMap = fc.fnMap?.[key]
+      const name = fnMap?.name
+      if (!name || isSynthetic(name)) continue
+      const line = fnMap?.decl?.start?.line ?? fnMap?.loc?.start?.line
+      if (line === undefined) continue
+      let entries = byName.get(name)
+      if (!entries) {
+        entries = []
+        byName.set(name, entries)
+      }
+      entries.push({ line, hits: fc.f[key] ?? 0 })
+    }
+    for (const entries of byName.values()) {
+      // Exactly two: more than that means the name is simply reused across
+      // objects/methods (a `destroy` on ten collaborators), which is normal.
+      if (entries.length !== 2) continue
+      const [a, b] = entries
+      if (!a || !b) continue
+      // one never-hit twin next to a hit one is the stale-build signature
+      const mixed = (a.hits === 0) !== (b.hits === 0)
+      if (!mixed) continue
+      if (Math.abs(a.line - b.line) <= STALE_BUILD_LINE_WINDOW) {
+        stale.push(filePath)
+        break
+      }
+    }
+  }
+  return stale.sort()
+}
+/** How close two same-named functions may be before it looks like map drift. */
+const STALE_BUILD_LINE_WINDOW = 8
 // The print entry point is stats.coverage (src/lib/stats/coverage.ts), which
 // composes buildCoverageMap + printTextReport.
 //# sourceMappingURL=index.js.map
