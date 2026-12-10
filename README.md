@@ -176,7 +176,7 @@ files on the fly (no transpiling of the code under test), so src changes are
 picked up directly. the workflow is:
 
 ```bash
-npm run build              # tsc + format — rebuild dist/ (the runner)
+npm run build              # tsc (dist/), rebuild the runner
 node dist/bin/t.js -p      # run the self test suite (quiet, failures only)
 node dist/bin/t.js --native  # same test files on node --test (node-test-runner.js)
 ```
