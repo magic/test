@@ -373,4 +373,119 @@ export default [
     expect: is.deep.equal(['/tmp/a.js', '/tmp/b.js']),
     info: 'different paths are kept as separate entries',
   },
+  // ---- collapseDuplicateFunctions -----------------------------------------
+  {
+    // the stale-dist artifact: one function listed twice, one entry a phantom 0
+    fn: () => {
+      const map = new Map<string, FileCoverage>()
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: {
+            '0': {
+              name: 'version',
+              line: 106,
+              loc: loc(106, 0, 106, 20),
+              decl: loc(106, 0, 106, 20),
+            },
+          },
+          f: { '0': 0 },
+        }),
+      )
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: {
+            '0': {
+              name: 'version',
+              line: 106,
+              loc: loc(106, 7, 106, 27),
+              decl: loc(106, 7, 106, 27),
+            },
+          },
+          f: { '0': 17 },
+        }),
+      )
+      const merged = map.get('/tmp/proj/src/merge.js')!
+      return {
+        entries: Object.keys(merged.f).length,
+        hits: Object.values(merged.f),
+        names: Object.values(merged.fnMap).map((v: { name: string }) => v.name),
+      }
+    },
+    expect: (v: { entries: number; hits: number[]; names: string[] }) =>
+      v.entries === 1 && v.hits[0] === 17 && v.names.length === 1 && v.names[0] === 'version',
+    info: 'the same function mapped twice collapses to one entry keeping the real hit count',
+  },
+  {
+    fn: () => {
+      // f and fnMap must stay keyed in parallel - no orphan hits entries
+      const map = new Map<string, FileCoverage>()
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: { '0': { name: 'dup', line: 5, loc: loc(5, 0, 5, 9), decl: loc(5, 0, 5, 9) } },
+          f: { '0': 3 },
+        }),
+      )
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: { '0': { name: 'dup', line: 5, loc: loc(5, 4, 5, 13), decl: loc(5, 4, 5, 13) } },
+          f: { '0': 9 },
+        }),
+      )
+      const merged = map.get('/tmp/proj/src/merge.js')!
+      const orphan = Object.keys(merged.f).filter(k => !merged.fnMap[k])
+      return { orphan, hits: Object.values(merged.f) }
+    },
+    expect: (v: { orphan: string[]; hits: number[] }) =>
+      v.orphan.length === 0 && v.hits.length === 1,
+    info: 'collapsing leaves no hits entry without a matching function entry',
+  },
+  {
+    fn: () => {
+      // the same name on DIFFERENT lines is a reused method, not a duplicate
+      const map = new Map<string, FileCoverage>()
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: {
+            '0': { name: 'destroy', line: 10, loc: loc(10, 0, 10, 9), decl: loc(10, 0, 10, 9) },
+          },
+          f: { '0': 0 },
+        }),
+      )
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: {
+            '0': { name: 'destroy', line: 80, loc: loc(80, 0, 80, 9), decl: loc(80, 0, 80, 9) },
+          },
+          f: { '0': 4 },
+        }),
+      )
+      const merged = map.get('/tmp/proj/src/merge.js')!
+      return Object.keys(merged.f).length
+    },
+    expect: 2,
+    info: 'the same function name on different lines is kept twice',
+  },
+  {
+    fn: () => {
+      // merging must never invent coverage: an uncovered twin stays uncovered
+      const map = new Map<string, FileCoverage>()
+      mergeFileCoverage(
+        map,
+        fileCoverage({
+          fnMap: { '0': { name: 'solo', line: 3, loc: loc(3, 0, 3, 9), decl: loc(3, 0, 3, 9) } },
+          f: { '0': 0 },
+        }),
+      )
+      const merged = map.get('/tmp/proj/src/merge.js')!
+      return Object.values(merged.f)
+    },
+    expect: (v: number[]) => v.length === 1 && v[0] === 0,
+    info: 'a single uncovered function is left at zero',
+  },
 ] satisfies Test[]
