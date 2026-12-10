@@ -1,13 +1,13 @@
-import type { WrappedTest } from '../../types.js'
+import type { WrappedTest } from '../../types.js';
 type RunFnResult = {
-  result: unknown
-  pass: boolean
-  exp: unknown
-  expString: unknown
-  afterCleanupError: unknown
-  afterError: unknown
-  duration?: number
-}
+    result: unknown;
+    pass: boolean;
+    exp: unknown;
+    expString: unknown;
+    afterCleanupError: unknown;
+    afterError: unknown;
+    duration?: number;
+};
 /**
  * Worker-side test execution: runs `before`, the shared runTestCore (fn +
  * expectation + timeout + after), and `afterCleanup` outside the isolation
@@ -18,5 +18,5 @@ type RunFnResult = {
  * worker must provide the same { target, component, unmount, css } context —
  * otherwise such a test runs against an undefined target.
  */
-export declare const runTestFnInWorker: (test: WrappedTest, key: string) => Promise<RunFnResult>
-export {}
+export declare const runTestFnInWorker: (test: WrappedTest, key: string) => Promise<RunFnResult>;
+export {};

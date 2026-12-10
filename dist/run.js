@@ -1,14 +1,13 @@
-import log from '@magic/log'
-import is from '@magic/types'
-
-import { clearCache as clearPersistentCache } from './lib/caches/persistentCache.js'
-import { BEFORE_ALL_KEYS, AFTER_ALL_KEYS } from './lib/hookFiles.js'
-import { stats, createStore, ERRORS, Store } from './lib/index.js'
-import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompiles.js'
-import { printTraceSummary, isTraceEnabled } from './lib/trace/timing.js'
-import { isolation } from './run/isolation.js'
-import { drainIsolationWorkers } from './run/lib/isolation/worker.js'
-import { runSuite } from './run/suite.js'
+import log from '@magic/log';
+import is from '@magic/types';
+import { clearCache as clearPersistentCache } from './lib/caches/persistentCache.js';
+import { BEFORE_ALL_KEYS, AFTER_ALL_KEYS } from './lib/hookFiles.js';
+import { stats, createStore, ERRORS, Store } from './lib/index.js';
+import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompiles.js';
+import { printTraceSummary, isTraceEnabled } from './lib/trace/timing.js';
+import { isolation } from './run/isolation.js';
+import { drainIsolationWorkers } from './run/lib/isolation/worker.js';
+import { runSuite } from './run/suite.js';
 /**
  * Incrementally merge one suite's raw results into the store's results map.
  * The map is mutated in place (store.set keeps the same reference), so
@@ -16,61 +15,62 @@ import { runSuite } from './run/suite.js'
  * total cost is O(total tests) per run instead of O(suites × tests).
  */
 const mergeResults = (newResults, store) => {
-  if (newResults.length === 0) {
-    return
-  }
-  const results = store.get('results') ?? {}
-  const bump = (key, pass) => {
-    const entry = (results[key] ??= { all: 0, pass: 0 })
-    entry.all++
-    if (pass) {
-      entry.pass++
+    if (newResults.length === 0) {
+        return;
     }
-  }
-  for (const r of newResults) {
-    if (!r || !r.key) {
-      continue
+    const results = store.get('results') ?? {};
+    const bump = (key, pass) => {
+        const entry = (results[key] ??= { all: 0, pass: 0 });
+        entry.all++;
+        if (pass) {
+            entry.pass++;
+        }
+    };
+    for (const r of newResults) {
+        if (!r || !r.key) {
+            continue;
+        }
+        // Test-level entry
+        bump(r.key, !!r.pass);
+        // Parent-level (suite)
+        if (r.parent && r.parent !== r.key) {
+            bump(r.parent, !!r.pass);
+        }
+        // Package-level
+        if (r.pkg && r.pkg !== r.parent && r.pkg !== r.key) {
+            bump(r.pkg, !!r.pass);
+        }
+        // Package root
+        bump('__PACKAGE_ROOT__', !!r.pass);
     }
-    // Test-level entry
-    bump(r.key, !!r.pass)
-    // Parent-level (suite)
-    if (r.parent && r.parent !== r.key) {
-      bump(r.parent, !!r.pass)
-    }
-    // Package-level
-    if (r.pkg && r.pkg !== r.parent && r.pkg !== r.key) {
-      bump(r.pkg, !!r.pass)
-    }
-    // Package root
-    bump('__PACKAGE_ROOT__', !!r.pass)
-  }
-  store.set({ results })
-}
+    store.set({ results });
+};
 /**
  * @typedef {Record<string, unknown>} TestSuitesRecord
  */
 /** @type {boolean} */
-export let aborted = false
+export let aborted = false;
 /**
  * Abort the current test run and clean up temp directories
  */
 export const abort = async () => {
-  aborted = true
-  // Reclaim active workers so a stuck run (Ctrl-C, library consumers) does
-  // not leave worker threads alive past the abort call (B4).
-  try {
-    await isolation.terminateAllWorkers()
-  } catch {
-    // best effort — termination must never mask the abort itself
-  }
-  // Persistent cache saves on each write, no need for explicit save on abort
-}
+    aborted = true;
+    // Reclaim active workers so a stuck run (Ctrl-C, library consumers) does
+    // not leave worker threads alive past the abort call (B4).
+    try {
+        await isolation.terminateAllWorkers();
+    }
+    catch {
+        // best effort — termination must never mask the abort itself
+    }
+    // Persistent cache saves on each write, no need for explicit save on abort
+};
 /**
  * Reset abort flag
  */
 export const resetAbort = () => {
-  aborted = false
-}
+    aborted = false;
+};
 /**
  * FNV-1a hash function for sharding
  * @param {string} testPath
@@ -78,13 +78,13 @@ export const resetAbort = () => {
  * @returns {number}
  */
 export const getShardForTest = (testPath, totalShards) => {
-  let hash = 2166136261
-  for (let i = 0; i < testPath.length; i++) {
-    hash ^= testPath.charCodeAt(i)
-    hash = Math.imul(hash, 16777619)
-  }
-  return (hash >>> 0) % totalShards
-}
+    let hash = 2166136261;
+    for (let i = 0; i < testPath.length; i++) {
+        hash ^= testPath.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0) % totalShards;
+};
 /**
  * @typedef {Object} RunOptions
  * @property {number} [shards] - Number of shards to split tests into
@@ -97,136 +97,135 @@ export const getShardForTest = (testPath, totalShards) => {
  * @returns {Promise<RunResult | Error | void>} - Run result, an error if no tests were found, or void if aborted
  */
 export const run = async (tests, options = {}) => {
-  const { shards = 1, shardId = 0, workers, clearCache, globalStartTime } = options
-  // Clear persistent cache if requested
-  if (clearCache) {
-    await clearPersistentCache()
-  }
-  // NOTE: sharding is passed as options below; it must not be exported as
-  // environment (the CLI layer consumes its own IPC copy in getShardConfig)
-  // or child processes spawned by tests would inherit a sharded view.
-  if (!is.undefined(workers)) {
-    process.env.MAGIC_TEST_WORKERS = String(workers)
-  }
-  resetAbort()
-  const store = createStore()
-  // Use globalStartTime if provided (from unit.ts), otherwise create new one
-  const startTime = globalStartTime || log.hrtime()
-  store.set({ startTime, globalStartTime })
-  let testsObj = is.function(tests) ? tests() : tests
-  if (!is.object(testsObj)) {
-    log.error(ERRORS.E_NO_TESTS, { received: testsObj })
-    return new Error(ERRORS.E_NO_TESTS)
-  }
-  // Define all beforeAll/afterAll file variants in execution order
-  // (canonical list lives in lib/hookFiles.ts)
-  const beforeAllFiles = [...BEFORE_ALL_KEYS]
-  const afterAllFiles = [...AFTER_ALL_KEYS]
-  // Collect beforeAll functions and their cleanup handlers
-  const beforeAllCleanup = []
-  for (const file of beforeAllFiles) {
-    const beforeAll = testsObj[file]
-    if (is.fn(beforeAll)) {
-      const cleanup = await beforeAll(testsObj)
-      if (is.fn(cleanup)) {
-        beforeAllCleanup.push(cleanup)
-      }
+    const { shards = 1, shardId = 0, workers, clearCache, globalStartTime } = options;
+    // Clear persistent cache if requested
+    if (clearCache) {
+        await clearPersistentCache();
     }
-    delete testsObj[file]
-  }
-  // Collect afterAll functions (to run after tests)
-  const afterAllFns = []
-  for (const file of afterAllFiles) {
-    const afterAll = testsObj[file]
-    if (is.fn(afterAll)) {
-      afterAllFns.push(() => afterAll(testsObj))
+    // NOTE: sharding is passed as options below; it must not be exported as
+    // environment (the CLI layer consumes its own IPC copy in getShardConfig)
+    // or child processes spawned by tests would inherit a sharded view.
+    if (!is.undefined(workers)) {
+        process.env.MAGIC_TEST_WORKERS = String(workers);
     }
-    delete testsObj[file]
-  }
-  // Filter tests by shard if sharding is enabled
-  if (shards > 1) {
-    const filtered = {}
-    for (const [key, value] of Object.entries(testsObj)) {
-      const shard = getShardForTest(key, shards)
-      if (shard === shardId) {
-        filtered[key] = value
-      }
+    resetAbort();
+    const store = createStore();
+    // Use globalStartTime if provided (from unit.ts), otherwise create new one
+    const startTime = globalStartTime || log.hrtime();
+    store.set({ startTime, globalStartTime });
+    let testsObj = is.function(tests) ? tests() : tests;
+    if (!is.object(testsObj)) {
+        log.error(ERRORS.E_NO_TESTS, { received: testsObj });
+        return new Error(ERRORS.E_NO_TESTS);
     }
-    testsObj = filtered
-  }
-  // After removing hook files, all remaining entries should be processed as test suites.
-  // convertSuite will handle arrays, functions, and objects (including plain test objects).
-  const testEntries = Object.entries(testsObj)
-  // Pre-compile Svelte components referenced by the tests so the one-time
-  // compile cost (including the full dependency graph) is paid here, outside
-  // any per-test timeout. No-op when no components are referenced.
-  await warmComponentCompiles(testsObj)
-  // Run suites and print each as it completes (output as soon as a suite finishes)
-  const suites = await Promise.all(
-    testEntries.map(async ([name, testsValue]) => {
-      if (aborted) {
-        return
-      }
-      // Per-suite results array: its completion callback merges only its own
-      // results (see mergeResults), never the whole run's.
-      const suiteResults = []
-      const suite = await runSuite({
-        pkg: name,
-        parent: name,
-        name,
-        tests: testsValue,
-        store,
-        rawResults: suiteResults,
-      })
-      if (suite) {
-        // Merge this suite's results and print its output immediately
-        mergeResults(suiteResults, store)
-        const results = store.get('results') || {}
-        stats.printSuite(suite, results)
-      }
-      return suite
-    }),
-  )
-  // Filter out undefined (aborted) results
-  const validSuites = suites.filter(s => !is.undef(s))
-  if (aborted) {
-    log.warn('Test run was aborted')
-    return
-  }
-  // Run all afterAll files
-  for (const afterAll of afterAllFns) {
-    await afterAll()
-  }
-  // Run all beforeAll cleanup handlers (no arguments)
-  for (const cleanup of beforeAllCleanup) {
-    await cleanup()
-  }
-  // Persistent cache saves on each write, no need for explicit save here
-  // Compute overall pass/fail from suites
-  const allPassed = validSuites.every(s => s && s.fail === 0)
-  // Print final overall summary
-  const totalAll = validSuites.reduce((sum, s) => sum + (s?.all || 0), 0)
-  const totalPass = validSuites.reduce((sum, s) => sum + (s?.pass || 0), 0)
-  const duration = log.timeTaken(startTime, { log: false })
-  const totalDuration = log.timeTaken(store.get('globalStartTime') || startTime, { log: false })
-  const percentage = totalAll > 0 ? ((totalPass / totalAll) * 100).toFixed(2) : '0'
-  const logMsg = `Ran ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%`
-  if (totalDuration && totalDuration !== duration) {
-    log(`\n${logMsg}`)
-    log(`Total time (including discovery): ${totalDuration}\n`)
-  } else {
-    log(`${logMsg}\n`)
-  }
-  // Print compile trace summary if enabled
-  if (isTraceEnabled()) {
-    printTraceSummary()
-  }
-  // Wait for in-flight worker terminations to actually complete: a settled
-  // round-trip's worker thread keeps its ref'd handle (and the process
-  // alive) until it exits, and a natural CLI exit must not race that.
-  await drainIsolationWorkers()
-  // The library must not terminate the process — the CLI (bin/unit.ts)
-  // decides the exit code from this result.
-  return { failed: !allPassed }
-}
+    // Define all beforeAll/afterAll file variants in execution order
+    // (canonical list lives in lib/hookFiles.ts)
+    const beforeAllFiles = [...BEFORE_ALL_KEYS];
+    const afterAllFiles = [...AFTER_ALL_KEYS];
+    // Collect beforeAll functions and their cleanup handlers
+    const beforeAllCleanup = [];
+    for (const file of beforeAllFiles) {
+        const beforeAll = testsObj[file];
+        if (is.fn(beforeAll)) {
+            const cleanup = await beforeAll(testsObj);
+            if (is.fn(cleanup)) {
+                beforeAllCleanup.push(cleanup);
+            }
+        }
+        delete testsObj[file];
+    }
+    // Collect afterAll functions (to run after tests)
+    const afterAllFns = [];
+    for (const file of afterAllFiles) {
+        const afterAll = testsObj[file];
+        if (is.fn(afterAll)) {
+            afterAllFns.push(() => afterAll(testsObj));
+        }
+        delete testsObj[file];
+    }
+    // Filter tests by shard if sharding is enabled
+    if (shards > 1) {
+        const filtered = {};
+        for (const [key, value] of Object.entries(testsObj)) {
+            const shard = getShardForTest(key, shards);
+            if (shard === shardId) {
+                filtered[key] = value;
+            }
+        }
+        testsObj = filtered;
+    }
+    // After removing hook files, all remaining entries should be processed as test suites.
+    // convertSuite will handle arrays, functions, and objects (including plain test objects).
+    const testEntries = Object.entries(testsObj);
+    // Pre-compile Svelte components referenced by the tests so the one-time
+    // compile cost (including the full dependency graph) is paid here, outside
+    // any per-test timeout. No-op when no components are referenced.
+    await warmComponentCompiles(testsObj);
+    // Run suites and print each as it completes (output as soon as a suite finishes)
+    const suites = await Promise.all(testEntries.map(async ([name, testsValue]) => {
+        if (aborted) {
+            return;
+        }
+        // Per-suite results array: its completion callback merges only its own
+        // results (see mergeResults), never the whole run's.
+        const suiteResults = [];
+        const suite = await runSuite({
+            pkg: name,
+            parent: name,
+            name,
+            tests: testsValue,
+            store,
+            rawResults: suiteResults,
+        });
+        if (suite) {
+            // Merge this suite's results and print its output immediately
+            mergeResults(suiteResults, store);
+            const results = store.get('results') || {};
+            stats.printSuite(suite, results);
+        }
+        return suite;
+    }));
+    // Filter out undefined (aborted) results
+    const validSuites = suites.filter(s => !is.undef(s));
+    if (aborted) {
+        log.warn('Test run was aborted');
+        return;
+    }
+    // Run all afterAll files
+    for (const afterAll of afterAllFns) {
+        await afterAll();
+    }
+    // Run all beforeAll cleanup handlers (no arguments)
+    for (const cleanup of beforeAllCleanup) {
+        await cleanup();
+    }
+    // Persistent cache saves on each write, no need for explicit save here
+    // Compute overall pass/fail from suites
+    const allPassed = validSuites.every(s => s && s.fail === 0);
+    // Print final overall summary
+    const totalAll = validSuites.reduce((sum, s) => sum + (s?.all || 0), 0);
+    const totalPass = validSuites.reduce((sum, s) => sum + (s?.pass || 0), 0);
+    const duration = log.timeTaken(startTime, { log: false });
+    const totalDuration = log.timeTaken(store.get('globalStartTime') || startTime, { log: false });
+    const percentage = totalAll > 0 ? ((totalPass / totalAll) * 100).toFixed(2) : '0';
+    const logMsg = `Ran ${totalAll} tests in ${duration}. Passed ${totalPass}/${totalAll} ${percentage}%`;
+    if (totalDuration && totalDuration !== duration) {
+        log(`\n${logMsg}`);
+        log(`Total time (including discovery): ${totalDuration}\n`);
+    }
+    else {
+        log(`${logMsg}\n`);
+    }
+    // Print compile trace summary if enabled
+    if (isTraceEnabled()) {
+        printTraceSummary();
+    }
+    // Wait for in-flight worker terminations to actually complete: a settled
+    // round-trip's worker thread keeps its ref'd handle (and the process
+    // alive) until it exits, and a natural CLI exit must not race that.
+    await drainIsolationWorkers();
+    // The library must not terminate the process — the CLI (bin/unit.ts)
+    // decides the exit code from this result.
+    return { failed: !allPassed };
+};
 //# sourceMappingURL=run.js.map

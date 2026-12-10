@@ -1,2 +1,2 @@
-export * from './types/test.js'
-export * from './lib/svelte/types.js'
+export * from './types/test.js';
+export * from './lib/svelte/types.js';

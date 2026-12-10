@@ -1,11 +1,11 @@
-import path from 'node:path'
+import path from 'node:path';
 // Persistent disk cache for compiled Svelte files, transpiled TS, the test-dir
 // walk and the compile manifest.
-const DEFAULT_CACHE_DIR = 'node_modules/.magic-test-cache'
+const DEFAULT_CACHE_DIR = 'node_modules/.magic-test-cache';
 /**
  * Current working directory, read lazily so process.chdir() is respected.
  */
-export const getCwd = () => process.cwd()
+export const getCwd = () => process.cwd();
 /**
  * Cache directory, cwd-relative.
  *
@@ -21,22 +21,20 @@ export const getCwd = () => process.cwd()
  * loader thread and by every test file.
  */
 export const getCacheDir = () => {
-  const raw = process.env.MAGIC_TEST_CACHE_DIR
-  if (!raw || raw === DEFAULT_CACHE_DIR) {
-    return DEFAULT_CACHE_DIR
-  }
-  const cwd = process.cwd()
-  const abs = path.resolve(cwd, raw)
-  if (!abs.startsWith(cwd + path.sep)) {
-    console.warn(
-      `[magic-test] MAGIC_TEST_CACHE_DIR must live inside the project (${cwd}); ` +
-        `ignoring "${raw}" and using ${DEFAULT_CACHE_DIR}`,
-    )
-    return DEFAULT_CACHE_DIR
-  }
-  const relative = path.relative(cwd, abs)
-  return relative === '' ? DEFAULT_CACHE_DIR : relative
-}
-export const CACHE_DIR = getCacheDir()
-export const DEFAULT_TEST_TIMEOUT = 30_000
+    const raw = process.env.MAGIC_TEST_CACHE_DIR;
+    if (!raw || raw === DEFAULT_CACHE_DIR) {
+        return DEFAULT_CACHE_DIR;
+    }
+    const cwd = process.cwd();
+    const abs = path.resolve(cwd, raw);
+    if (!abs.startsWith(cwd + path.sep)) {
+        console.warn(`[magic-test] MAGIC_TEST_CACHE_DIR must live inside the project (${cwd}); ` +
+            `ignoring "${raw}" and using ${DEFAULT_CACHE_DIR}`);
+        return DEFAULT_CACHE_DIR;
+    }
+    const relative = path.relative(cwd, abs);
+    return relative === '' ? DEFAULT_CACHE_DIR : relative;
+};
+export const CACHE_DIR = getCacheDir();
+export const DEFAULT_TEST_TIMEOUT = 30_000;
 //# sourceMappingURL=constants.js.map

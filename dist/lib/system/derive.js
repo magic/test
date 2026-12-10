@@ -15,11 +15,11 @@
  *    absorbed by the collection stall watchdog) while under-subscribing would
  *    serialize the single biggest phase of a cold run.
  */
-const MB = 1024 * 1024
+const MB = 1024 * 1024;
 /** Default per-worker memory budget until measured per package (see docs). */
-export const DEFAULT_WORKER_MEM_BYTES = 512 * MB
+export const DEFAULT_WORKER_MEM_BYTES = 512 * MB;
 /** Fraction of the memory limit that workers may claim (rest: main thread, page cache, headroom). */
-export const MEMORY_HEADROOM = 0.75
+export const MEMORY_HEADROOM = 0.75;
 /**
  * Test-file import concurrency for the collection walk.
  *
@@ -28,9 +28,9 @@ export const MEMORY_HEADROOM = 0.75
  * per-file import timeouts inside a 1-CPU container.
  */
 export const deriveCollectionConcurrency = (cpus, { min = 4, max = 50, perCpu = 4 } = {}) => {
-  const whole = Math.max(1, Math.ceil(cpus))
-  return Math.min(max, Math.max(min, whole * perCpu))
-}
+    const whole = Math.max(1, Math.ceil(cpus));
+    return Math.min(max, Math.max(min, whole * perCpu));
+};
 /**
  * Auto worker count: bounded by CPU, by memory, and by the caller's cap.
  *
@@ -38,26 +38,19 @@ export const deriveCollectionConcurrency = (cpus, { min = 4, max = 50, perCpu = 
  * cgroup limit means SIGKILL, which no try/catch can observe, so it has to be
  * sized for up front rather than reacted to.
  */
-export const deriveWorkerLimit = ({
-  cpus,
-  memoryLimit,
-  cap,
-  workerMemBytes = DEFAULT_WORKER_MEM_BYTES,
-}) => {
-  const whole = Math.max(1, Math.floor(cpus))
-  const byCpu = Math.max(1, whole - (whole >= 4 ? 2 : 0))
-  let byMemory = Infinity
-  if (typeof memoryLimit === 'number' && memoryLimit > 0 && workerMemBytes > 0) {
-    byMemory = Math.floor((memoryLimit * MEMORY_HEADROOM) / workerMemBytes)
-  }
-  return Math.max(1, Math.min(byCpu, byMemory, Math.max(1, cap)))
-}
+export const deriveWorkerLimit = ({ cpus, memoryLimit, cap, workerMemBytes = DEFAULT_WORKER_MEM_BYTES, }) => {
+    const whole = Math.max(1, Math.floor(cpus));
+    const byCpu = Math.max(1, whole - (whole >= 4 ? 2 : 0));
+    let byMemory = Infinity;
+    if (typeof memoryLimit === 'number' && memoryLimit > 0 && workerMemBytes > 0) {
+        byMemory = Math.floor((memoryLimit * MEMORY_HEADROOM) / workerMemBytes);
+    }
+    return Math.max(1, Math.min(byCpu, byMemory, Math.max(1, cap)));
+};
 /** Prewarm thread count: half the CPUs, never more than the stock 4. */
-export const derivePrewarmWorkers = (cpus, { max = 4 } = {}) =>
-  Math.min(max, Math.max(1, Math.floor(Math.max(1, Math.floor(cpus)) / 2)))
+export const derivePrewarmWorkers = (cpus, { max = 4 } = {}) => Math.min(max, Math.max(1, Math.floor(Math.max(1, Math.floor(cpus)) / 2)));
 /** Svelte barrel-compile parallelism: one per CPU, never more than the stock 5. */
-export const deriveParallelMapConcurrency = (cpus, max = 5) =>
-  Math.min(max, Math.max(1, Math.floor(Math.max(1, Math.floor(cpus)))))
+export const deriveParallelMapConcurrency = (cpus, max = 5) => Math.min(max, Math.max(1, Math.floor(Math.max(1, Math.floor(cpus)))));
 /**
  * `--max-old-space-size` in MiB, or undefined when it should not be set.
  *
@@ -71,20 +64,14 @@ export const deriveParallelMapConcurrency = (cpus, max = 5) =>
  * computed value is too small to be useful, and divide by the isolate count
  * because the flag applies per isolate, not per process.
  */
-export const deriveMaxOldSpaceMb = ({
-  memoryLimit,
-  isolates,
-  nodeDefaultMb,
-  floorMb = 256,
-  headroom = MEMORY_HEADROOM,
-}) => {
-  if (typeof memoryLimit !== 'number' || memoryLimit <= 0) {
-    return undefined
-  }
-  const perIsolateMb = Math.floor((memoryLimit * headroom) / Math.max(1, isolates) / MB)
-  if (perIsolateMb < floorMb) {
-    return undefined
-  }
-  return Math.min(perIsolateMb, nodeDefaultMb)
-}
+export const deriveMaxOldSpaceMb = ({ memoryLimit, isolates, nodeDefaultMb, floorMb = 256, headroom = MEMORY_HEADROOM, }) => {
+    if (typeof memoryLimit !== 'number' || memoryLimit <= 0) {
+        return undefined;
+    }
+    const perIsolateMb = Math.floor((memoryLimit * headroom) / Math.max(1, isolates) / MB);
+    if (perIsolateMb < floorMb) {
+        return undefined;
+    }
+    return Math.min(perIsolateMb, nodeDefaultMb);
+};
 //# sourceMappingURL=derive.js.map

@@ -11,48 +11,35 @@
  * Best-effort: any failure is swallowed — the real test surfaces a genuine
  * error at mount time.
  * -------------------------------------------------------------------------- */
-var __rewriteRelativeImportExtension =
-  (this && this.__rewriteRelativeImportExtension) ||
-  function (path, preserveJsx) {
-    if (typeof path === 'string' && /^\.\.?\//.test(path)) {
-      return path.replace(
-        /\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i,
-        function (m, tsx, d, ext, cm) {
-          return tsx
-            ? preserveJsx
-              ? '.jsx'
-              : '.js'
-            : d && (!ext || !cm)
-              ? m
-              : d + ext + '.' + cm.toLowerCase() + 'js'
-        },
-      )
+var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
+    if (typeof path === "string" && /^\.\.?\//.test(path)) {
+        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
+            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
+        });
     }
-    return path
-  }
-import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
-import {
-  collectComponentPaths,
-  resolveComponentPath,
-} from '../../lib/svelte/compile/warmComponentCompiles.js'
+    return path;
+};
+import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js';
+import { collectComponentPaths, resolveComponentPath, } from '../../lib/svelte/compile/warmComponentCompiles.js';
 /**
  * Import the compiled module of each referenced component (no mount). Warms
  * the worker's module graph + compile caches so the first real mount is fast.
  */
-export const prewarmWorkerModules = async tests => {
-  const refs = new Set()
-  collectComponentPaths(tests, refs, new WeakSet())
-  for (const ref of refs) {
-    try {
-      const resolved = await resolveComponentPath(ref)
-      if (!resolved) {
-        continue
-      }
-      const { importUrl } = await compileSvelteWithWrite(resolved)
-      await import(__rewriteRelativeImportExtension(importUrl))
-    } catch {
-      // best-effort — the real mount surfaces genuine errors
+export const prewarmWorkerModules = async (tests) => {
+    const refs = new Set();
+    collectComponentPaths(tests, refs, new WeakSet());
+    for (const ref of refs) {
+        try {
+            const resolved = await resolveComponentPath(ref);
+            if (!resolved) {
+                continue;
+            }
+            const { importUrl } = await compileSvelteWithWrite(resolved);
+            await import(__rewriteRelativeImportExtension(importUrl));
+        }
+        catch {
+            // best-effort — the real mount surfaces genuine errors
+        }
     }
-  }
-}
+};
 //# sourceMappingURL=prewarmWorkerModules.js.map

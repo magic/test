@@ -1,7 +1,7 @@
-import { isMainThread } from 'node:worker_threads'
+import { isMainThread } from 'node:worker_threads';
 // Pre-import cache for svelte/compiler to avoid repeated dynamic imports
-let svelteCompiler = null
-let loadError = null
+let svelteCompiler = null;
+let loadError = null;
 /**
  * Kick off the svelte/compiler import in the background as soon as this
  * module loads, so the one-time import cost never lands inside a test's
@@ -26,28 +26,29 @@ let loadError = null
  * genuinely missing svelte install).
  */
 if (isMainThread) {
-  void import('svelte/compiler')
-    .then(mod => {
-      if (!svelteCompiler) {
-        svelteCompiler = mod
-      }
+    void import('svelte/compiler')
+        .then(mod => {
+        if (!svelteCompiler) {
+            svelteCompiler = mod;
+        }
     })
-    .catch(() => {
-      // leave svelteCompiler null; the first real call retries and reports
-    })
+        .catch(() => {
+        // leave svelteCompiler null; the first real call retries and reports
+    });
 }
 export const getSvelteCompiler = async () => {
-  if (loadError) {
-    throw loadError
-  }
-  if (!svelteCompiler) {
-    try {
-      svelteCompiler = await import('svelte/compiler')
-    } catch {
-      loadError = new Error('svelte not installed. Run: npm install svelte')
-      throw loadError
+    if (loadError) {
+        throw loadError;
     }
-  }
-  return svelteCompiler
-}
+    if (!svelteCompiler) {
+        try {
+            svelteCompiler = await import('svelte/compiler');
+        }
+        catch {
+            loadError = new Error('svelte not installed. Run: npm install svelte');
+            throw loadError;
+        }
+    }
+    return svelteCompiler;
+};
 //# sourceMappingURL=compiler-cache.js.map

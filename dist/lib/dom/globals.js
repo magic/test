@@ -1,23 +1,21 @@
-import { AsyncLocalStorage } from 'node:async_hooks'
-import { createRequire } from 'node:module'
-
-import is from '@magic/types'
-
-import { createCanvasPolyfill } from './canvas.js'
-import { createImagePolyfill } from './image.js'
-let window = null
-let document = null
-let happyDom = null
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createRequire } from 'node:module';
+import is from '@magic/types';
+import { createCanvasPolyfill } from './canvas.js';
+import { createImagePolyfill } from './image.js';
+let window = null;
+let document = null;
+let happyDom = null;
 const loadHappyDom = () => {
-  if (!happyDom) {
-    // CJS require of the same module the ESM graph would load (happy-dom
-    // ships a single CJS build, no exports map) — one instance per process,
-    // shared by all worker threads.
-    const require = createRequire(import.meta.url)
-    happyDom = require('happy-dom')
-  }
-  return happyDom
-}
+    if (!happyDom) {
+        // CJS require of the same module the ESM graph would load (happy-dom
+        // ships a single CJS build, no exports map) — one instance per process,
+        // shared by all worker threads.
+        const require = createRequire(import.meta.url);
+        happyDom = require('happy-dom');
+    }
+    return happyDom;
+};
 // A process must have exactly ONE happy-dom window. Multiple copies of this
 // module can be loaded in the same process (e.g. the dist/ build and the src/
 // build of this package imported side by side — the native test runner mounts
@@ -29,35 +27,38 @@ const loadHappyDom = () => {
 // wrong window's classes, mis-anchoring `{#if}` blocks.
 // The Symbol.for key lets a copy that has not created a window yet adopt the
 // window an earlier copy already installed.
-export const SHARED_WINDOW_KEY = Symbol.for('@magic/test.happy-dom.window')
-const sharedWindow = () => globalThis[SHARED_WINDOW_KEY] ?? null
-const setSharedWindow = win => {
-  globalThis[SHARED_WINDOW_KEY] = win
-}
+export const SHARED_WINDOW_KEY = Symbol.for('@magic/test.happy-dom.window');
+const sharedWindow = () => globalThis[SHARED_WINDOW_KEY] ??
+    null;
+const setSharedWindow = (win) => {
+    ;
+    globalThis[SHARED_WINDOW_KEY] = win;
+};
 export const define = (target, key, value) => {
-  Object.defineProperty(target, key, {
-    value,
-    writable: true,
-    configurable: true,
-    enumerable: true,
-  })
-}
+    Object.defineProperty(target, key, {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+    });
+};
 // Marker for the installed timer wrappers (checked cross-module-copy:
 // src/lib/svelte/mount.ts must not clobber them with the raw window
 // methods — see hasTrackedTimerGlobals).
-const TRACKED_TIMER_KEY = Symbol.for('@magic/test.tracked-timer')
-const markTracked = fn => {
-  try {
-    Object.defineProperty(fn, TRACKED_TIMER_KEY, {
-      value: true,
-      enumerable: false,
-      configurable: true,
-      writable: false,
-    })
-  } catch {
-    // exotic function — the marker is a hint, not a contract
-  }
-}
+const TRACKED_TIMER_KEY = Symbol.for('@magic/test.tracked-timer');
+const markTracked = (fn) => {
+    try {
+        Object.defineProperty(fn, TRACKED_TIMER_KEY, {
+            value: true,
+            enumerable: false,
+            configurable: true,
+            writable: false,
+        });
+    }
+    catch {
+        // exotic function — the marker is a hint, not a contract
+    }
+};
 /**
  * True when the process's setTimeout global is the tracked wrapper installed
  * by initGlobals (as opposed to the raw window methods or node natives).
@@ -66,74 +67,77 @@ const markTracked = fn => {
  * main-thread component mount hit this).
  */
 export const hasTrackedTimerGlobals = () => {
-  const st = globalThis.setTimeout
-  return !!st && st[TRACKED_TIMER_KEY] === true
-}
-export const TIMER_STATE_KEY = Symbol.for('@magic/test.dom-timers')
+    const st = globalThis.setTimeout;
+    return !!st && st[TRACKED_TIMER_KEY] === true;
+};
+export const TIMER_STATE_KEY = Symbol.for('@magic/test.dom-timers');
 const getTimerState = () => {
-  const g = globalThis
-  let st = g[TIMER_STATE_KEY]
-  if (!st) {
-    st = {
-      registry: new Set(),
-      als: new AsyncLocalStorage(),
+    const g = globalThis;
+    let st = g[TIMER_STATE_KEY];
+    if (!st) {
+        st = {
+            registry: new Set(),
+            als: new AsyncLocalStorage(),
+        };
+        g[TIMER_STATE_KEY] = st;
     }
-    g[TIMER_STATE_KEY] = st
-  }
-  return st
-}
-const DOM_TIMER_TRACKING_CAP = 10_000
+    return st;
+};
+const DOM_TIMER_TRACKING_CAP = 10_000;
 const recordDomTimer = (id, kind) => {
-  const st = getTimerState()
-  st.registry.add(id)
-  // Long-lived workers must not grow the registry without bound; above the
-  // cap we drop tracking (scopes keep working — the registry only feeds the
-  // end-of-run backstop).
-  if (st.registry.size > DOM_TIMER_TRACKING_CAP) {
-    st.registry.clear()
-  }
-  const bucket = st.als.getStore()
-  if (bucket) {
-    if (kind === 'timeout') {
-      bucket.timeouts.add(id)
-    } else {
-      bucket.intervals.add(id)
+    const st = getTimerState();
+    st.registry.add(id);
+    // Long-lived workers must not grow the registry without bound; above the
+    // cap we drop tracking (scopes keep working — the registry only feeds the
+    // end-of-run backstop).
+    if (st.registry.size > DOM_TIMER_TRACKING_CAP) {
+        st.registry.clear();
     }
-  }
-}
-const untrackDomTimer = id => {
-  getTimerState().registry.delete(id)
-}
+    const bucket = st.als.getStore();
+    if (bucket) {
+        if (kind === 'timeout') {
+            bucket.timeouts.add(id);
+        }
+        else {
+            bucket.intervals.add(id);
+        }
+    }
+};
+const untrackDomTimer = (id) => {
+    getTimerState().registry.delete(id);
+};
 export const beginTimerScope = () => {
-  const st = getTimerState()
-  const bucket = { timeouts: new Set(), intervals: new Set() }
-  const end = () => {
-    let cleared = 0
-    for (const id of bucket.timeouts) {
-      try {
-        clearTimeout(id)
-        cleared++
-      } catch {
-        // never let a weird ID break teardown
-      }
-    }
-    for (const id of bucket.intervals) {
-      try {
-        clearInterval(id)
-        cleared++
-      } catch {
-        // never let a weird ID break teardown
-      }
-    }
-    bucket.timeouts.clear()
-    bucket.intervals.clear()
-    return cleared
-  }
-  return {
-    run: fn => st.als.run(bucket, fn),
-    end,
-  }
-}
+    const st = getTimerState();
+    const bucket = { timeouts: new Set(), intervals: new Set() };
+    const end = () => {
+        let cleared = 0;
+        for (const id of bucket.timeouts) {
+            try {
+                clearTimeout(id);
+                cleared++;
+            }
+            catch {
+                // never let a weird ID break teardown
+            }
+        }
+        for (const id of bucket.intervals) {
+            try {
+                clearInterval(id);
+                cleared++;
+            }
+            catch {
+                // never let a weird ID break teardown
+            }
+        }
+        bucket.timeouts.clear();
+        bucket.intervals.clear();
+        return cleared;
+    };
+    return {
+        run: (fn) => st.als.run(bucket, fn),
+        end,
+    };
+};
 /**
  * End-of-run backstop: unref (not clear) every ID still pending in the
  * process-wide registry, so the process can exit naturally. Called by the
@@ -143,24 +147,25 @@ export const beginTimerScope = () => {
  * test work. Returns how many IDs were processed.
  */
 export const releaseDomHandles = () => {
-  const st = getTimerState()
-  let released = 0
-  for (const id of st.registry) {
-    try {
-      const t = id
-      if (is.function(t?.unref)) {
-        t.unref()
-      }
-      released++
-    } catch {
-      // never let a weird timer ID break teardown
+    const st = getTimerState();
+    let released = 0;
+    for (const id of st.registry) {
+        try {
+            const t = id;
+            if (is.function(t?.unref)) {
+                t.unref();
+            }
+            released++;
+        }
+        catch {
+            // never let a weird timer ID break teardown
+        }
     }
-  }
-  st.registry.clear()
-  return released
-}
+    st.registry.clear();
+    return released;
+};
 /** @internal test helper — how many DOM timers are currently tracked */
-export const trackedDomTimerCount = () => getTimerState().registry.size
+export const trackedDomTimerCount = () => getTimerState().registry.size;
 /* ---------------------------------------------------------------------------
  * Lazy DOM
  *
@@ -189,17 +194,17 @@ export const trackedDomTimerCount = () => getTimerState().registry.size
  * copy installed wrappers) reuse the slot and never mistake a wrapper for
  * the native.
  */
-const NATIVE_TIMERS_KEY = Symbol.for('@magic/test.native-timers')
-const g0 = globalThis
-let nativeTimers = g0[NATIVE_TIMERS_KEY]
+const NATIVE_TIMERS_KEY = Symbol.for('@magic/test.native-timers');
+const g0 = globalThis;
+let nativeTimers = g0[NATIVE_TIMERS_KEY];
 if (!nativeTimers) {
-  nativeTimers = {
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-    setInterval: globalThis.setInterval,
-    clearInterval: globalThis.clearInterval,
-  }
-  g0[NATIVE_TIMERS_KEY] = nativeTimers
+    nativeTimers = {
+        setTimeout: globalThis.setTimeout,
+        clearTimeout: globalThis.clearTimeout,
+        setInterval: globalThis.setInterval,
+        clearInterval: globalThis.clearInterval,
+    };
+    g0[NATIVE_TIMERS_KEY] = nativeTimers;
 }
 /**
  * Every DOM global installDomGlobals() installs, for arming the lazy
@@ -219,256 +224,258 @@ if (!nativeTimers) {
  * property, as before.
  */
 const LAZY_DOM_STATIC_KEYS = [
-  'document',
-  'window',
-  'self',
-  'navigator',
-  'location',
-  'history',
-  'Node',
-  'Element',
-  'HTMLElement',
-  'SVGElement',
-  'Document',
-  'DocumentFragment',
-  'Comment',
-  'Text',
-  'Event',
-  'CustomEvent',
-  'MouseEvent',
-  'KeyboardEvent',
-  'InputEvent',
-  'TouchEvent',
-  'PointerEvent',
-  'ErrorEvent',
-  'WheelEvent',
-  'FocusEvent',
-  'ProgressEvent',
-  'AnimationEvent',
-  'TransitionEvent',
-  'PopStateEvent',
-  'HashChangeEvent',
-  'UIEvent',
-  'FormData',
-  'File',
-  'FileList',
-  'Blob',
-  'URL',
-  'URLSearchParams',
-  'MutationObserver',
-  'IntersectionObserver',
-  'ResizeObserver',
-  'PerformanceObserver',
-  'FileReader',
-  'Image',
-  'HTMLImageElement',
-  'HTMLCanvasElement',
-  'devicePixelRatio',
-  'matchMedia',
-  'ImageData',
-  'getComputedStyle',
-  'TextEncoder',
-  'TextDecoder',
-  'atob',
-  'btoa',
-  'Storage',
-  'sessionStorage',
-  'localStorage',
-  'Headers',
-  'Request',
-  'Response',
-  'AbortController',
-  'AbortSignal',
-  'ReadableStream',
-  'WritableStream',
-  'TransformStream',
-  'XMLHttpRequest',
-  'DOMParser',
-  'XMLSerializer',
-  'WebSocket',
-  'CustomElementRegistry',
-  'customElements',
-  'MessagePort',
-  'MediaStream',
-  'MediaStreamTrack',
-  'Audio',
-  'addEventListener',
-  'removeEventListener',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'fetch',
-  'queueMicrotask',
-]
+    'document',
+    'window',
+    'self',
+    'navigator',
+    'location',
+    'history',
+    'Node',
+    'Element',
+    'HTMLElement',
+    'SVGElement',
+    'Document',
+    'DocumentFragment',
+    'Comment',
+    'Text',
+    'Event',
+    'CustomEvent',
+    'MouseEvent',
+    'KeyboardEvent',
+    'InputEvent',
+    'TouchEvent',
+    'PointerEvent',
+    'ErrorEvent',
+    'WheelEvent',
+    'FocusEvent',
+    'ProgressEvent',
+    'AnimationEvent',
+    'TransitionEvent',
+    'PopStateEvent',
+    'HashChangeEvent',
+    'UIEvent',
+    'FormData',
+    'File',
+    'FileList',
+    'Blob',
+    'URL',
+    'URLSearchParams',
+    'MutationObserver',
+    'IntersectionObserver',
+    'ResizeObserver',
+    'PerformanceObserver',
+    'FileReader',
+    'Image',
+    'HTMLImageElement',
+    'HTMLCanvasElement',
+    'devicePixelRatio',
+    'matchMedia',
+    'ImageData',
+    'getComputedStyle',
+    'TextEncoder',
+    'TextDecoder',
+    'atob',
+    'btoa',
+    'Storage',
+    'sessionStorage',
+    'localStorage',
+    'Headers',
+    'Request',
+    'Response',
+    'AbortController',
+    'AbortSignal',
+    'ReadableStream',
+    'WritableStream',
+    'TransformStream',
+    'XMLHttpRequest',
+    'DOMParser',
+    'XMLSerializer',
+    'WebSocket',
+    'CustomElementRegistry',
+    'customElements',
+    'MessagePort',
+    'MediaStream',
+    'MediaStreamTrack',
+    'Audio',
+    'addEventListener',
+    'removeEventListener',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'fetch',
+    'queueMicrotask',
+];
 const LAZY_DOM_HTML_SVG_KEYS = [
-  'HTMLAnchorElement',
-  'HTMLAreaElement',
-  'HTMLAudioElement',
-  'HTMLBRElement',
-  'HTMLBaseElement',
-  'HTMLBodyElement',
-  'HTMLButtonElement',
-  'HTMLCanvasElement',
-  'HTMLCollection',
-  'HTMLDListElement',
-  'HTMLDataElement',
-  'HTMLDataListElement',
-  'HTMLDetailsElement',
-  'HTMLDialogElement',
-  'HTMLDivElement',
-  'HTMLDocument',
-  'HTMLElement',
-  'HTMLEmbedElement',
-  'HTMLFieldSetElement',
-  'HTMLFormControlCollection',
-  'HTMLFormElement',
-  'HTMLHRElement',
-  'HTMLHeadElement',
-  'HTMLHeadingElement',
-  'HTMLHtmlElement',
-  'HTMLIFrameElement',
-  'HTMLImageElement',
-  'HTMLInputElement',
-  'HTMLLIElement',
-  'HTMLLabelElement',
-  'HTMLLegendElement',
-  'HTMLLinkElement',
-  'HTMLMapElement',
-  'HTMLMediaElement',
-  'HTMLMenuElement',
-  'HTMLMetaElement',
-  'HTMLMeterElement',
-  'HTMLModElement',
-  'HTMLOListElement',
-  'HTMLObjectElement',
-  'HTMLOptGroupElement',
-  'HTMLOptionElement',
-  'HTMLOptionsCollection',
-  'HTMLOutputElement',
-  'HTMLParagraphElement',
-  'HTMLParamElement',
-  'HTMLPictureElement',
-  'HTMLPreElement',
-  'HTMLProgressElement',
-  'HTMLQuoteElement',
-  'HTMLScriptElement',
-  'HTMLSelectElement',
-  'HTMLSlotElement',
-  'HTMLSourceElement',
-  'HTMLSpanElement',
-  'HTMLStyleElement',
-  'HTMLTableCaptionElement',
-  'HTMLTableCellElement',
-  'HTMLTableColElement',
-  'HTMLTableElement',
-  'HTMLTableRowElement',
-  'HTMLTableSectionElement',
-  'HTMLTemplateElement',
-  'HTMLTextAreaElement',
-  'HTMLTimeElement',
-  'HTMLTitleElement',
-  'HTMLTrackElement',
-  'HTMLUListElement',
-  'HTMLUnknownElement',
-  'HTMLVideoElement',
-  'SVGAngle',
-  'SVGAnimateElement',
-  'SVGAnimateMotionElement',
-  'SVGAnimateTransformElement',
-  'SVGAnimatedAngle',
-  'SVGAnimatedBoolean',
-  'SVGAnimatedEnumeration',
-  'SVGAnimatedInteger',
-  'SVGAnimatedLength',
-  'SVGAnimatedLengthList',
-  'SVGAnimatedNumber',
-  'SVGAnimatedNumberList',
-  'SVGAnimatedPreserveAspectRatio',
-  'SVGAnimatedRect',
-  'SVGAnimatedString',
-  'SVGAnimatedTransformList',
-  'SVGAnimationElement',
-  'SVGCircleElement',
-  'SVGClipPathElement',
-  'SVGComponentTransferFunctionElement',
-  'SVGDefsElement',
-  'SVGDescElement',
-  'SVGElement',
-  'SVGEllipseElement',
-  'SVGEvent',
-  'SVGFEBlendElement',
-  'SVGFEColorMatrixElement',
-  'SVGFEComponentTransferElement',
-  'SVGFECompositeElement',
-  'SVGFEConvolveMatrixElement',
-  'SVGFEDiffuseLightingElement',
-  'SVGFEDisplacementMapElement',
-  'SVGFEDistantLightElement',
-  'SVGFEDropShadowElement',
-  'SVGFEFloodElement',
-  'SVGFEFuncAElement',
-  'SVGFEFuncBElement',
-  'SVGFEFuncGElement',
-  'SVGFEFuncRElement',
-  'SVGFEGaussianBlurElement',
-  'SVGFEImageElement',
-  'SVGFEMergeElement',
-  'SVGFEMergeNodeElement',
-  'SVGFEMorphologyElement',
-  'SVGFEOffsetElement',
-  'SVGFEPointLightElement',
-  'SVGFESpecularLightingElement',
-  'SVGFESpotLightElement',
-  'SVGFETileElement',
-  'SVGFETurbulenceElement',
-  'SVGFilterElement',
-  'SVGForeignObjectElement',
-  'SVGGElement',
-  'SVGGeometryElement',
-  'SVGGradientElement',
-  'SVGGraphicsElement',
-  'SVGImageElement',
-  'SVGLength',
-  'SVGLengthList',
-  'SVGLineElement',
-  'SVGLinearGradientElement',
-  'SVGMPathElement',
-  'SVGMarkerElement',
-  'SVGMaskElement',
-  'SVGMatrix',
-  'SVGMetadataElement',
-  'SVGNumber',
-  'SVGNumberList',
-  'SVGPathElement',
-  'SVGPatternElement',
-  'SVGPoint',
-  'SVGPointList',
-  'SVGPolygonElement',
-  'SVGPolylineElement',
-  'SVGPreserveAspectRatio',
-  'SVGRadialGradientElement',
-  'SVGRect',
-  'SVGRectElement',
-  'SVGSVGElement',
-  'SVGScriptElement',
-  'SVGSetElement',
-  'SVGStopElement',
-  'SVGStringList',
-  'SVGStyleElement',
-  'SVGSwitchElement',
-  'SVGSymbolElement',
-  'SVGTSpanElement',
-  'SVGTextElement',
-  'SVGTextPathElement',
-  'SVGTextPositioningElement',
-  'SVGTitleElement',
-  'SVGTransform',
-  'SVGTransformList',
-  'SVGUnitTypes',
-  'SVGUseElement',
-  'SVGViewElement',
-  'SVGZoomEvent',
-]
-const LAZY_DOM_KEYS = [...new Set([...LAZY_DOM_STATIC_KEYS, ...LAZY_DOM_HTML_SVG_KEYS])]
+    'HTMLAnchorElement',
+    'HTMLAreaElement',
+    'HTMLAudioElement',
+    'HTMLBRElement',
+    'HTMLBaseElement',
+    'HTMLBodyElement',
+    'HTMLButtonElement',
+    'HTMLCanvasElement',
+    'HTMLCollection',
+    'HTMLDListElement',
+    'HTMLDataElement',
+    'HTMLDataListElement',
+    'HTMLDetailsElement',
+    'HTMLDialogElement',
+    'HTMLDivElement',
+    'HTMLDocument',
+    'HTMLElement',
+    'HTMLEmbedElement',
+    'HTMLFieldSetElement',
+    'HTMLFormControlCollection',
+    'HTMLFormElement',
+    'HTMLHRElement',
+    'HTMLHeadElement',
+    'HTMLHeadingElement',
+    'HTMLHtmlElement',
+    'HTMLIFrameElement',
+    'HTMLImageElement',
+    'HTMLInputElement',
+    'HTMLLIElement',
+    'HTMLLabelElement',
+    'HTMLLegendElement',
+    'HTMLLinkElement',
+    'HTMLMapElement',
+    'HTMLMediaElement',
+    'HTMLMenuElement',
+    'HTMLMetaElement',
+    'HTMLMeterElement',
+    'HTMLModElement',
+    'HTMLOListElement',
+    'HTMLObjectElement',
+    'HTMLOptGroupElement',
+    'HTMLOptionElement',
+    'HTMLOptionsCollection',
+    'HTMLOutputElement',
+    'HTMLParagraphElement',
+    'HTMLParamElement',
+    'HTMLPictureElement',
+    'HTMLPreElement',
+    'HTMLProgressElement',
+    'HTMLQuoteElement',
+    'HTMLScriptElement',
+    'HTMLSelectElement',
+    'HTMLSlotElement',
+    'HTMLSourceElement',
+    'HTMLSpanElement',
+    'HTMLStyleElement',
+    'HTMLTableCaptionElement',
+    'HTMLTableCellElement',
+    'HTMLTableColElement',
+    'HTMLTableElement',
+    'HTMLTableRowElement',
+    'HTMLTableSectionElement',
+    'HTMLTemplateElement',
+    'HTMLTextAreaElement',
+    'HTMLTimeElement',
+    'HTMLTitleElement',
+    'HTMLTrackElement',
+    'HTMLUListElement',
+    'HTMLUnknownElement',
+    'HTMLVideoElement',
+    'SVGAngle',
+    'SVGAnimateElement',
+    'SVGAnimateMotionElement',
+    'SVGAnimateTransformElement',
+    'SVGAnimatedAngle',
+    'SVGAnimatedBoolean',
+    'SVGAnimatedEnumeration',
+    'SVGAnimatedInteger',
+    'SVGAnimatedLength',
+    'SVGAnimatedLengthList',
+    'SVGAnimatedNumber',
+    'SVGAnimatedNumberList',
+    'SVGAnimatedPreserveAspectRatio',
+    'SVGAnimatedRect',
+    'SVGAnimatedString',
+    'SVGAnimatedTransformList',
+    'SVGAnimationElement',
+    'SVGCircleElement',
+    'SVGClipPathElement',
+    'SVGComponentTransferFunctionElement',
+    'SVGDefsElement',
+    'SVGDescElement',
+    'SVGElement',
+    'SVGEllipseElement',
+    'SVGEvent',
+    'SVGFEBlendElement',
+    'SVGFEColorMatrixElement',
+    'SVGFEComponentTransferElement',
+    'SVGFECompositeElement',
+    'SVGFEConvolveMatrixElement',
+    'SVGFEDiffuseLightingElement',
+    'SVGFEDisplacementMapElement',
+    'SVGFEDistantLightElement',
+    'SVGFEDropShadowElement',
+    'SVGFEFloodElement',
+    'SVGFEFuncAElement',
+    'SVGFEFuncBElement',
+    'SVGFEFuncGElement',
+    'SVGFEFuncRElement',
+    'SVGFEGaussianBlurElement',
+    'SVGFEImageElement',
+    'SVGFEMergeElement',
+    'SVGFEMergeNodeElement',
+    'SVGFEMorphologyElement',
+    'SVGFEOffsetElement',
+    'SVGFEPointLightElement',
+    'SVGFESpecularLightingElement',
+    'SVGFESpotLightElement',
+    'SVGFETileElement',
+    'SVGFETurbulenceElement',
+    'SVGFilterElement',
+    'SVGForeignObjectElement',
+    'SVGGElement',
+    'SVGGeometryElement',
+    'SVGGradientElement',
+    'SVGGraphicsElement',
+    'SVGImageElement',
+    'SVGLength',
+    'SVGLengthList',
+    'SVGLineElement',
+    'SVGLinearGradientElement',
+    'SVGMPathElement',
+    'SVGMarkerElement',
+    'SVGMaskElement',
+    'SVGMatrix',
+    'SVGMetadataElement',
+    'SVGNumber',
+    'SVGNumberList',
+    'SVGPathElement',
+    'SVGPatternElement',
+    'SVGPoint',
+    'SVGPointList',
+    'SVGPolygonElement',
+    'SVGPolylineElement',
+    'SVGPreserveAspectRatio',
+    'SVGRadialGradientElement',
+    'SVGRect',
+    'SVGRectElement',
+    'SVGSVGElement',
+    'SVGScriptElement',
+    'SVGSetElement',
+    'SVGStopElement',
+    'SVGStringList',
+    'SVGStyleElement',
+    'SVGSwitchElement',
+    'SVGSymbolElement',
+    'SVGTSpanElement',
+    'SVGTextElement',
+    'SVGTextPathElement',
+    'SVGTextPositioningElement',
+    'SVGTitleElement',
+    'SVGTransform',
+    'SVGTransformList',
+    'SVGUnitTypes',
+    'SVGUseElement',
+    'SVGViewElement',
+    'SVGZoomEvent',
+];
+const LAZY_DOM_KEYS = [
+    ...new Set([...LAZY_DOM_STATIC_KEYS, ...LAZY_DOM_HTML_SVG_KEYS]),
+];
 /**
  * DOM globals that a FRESH Node 24 process already owns on globalThis.
  * These must NOT be armed with lazy getters: for the "lazy builtin" subset
@@ -484,43 +491,43 @@ const LAZY_DOM_KEYS = [...new Set([...LAZY_DOM_STATIC_KEYS, ...LAZY_DOM_HTML_SVG
  * if the supported Node range changes.
  */
 const NODE_OWNED_DOM_KEYS = new Set([
-  'navigator',
-  'Event',
-  'CustomEvent',
-  'FormData',
-  'File',
-  'Blob',
-  'URL',
-  'URLSearchParams',
-  'PerformanceObserver',
-  'TextEncoder',
-  'TextDecoder',
-  'atob',
-  'btoa',
-  'Headers',
-  'Request',
-  'Response',
-  'AbortController',
-  'AbortSignal',
-  'ReadableStream',
-  'WritableStream',
-  'TransformStream',
-  'WebSocket',
-  'MessagePort',
-  'fetch',
-  'queueMicrotask',
-])
+    'navigator',
+    'Event',
+    'CustomEvent',
+    'FormData',
+    'File',
+    'Blob',
+    'URL',
+    'URLSearchParams',
+    'PerformanceObserver',
+    'TextEncoder',
+    'TextDecoder',
+    'atob',
+    'btoa',
+    'Headers',
+    'Request',
+    'Response',
+    'AbortController',
+    'AbortSignal',
+    'ReadableStream',
+    'WritableStream',
+    'TransformStream',
+    'WebSocket',
+    'MessagePort',
+    'fetch',
+    'queueMicrotask',
+]);
 // Re-entrancy guard: initGlobals() can be called from inside its own
 // install (a lazy getter firing from within the Window constructor or a
 // polyfill). A re-entrant call reports the current state instead of
 // recursing; the getters then serve values straight from the window object.
-let domBusy = false
-let lazyArmed = false
+let domBusy = false;
+let lazyArmed = false;
 // Writes to DOM globals that arrived before the build (e.g. a test
 // installing a mock at module top level). Applied after installDomGlobals
 // installs the window values so the user's write wins — the same semantics
 // as assigning to the already-installed writable globals.
-const pendingDomOverrides = new Map()
+const pendingDomOverrides = new Map();
 /**
  * The tracked timer wrappers. Delegate to the happy-dom window when it
  * exists, to Node's native timers when it does not (lazy-DOM state).
@@ -531,75 +538,79 @@ const pendingDomOverrides = new Map()
  * clearable post-build).
  */
 const installTimerWrappers = () => {
-  if (hasTrackedTimerGlobals()) {
-    return // a sibling module copy already installed the wrappers
-  }
-  const trackedSetTimeout = (cb, ms, ...args) => {
-    const id = window
-      ? window.setTimeout(cb, ms, ...args)
-      : nativeTimers.setTimeout(cb, ms, ...args)
-    recordDomTimer(id, 'timeout')
-    return id
-  }
-  const trackedClearTimeout = id => {
-    untrackDomTimer(id)
-    if (id === undefined) {
-      return
+    if (hasTrackedTimerGlobals()) {
+        return; // a sibling module copy already installed the wrappers
     }
-    try {
-      if (window) {
-        window.clearTimeout(id)
-      }
-    } catch {
-      // ID unknown to the window — the native clear below handles it
+    const trackedSetTimeout = (cb, ms, ...args) => {
+        const id = window
+            ? window.setTimeout(cb, ms, ...args)
+            : nativeTimers.setTimeout(cb, ms, ...args);
+        recordDomTimer(id, 'timeout');
+        return id;
+    };
+    const trackedClearTimeout = (id) => {
+        untrackDomTimer(id);
+        if (id === undefined) {
+            return;
+        }
+        try {
+            if (window) {
+                window.clearTimeout(id);
+            }
+        }
+        catch {
+            // ID unknown to the window — the native clear below handles it
+        }
+        try {
+            nativeTimers.clearTimeout(id);
+        }
+        catch {
+            // foreign ID — no-op
+        }
+    };
+    const trackedSetInterval = (cb, ms, ...args) => {
+        const id = window
+            ? window.setInterval(cb, ms, ...args)
+            : nativeTimers.setInterval(cb, ms, ...args);
+        recordDomTimer(id, 'interval');
+        return id;
+    };
+    const trackedClearInterval = (id) => {
+        untrackDomTimer(id);
+        if (id === undefined) {
+            return;
+        }
+        try {
+            if (window) {
+                window.clearInterval(id);
+            }
+        }
+        catch {
+            // ID unknown to the window — the native clear below handles it
+        }
+        try {
+            nativeTimers.clearInterval(id);
+        }
+        catch {
+            // foreign ID — no-op
+        }
+    };
+    for (const fn of [
+        trackedSetTimeout,
+        trackedClearTimeout,
+        trackedSetInterval,
+        trackedClearInterval,
+    ]) {
+        markTracked(fn);
     }
-    try {
-      nativeTimers.clearTimeout(id)
-    } catch {
-      // foreign ID — no-op
-    }
-  }
-  const trackedSetInterval = (cb, ms, ...args) => {
-    const id = window
-      ? window.setInterval(cb, ms, ...args)
-      : nativeTimers.setInterval(cb, ms, ...args)
-    recordDomTimer(id, 'interval')
-    return id
-  }
-  const trackedClearInterval = id => {
-    untrackDomTimer(id)
-    if (id === undefined) {
-      return
-    }
-    try {
-      if (window) {
-        window.clearInterval(id)
-      }
-    } catch {
-      // ID unknown to the window — the native clear below handles it
-    }
-    try {
-      nativeTimers.clearInterval(id)
-    } catch {
-      // foreign ID — no-op
-    }
-  }
-  for (const fn of [
-    trackedSetTimeout,
-    trackedClearTimeout,
-    trackedSetInterval,
-    trackedClearInterval,
-  ]) {
-    markTracked(fn)
-  }
-  define(globalThis, 'setTimeout', trackedSetTimeout)
-  define(globalThis, 'clearTimeout', trackedClearTimeout)
-  define(globalThis, 'setInterval', trackedSetInterval)
-  define(globalThis, 'clearInterval', trackedClearInterval)
-}
+    define(globalThis, 'setTimeout', trackedSetTimeout);
+    define(globalThis, 'clearTimeout', trackedClearTimeout);
+    define(globalThis, 'setInterval', trackedSetInterval);
+    define(globalThis, 'clearInterval', trackedClearInterval);
+};
 // Marker for the one-shot Animation.cancel shim (installDomGlobals runs on
 // every initGlobals() call; the shim must be applied once per window).
-const ANIMATION_CANCEL_PATCHED = Symbol.for('@magic/test.animation-cancel-patched')
+const ANIMATION_CANCEL_PATCHED = Symbol.for('@magic/test.animation-cancel-patched');
 /**
  * Install every DOM global from a built window. Idempotent — runs once on
  * the fresh build and again on every subsequent initGlobals() call (the old
@@ -617,206 +628,207 @@ const ANIMATION_CANCEL_PATCHED = Symbol.for('@magic/test.animation-cancel-patche
  * clobber post-build user mutations (e.g. a test that mocked localStorage
  * after the lazy build).
  */
-const reinstallEventGlobals = win => {
-  define(globalThis, 'addEventListener', win.addEventListener.bind(win))
-  define(globalThis, 'removeEventListener', win.removeEventListener.bind(win))
-  // Re-set Event globals to ensure happy-dom's Event is used
-  // (Node.js native Event may have overwritten it)
-  define(globalThis, 'Event', win.Event)
-  define(globalThis, 'CustomEvent', win.CustomEvent)
-  define(globalThis, 'MouseEvent', win.MouseEvent)
-  define(globalThis, 'KeyboardEvent', win.KeyboardEvent)
-  define(globalThis, 'InputEvent', win.InputEvent)
-  define(globalThis, 'TouchEvent', win.TouchEvent)
-  define(globalThis, 'PointerEvent', win.PointerEvent)
-  define(globalThis, 'ErrorEvent', win.ErrorEvent)
-  define(globalThis, 'WheelEvent', win.WheelEvent)
-  define(globalThis, 'FocusEvent', win.FocusEvent)
-  define(globalThis, 'ProgressEvent', win.ProgressEvent)
-  define(globalThis, 'AnimationEvent', win.AnimationEvent)
-  define(globalThis, 'TransitionEvent', win.TransitionEvent)
-  define(globalThis, 'PopStateEvent', win.PopStateEvent)
-  define(globalThis, 'HashChangeEvent', win.HashChangeEvent)
-  define(globalThis, 'UIEvent', win.UIEvent)
-}
-const installDomGlobals = win => {
-  // Unconditional force replace — exactly the original define() semantics:
-  // the build replaces every DOM global with the window's value, including
-  // Node-owned globals (the navigator accessor, the lazy-builtin data
-  // properties). The original eager flow ran this in every process, so the
-  // lazy flow must do the same (it also triggers the same lazy-builtin
-  // materialization — same cost, deferred to build time).
-  const installValue = (key, value) => {
-    Object.defineProperty(globalThis, key, {
-      configurable: true,
-      enumerable: true,
-      writable: true,
-      value,
-    })
-  }
-  installValue('document', win.document)
-  installValue('window', win)
-  installValue('self', win)
-  installValue('navigator', win.navigator)
-  installValue('location', win.location)
-  installValue('history', win.history)
-  // Re-set addEventListener/removeEventListener + Event globals on every
-  // call to ensure happy-dom's Event is used (Node.js native Event may have
-  // overwritten it).
-  installValue('addEventListener', win.addEventListener.bind(win))
-  installValue('removeEventListener', win.removeEventListener.bind(win))
-  installValue('Node', win.Node)
-  installValue('Element', win.Element)
-  installValue('HTMLElement', win.HTMLElement)
-  installValue('SVGElement', win.SVGElement)
-  installValue('Document', win.Document)
-  installValue('DocumentFragment', win.DocumentFragment)
-  installValue('Comment', win.Comment)
-  installValue('Text', win.Text)
-  installValue('Event', win.Event)
-  installValue('CustomEvent', win.CustomEvent)
-  installValue('MouseEvent', win.MouseEvent)
-  installValue('KeyboardEvent', win.KeyboardEvent)
-  installValue('InputEvent', win.InputEvent)
-  installValue('TouchEvent', win.TouchEvent)
-  installValue('PointerEvent', win.PointerEvent)
-  installValue('ErrorEvent', win.ErrorEvent)
-  installValue('WheelEvent', win.WheelEvent)
-  installValue('FocusEvent', win.FocusEvent)
-  installValue('ProgressEvent', win.ProgressEvent)
-  installValue('AnimationEvent', win.AnimationEvent)
-  installValue('TransitionEvent', win.TransitionEvent)
-  installValue('PopStateEvent', win.PopStateEvent)
-  installValue('HashChangeEvent', win.HashChangeEvent)
-  installValue('UIEvent', win.UIEvent)
-  installValue('FormData', win.FormData)
-  installValue('File', win.File)
-  installValue('FileList', win.FileList)
-  installValue('Blob', win.Blob)
-  installValue('URL', win.URL)
-  installValue('URLSearchParams', win.URLSearchParams)
-  installValue('MutationObserver', win.MutationObserver)
-  installValue('IntersectionObserver', win.IntersectionObserver)
-  installValue('ResizeObserver', win.ResizeObserver)
-  installValue('PerformanceObserver', win.PerformanceObserver)
-  installValue('FileReader', win.FileReader)
-  const PolyfilledImage = createImagePolyfill(win)
-  installValue('Image', PolyfilledImage)
-  installValue('HTMLImageElement', win.HTMLImageElement)
-  installValue('HTMLCanvasElement', win.HTMLCanvasElement)
-  createCanvasPolyfill(win)
-  // Browser globals that libraries reference as bare identifiers (maplibre-gl
-  // reads devicePixelRatio without a `window.` prefix). Missing from here they
-  // are ReferenceErrors that abort Svelte mounts.
-  installValue('devicePixelRatio', win.devicePixelRatio)
-  // maplibre-gl's prefersReducedMotion getter probes the BARE `matchMedia`
-  // global. Svelte effects that call map.easeTo()/flyTo() hit it mid-flush —
-  // without the alias the ReferenceError aborts the whole state update, so a
-  // `{#if map}` update never reaches the DOM.
-  installValue('matchMedia', win.matchMedia.bind(win))
-  // maplibre constructs ImageData bare when decoding tile pixel data.
-  installValue('ImageData', win.ImageData)
-  // maplibre probes `Document.prototype.body` via getOwnPropertyDescriptor
-  // (not a plain property read); happy-dom only defines `body` further up the
-  // prototype chain. Install an own accessor delegating to the inherited
-  // getter.
-  if (!Object.getOwnPropertyDescriptor(win.Document.prototype, 'body')) {
-    const parent = Object.getPrototypeOf(win.Document.prototype)
-    const real = parent && Object.getOwnPropertyDescriptor(parent, 'body')
-    Object.defineProperty(win.Document.prototype, 'body', {
-      configurable: true,
-      get() {
-        return real?.get ? real.get.call(this) : null
-      },
-    })
-  }
-  // happy-dom's Animation.cancel() throws an AbortError when called on a
-  // finished animation (e.g. from an onfinish handler). Browsers never throw
-  // from cancel(), and Svelte's transitions call cancel() inside onfinish to
-  // drop the dummy delay animation — an uncaught throw there escapes happy-
-  // dom's event dispatch and crashes the whole test process. Swallow it.
-  const animationProto = win.Animation?.prototype ?? null
-  // One-shot guard: installDomGlobals re-runs on every initGlobals() call;
-  // without this the shim re-wraps an already-wrapped cancel, growing a
-  // chain of identical wrappers.
-  const existingCancel = animationProto?.cancel
-  const cancelFlag = existingCancel
-  if (existingCancel && cancelFlag && !cancelFlag[ANIMATION_CANCEL_PATCHED]) {
-    cancelFlag[ANIMATION_CANCEL_PATCHED] = true
-    const origCancel = existingCancel
-    animationProto.cancel = function () {
-      try {
-        // happy-dom rejects animation.finished on cancel(). Browsers do too,
-        // but the browser flows that matter (Svelte transitions) don't await
-        // it, so the rejection is unhandled — and the runner's
-        // unhandledRejection handler exits the whole process. Attach a no-op
-        // catch so the rejection can never escape.
-        const finished = this?.finished
-        if (is.function(finished?.catch)) {
-          finished.catch(() => {})
+const reinstallEventGlobals = (win) => {
+    define(globalThis, 'addEventListener', win.addEventListener.bind(win));
+    define(globalThis, 'removeEventListener', win.removeEventListener.bind(win));
+    // Re-set Event globals to ensure happy-dom's Event is used
+    // (Node.js native Event may have overwritten it)
+    define(globalThis, 'Event', win.Event);
+    define(globalThis, 'CustomEvent', win.CustomEvent);
+    define(globalThis, 'MouseEvent', win.MouseEvent);
+    define(globalThis, 'KeyboardEvent', win.KeyboardEvent);
+    define(globalThis, 'InputEvent', win.InputEvent);
+    define(globalThis, 'TouchEvent', win.TouchEvent);
+    define(globalThis, 'PointerEvent', win.PointerEvent);
+    define(globalThis, 'ErrorEvent', win.ErrorEvent);
+    define(globalThis, 'WheelEvent', win.WheelEvent);
+    define(globalThis, 'FocusEvent', win.FocusEvent);
+    define(globalThis, 'ProgressEvent', win.ProgressEvent);
+    define(globalThis, 'AnimationEvent', win.AnimationEvent);
+    define(globalThis, 'TransitionEvent', win.TransitionEvent);
+    define(globalThis, 'PopStateEvent', win.PopStateEvent);
+    define(globalThis, 'HashChangeEvent', win.HashChangeEvent);
+    define(globalThis, 'UIEvent', win.UIEvent);
+};
+const installDomGlobals = (win) => {
+    // Unconditional force replace — exactly the original define() semantics:
+    // the build replaces every DOM global with the window's value, including
+    // Node-owned globals (the navigator accessor, the lazy-builtin data
+    // properties). The original eager flow ran this in every process, so the
+    // lazy flow must do the same (it also triggers the same lazy-builtin
+    // materialization — same cost, deferred to build time).
+    const installValue = (key, value) => {
+        Object.defineProperty(globalThis, key, {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value,
+        });
+    };
+    installValue('document', win.document);
+    installValue('window', win);
+    installValue('self', win);
+    installValue('navigator', win.navigator);
+    installValue('location', win.location);
+    installValue('history', win.history);
+    // Re-set addEventListener/removeEventListener + Event globals on every
+    // call to ensure happy-dom's Event is used (Node.js native Event may have
+    // overwritten it).
+    installValue('addEventListener', win.addEventListener.bind(win));
+    installValue('removeEventListener', win.removeEventListener.bind(win));
+    installValue('Node', win.Node);
+    installValue('Element', win.Element);
+    installValue('HTMLElement', win.HTMLElement);
+    installValue('SVGElement', win.SVGElement);
+    installValue('Document', win.Document);
+    installValue('DocumentFragment', win.DocumentFragment);
+    installValue('Comment', win.Comment);
+    installValue('Text', win.Text);
+    installValue('Event', win.Event);
+    installValue('CustomEvent', win.CustomEvent);
+    installValue('MouseEvent', win.MouseEvent);
+    installValue('KeyboardEvent', win.KeyboardEvent);
+    installValue('InputEvent', win.InputEvent);
+    installValue('TouchEvent', win.TouchEvent);
+    installValue('PointerEvent', win.PointerEvent);
+    installValue('ErrorEvent', win.ErrorEvent);
+    installValue('WheelEvent', win.WheelEvent);
+    installValue('FocusEvent', win.FocusEvent);
+    installValue('ProgressEvent', win.ProgressEvent);
+    installValue('AnimationEvent', win.AnimationEvent);
+    installValue('TransitionEvent', win.TransitionEvent);
+    installValue('PopStateEvent', win.PopStateEvent);
+    installValue('HashChangeEvent', win.HashChangeEvent);
+    installValue('UIEvent', win.UIEvent);
+    installValue('FormData', win.FormData);
+    installValue('File', win.File);
+    installValue('FileList', win.FileList);
+    installValue('Blob', win.Blob);
+    installValue('URL', win.URL);
+    installValue('URLSearchParams', win.URLSearchParams);
+    installValue('MutationObserver', win.MutationObserver);
+    installValue('IntersectionObserver', win.IntersectionObserver);
+    installValue('ResizeObserver', win.ResizeObserver);
+    installValue('PerformanceObserver', win.PerformanceObserver);
+    installValue('FileReader', win.FileReader);
+    const PolyfilledImage = createImagePolyfill(win);
+    installValue('Image', PolyfilledImage);
+    installValue('HTMLImageElement', win.HTMLImageElement);
+    installValue('HTMLCanvasElement', win.HTMLCanvasElement);
+    createCanvasPolyfill(win);
+    // Browser globals that libraries reference as bare identifiers (maplibre-gl
+    // reads devicePixelRatio without a `window.` prefix). Missing from here they
+    // are ReferenceErrors that abort Svelte mounts.
+    installValue('devicePixelRatio', win.devicePixelRatio);
+    // maplibre-gl's prefersReducedMotion getter probes the BARE `matchMedia`
+    // global. Svelte effects that call map.easeTo()/flyTo() hit it mid-flush —
+    // without the alias the ReferenceError aborts the whole state update, so a
+    // `{#if map}` update never reaches the DOM.
+    installValue('matchMedia', win.matchMedia.bind(win));
+    // maplibre constructs ImageData bare when decoding tile pixel data.
+    installValue('ImageData', win.ImageData);
+    // maplibre probes `Document.prototype.body` via getOwnPropertyDescriptor
+    // (not a plain property read); happy-dom only defines `body` further up the
+    // prototype chain. Install an own accessor delegating to the inherited
+    // getter.
+    if (!Object.getOwnPropertyDescriptor(win.Document.prototype, 'body')) {
+        const parent = Object.getPrototypeOf(win.Document.prototype);
+        const real = parent && Object.getOwnPropertyDescriptor(parent, 'body');
+        Object.defineProperty(win.Document.prototype, 'body', {
+            configurable: true,
+            get() {
+                return real?.get ? real.get.call(this) : null;
+            },
+        });
+    }
+    // happy-dom's Animation.cancel() throws an AbortError when called on a
+    // finished animation (e.g. from an onfinish handler). Browsers never throw
+    // from cancel(), and Svelte's transitions call cancel() inside onfinish to
+    // drop the dummy delay animation — an uncaught throw there escapes happy-
+    // dom's event dispatch and crashes the whole test process. Swallow it.
+    const animationProto = (win.Animation?.prototype ?? null);
+    // One-shot guard: installDomGlobals re-runs on every initGlobals() call;
+    // without this the shim re-wraps an already-wrapped cancel, growing a
+    // chain of identical wrappers.
+    const existingCancel = animationProto?.cancel;
+    const cancelFlag = existingCancel;
+    if (existingCancel && cancelFlag && !cancelFlag[ANIMATION_CANCEL_PATCHED]) {
+        cancelFlag[ANIMATION_CANCEL_PATCHED] = true;
+        const origCancel = existingCancel;
+        animationProto.cancel = function () {
+            try {
+                // happy-dom rejects animation.finished on cancel(). Browsers do too,
+                // but the browser flows that matter (Svelte transitions) don't await
+                // it, so the rejection is unhandled — and the runner's
+                // unhandledRejection handler exits the whole process. Attach a no-op
+                // catch so the rejection can never escape.
+                const finished = this?.finished;
+                if (is.function(finished?.catch)) {
+                    finished.catch(() => { });
+                }
+                origCancel.call(this);
+            }
+            catch {
+                // match browser behavior: cancel() never throws
+            }
+        };
+    }
+    // Svelte transition functions (fade/blur/...) call the BARE global
+    // getComputedStyle when an out-transition starts at unmount. window has it,
+    // but without this alias the call is a ReferenceError that kills the test.
+    define(globalThis, 'getComputedStyle', win.getComputedStyle.bind(win));
+    installValue('TextEncoder', win.TextEncoder);
+    installValue('TextDecoder', win.TextDecoder);
+    installValue('atob', win.atob);
+    installValue('btoa', win.btoa);
+    installValue('Storage', win.Storage);
+    installValue('sessionStorage', win.sessionStorage);
+    installValue('localStorage', win.localStorage);
+    installValue('Headers', win.Headers);
+    installValue('Request', win.Request);
+    installValue('Response', win.Response);
+    installValue('AbortController', win.AbortController);
+    installValue('AbortSignal', win.AbortSignal);
+    installValue('ReadableStream', win.ReadableStream);
+    installValue('WritableStream', win.WritableStream);
+    installValue('TransformStream', win.TransformStream);
+    installValue('XMLHttpRequest', win.XMLHttpRequest);
+    installValue('DOMParser', win.DOMParser);
+    installValue('XMLSerializer', win.XMLSerializer);
+    installValue('WebSocket', win.WebSocket);
+    installValue('CustomElementRegistry', win.CustomElementRegistry);
+    installValue('customElements', win.customElements);
+    installValue('MessagePort', win.MessagePort);
+    installValue('MediaStream', win.MediaStream);
+    installValue('MediaStreamTrack', win.MediaStreamTrack);
+    installValue('Audio', win.Audio);
+    const winRecord = win;
+    for (const [key, value] of Object.entries(winRecord)) {
+        if (key.startsWith('HTML') && is.fn(value)) {
+            installValue(key, value);
         }
-        origCancel.call(this)
-      } catch {
-        // match browser behavior: cancel() never throws
-      }
     }
-  }
-  // Svelte transition functions (fade/blur/...) call the BARE global
-  // getComputedStyle when an out-transition starts at unmount. window has it,
-  // but without this alias the call is a ReferenceError that kills the test.
-  define(globalThis, 'getComputedStyle', win.getComputedStyle.bind(win))
-  installValue('TextEncoder', win.TextEncoder)
-  installValue('TextDecoder', win.TextDecoder)
-  installValue('atob', win.atob)
-  installValue('btoa', win.btoa)
-  installValue('Storage', win.Storage)
-  installValue('sessionStorage', win.sessionStorage)
-  installValue('localStorage', win.localStorage)
-  installValue('Headers', win.Headers)
-  installValue('Request', win.Request)
-  installValue('Response', win.Response)
-  installValue('AbortController', win.AbortController)
-  installValue('AbortSignal', win.AbortSignal)
-  installValue('ReadableStream', win.ReadableStream)
-  installValue('WritableStream', win.WritableStream)
-  installValue('TransformStream', win.TransformStream)
-  installValue('XMLHttpRequest', win.XMLHttpRequest)
-  installValue('DOMParser', win.DOMParser)
-  installValue('XMLSerializer', win.XMLSerializer)
-  installValue('WebSocket', win.WebSocket)
-  installValue('CustomElementRegistry', win.CustomElementRegistry)
-  installValue('customElements', win.customElements)
-  installValue('MessagePort', win.MessagePort)
-  installValue('MediaStream', win.MediaStream)
-  installValue('MediaStreamTrack', win.MediaStreamTrack)
-  installValue('Audio', win.Audio)
-  const winRecord = win
-  for (const [key, value] of Object.entries(winRecord)) {
-    if (key.startsWith('HTML') && is.fn(value)) {
-      installValue(key, value)
+    for (const [key, value] of Object.entries(winRecord)) {
+        if (key.startsWith('SVG') && is.fn(value)) {
+            installValue(key, value);
+        }
     }
-  }
-  for (const [key, value] of Object.entries(winRecord)) {
-    if (key.startsWith('SVG') && is.fn(value)) {
-      installValue(key, value)
+    installValue('globalThis', globalThis);
+    installValue('requestAnimationFrame', win.requestAnimationFrame);
+    installValue('cancelAnimationFrame', win.cancelAnimationFrame);
+    installValue('fetch', win.fetch);
+    installValue('queueMicrotask', win.queueMicrotask);
+    // A write to a DOM global that arrived before the build (through the
+    // armed setter) wins over the window value — mirrors assigning to the
+    // already-installed writable globals.
+    if (pendingDomOverrides.size > 0) {
+        for (const [key, value] of pendingDomOverrides) {
+            installValue(key, value);
+        }
+        pendingDomOverrides.clear();
     }
-  }
-  installValue('globalThis', globalThis)
-  installValue('requestAnimationFrame', win.requestAnimationFrame)
-  installValue('cancelAnimationFrame', win.cancelAnimationFrame)
-  installValue('fetch', win.fetch)
-  installValue('queueMicrotask', win.queueMicrotask)
-  // A write to a DOM global that arrived before the build (through the
-  // armed setter) wins over the window value — mirrors assigning to the
-  // already-installed writable globals.
-  if (pendingDomOverrides.size > 0) {
-    for (const [key, value] of pendingDomOverrides) {
-      installValue(key, value)
-    }
-    pendingDomOverrides.clear()
-  }
-  installTimerWrappers()
-}
+    installTimerWrappers();
+};
 /**
  * Arm the lazy DOM (see file header): tracked timer wrappers + getters for
  * every DOM global, so the one-time happy-dom build happens on first real
@@ -827,132 +839,136 @@ const installDomGlobals = win => {
  * MAGIC_TEST_EAGER_DOM=1 → build immediately (pre-lazy behavior).
  */
 export const armDomLazy = () => {
-  if (lazyArmed) {
-    return
-  }
-  lazyArmed = true
-  if (process.env.MAGIC_TEST_EAGER_DOM === '1') {
-    initGlobals()
-    return
-  }
-  installTimerWrappers()
-  for (const key of LAZY_DOM_KEYS) {
-    if (NODE_OWNED_DOM_KEYS.has(key)) {
-      continue // Node owns it: arming would trigger its lazy-builtin load
+    if (lazyArmed) {
+        return;
     }
-    try {
-      const getter = () => {
-        const r = initGlobals()
-        if (domBusy) {
-          // Mid-build re-entrancy: the global may not be installed yet.
-          // Serve it straight from the window object (undefined when the
-          // Window constructor itself triggered this, pre-assignment).
-          if (key === 'document') {
-            return r.document
-          }
-          const w = r.window
-          return w ? w[key] : undefined
+    lazyArmed = true;
+    if (process.env.MAGIC_TEST_EAGER_DOM === '1') {
+        initGlobals();
+        return;
+    }
+    installTimerWrappers();
+    for (const key of LAZY_DOM_KEYS) {
+        if (NODE_OWNED_DOM_KEYS.has(key)) {
+            continue; // Node owns it: arming would trigger its lazy-builtin load
         }
-        // Post-build: the install replaced this accessor with a data
-        // property for every key it installs. Read through the descriptor
-        // so keys the install does NOT define (e.g. a key that Node lacks
-        // and the install omits) never re-enter this getter.
-        const desc = Object.getOwnPropertyDescriptor(globalThis, key)
-        if (desc && !desc.get) {
-          return desc.value
-        }
-        // No data value installed for this key: fall back to the window's
-        // own member (happy-dom defines the corresponding API on Window).
-        const w = r.window
-        return w ? w[key] : undefined
-      }
-      Object.defineProperty(globalThis, key, {
-        configurable: true,
-        enumerable: true,
-        get: getter,
-        set(value) {
-          if (window) {
-            // Post-build write: force-replace our own accessor (the build
-            // did not install this key, so it is still armed) with a data
-            // property. Keys the build did install are data properties
-            // already; redefining them is equivalent to plain assignment.
+        try {
+            const getter = () => {
+                const r = initGlobals();
+                if (domBusy) {
+                    // Mid-build re-entrancy: the global may not be installed yet.
+                    // Serve it straight from the window object (undefined when the
+                    // Window constructor itself triggered this, pre-assignment).
+                    if (key === 'document') {
+                        return r.document;
+                    }
+                    const w = r.window;
+                    return w ? w[key] : undefined;
+                }
+                // Post-build: the install replaced this accessor with a data
+                // property for every key it installs. Read through the descriptor
+                // so keys the install does NOT define (e.g. a key that Node lacks
+                // and the install omits) never re-enter this getter.
+                const desc = Object.getOwnPropertyDescriptor(globalThis, key);
+                if (desc && !desc.get) {
+                    return desc.value;
+                }
+                // No data value installed for this key: fall back to the window's
+                // own member (happy-dom defines the corresponding API on Window).
+                const w = r.window;
+                return w ? w[key] : undefined;
+            };
             Object.defineProperty(globalThis, key, {
-              configurable: true,
-              enumerable: true,
-              writable: true,
-              value,
-            })
-            return
-          }
-          pendingDomOverrides.set(key, value)
-        },
-      })
-    } catch {
-      // Not configurable in this environment: stays as-is (Node native)
-      // until the build redefines it.
-    }
-  }
-}
-export const initGlobals = () => {
-  if (domBusy) {
-    // Re-entrant call (a lazy getter fired from inside the build): report
-    // the current state instead of recursing. Callers treat undefined as
-    // "not ready yet".
-    return {
-      window: window,
-      document: document,
-    }
-  }
-  domBusy = true
-  try {
-    if (!window && !document) {
-      const existing = sharedWindow()
-      if (existing && existing.document) {
-        window = existing
-        document = existing.document
-      }
-    }
-    if (!window || !document) {
-      // happy-dom's BrowserWindow binds globalThis.setTimeout/clearTimeout/
-      // setInterval/clearInterval into its internal TIMER object at MODULE
-      // EVALUATION time. The tracked wrappers are installed by arming
-      // (before any window exists), so if they were in place during the
-      // module load, window.setTimeout would recurse forever:
-      // trackedSetTimeout -> window.setTimeout -> TIMER.setTimeout
-      // (= trackedSetTimeout) -> window.setTimeout -> ...
-      // Restore the captured natives for the module load + Window
-      // construction, then put the wrappers back. (The eager flow never
-      // hit this: there, the wrappers were installed after the window
-      // existed.) This also keeps happy-dom's environment probes (e.g.
-      // IS_NODE_JS_TIMEOUT_ENVIRONMENT, read from setTimeout.toString())
-      // seeing the same natives the eager flow saw.
-      const hadWrappers = hasTrackedTimerGlobals()
-      if (hadWrappers) {
-        g0.setTimeout = nativeTimers.setTimeout
-        g0.clearTimeout = nativeTimers.clearTimeout
-        g0.setInterval = nativeTimers.setInterval
-        g0.clearInterval = nativeTimers.clearInterval
-      }
-      try {
-        window = new (loadHappyDom().Window)({ url: 'http://localhost/' })
-      } finally {
-        if (hadWrappers) {
-          installTimerWrappers()
+                configurable: true,
+                enumerable: true,
+                get: getter,
+                set(value) {
+                    if (window) {
+                        // Post-build write: force-replace our own accessor (the build
+                        // did not install this key, so it is still armed) with a data
+                        // property. Keys the build did install are data properties
+                        // already; redefining them is equivalent to plain assignment.
+                        Object.defineProperty(globalThis, key, {
+                            configurable: true,
+                            enumerable: true,
+                            writable: true,
+                            value,
+                        });
+                        return;
+                    }
+                    pendingDomOverrides.set(key, value);
+                },
+            });
         }
-      }
-      setSharedWindow(window)
-      document = window.document
-      installDomGlobals(window)
-    } else {
-      setSharedWindow(window)
-      reinstallEventGlobals(window)
+        catch {
+            // Not configurable in this environment: stays as-is (Node native)
+            // until the build redefines it.
+        }
     }
-  } finally {
-    domBusy = false
-  }
-  return {
-    window: window,
-    document: document,
-  }
-}
+};
+export const initGlobals = () => {
+    if (domBusy) {
+        // Re-entrant call (a lazy getter fired from inside the build): report
+        // the current state instead of recursing. Callers treat undefined as
+        // "not ready yet".
+        return {
+            window: window,
+            document: document,
+        };
+    }
+    domBusy = true;
+    try {
+        if (!window && !document) {
+            const existing = sharedWindow();
+            if (existing && existing.document) {
+                window = existing;
+                document = existing.document;
+            }
+        }
+        if (!window || !document) {
+            // happy-dom's BrowserWindow binds globalThis.setTimeout/clearTimeout/
+            // setInterval/clearInterval into its internal TIMER object at MODULE
+            // EVALUATION time. The tracked wrappers are installed by arming
+            // (before any window exists), so if they were in place during the
+            // module load, window.setTimeout would recurse forever:
+            // trackedSetTimeout -> window.setTimeout -> TIMER.setTimeout
+            // (= trackedSetTimeout) -> window.setTimeout -> ...
+            // Restore the captured natives for the module load + Window
+            // construction, then put the wrappers back. (The eager flow never
+            // hit this: there, the wrappers were installed after the window
+            // existed.) This also keeps happy-dom's environment probes (e.g.
+            // IS_NODE_JS_TIMEOUT_ENVIRONMENT, read from setTimeout.toString())
+            // seeing the same natives the eager flow saw.
+            const hadWrappers = hasTrackedTimerGlobals();
+            if (hadWrappers) {
+                g0.setTimeout = nativeTimers.setTimeout;
+                g0.clearTimeout = nativeTimers.clearTimeout;
+                g0.setInterval = nativeTimers.setInterval;
+                g0.clearInterval = nativeTimers.clearInterval;
+            }
+            try {
+                window = new (loadHappyDom().Window)({ url: 'http://localhost/' });
+            }
+            finally {
+                if (hadWrappers) {
+                    installTimerWrappers();
+                }
+            }
+            setSharedWindow(window);
+            document = window.document;
+            installDomGlobals(window);
+        }
+        else {
+            setSharedWindow(window);
+            reinstallEventGlobals(window);
+        }
+    }
+    finally {
+        domBusy = false;
+    }
+    return {
+        window: window,
+        document: document,
+    };
+};
 //# sourceMappingURL=globals.js.map

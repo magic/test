@@ -1,71 +1,60 @@
 #!/usr/bin/env node
-import os from 'node:os'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-import cli from '@magic/cli'
-import fs from '@magic/fs'
-import log from '@magic/log'
-import is from '@magic/types'
-
-import * as stats from '../lib/stats/index.js'
-import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
-import {
-  describeSystem,
-  getMaxOldSpaceMb,
-  getPressureSample,
-  getSystem,
-  pressureVerdict,
-  shouldDescribeSystem,
-} from '../lib/system/index.js'
-import { getEffectiveWorkerLimit } from '../lib/workerPool.js'
-import { abort } from '../run.js'
-import { isolation } from '../run/isolation.js'
-const cwd = process.cwd()
-let childProcess = null
-let shutdownInProgress = false
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cli from '@magic/cli';
+import fs from '@magic/fs';
+import log from '@magic/log';
+import is from '@magic/types';
+import * as stats from '../lib/stats/index.js';
+import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js';
+import { describeSystem, getMaxOldSpaceMb, getPressureSample, getSystem, pressureVerdict, shouldDescribeSystem, } from '../lib/system/index.js';
+import { getEffectiveWorkerLimit } from '../lib/workerPool.js';
+import { abort } from '../run.js';
+import { isolation } from '../run/isolation.js';
+const cwd = process.cwd();
+let childProcess = null;
+let shutdownInProgress = false;
 const res = cli({
-  options: [
-    ['--verbose', '--loud', '--l', '-l'],
-    ['--include', '--inc', '--i', '-i'],
-    ['--exclude', '--e', '-e'],
-    ['--filter', '--files', '--f', '-f'],
-    ['--shards', '--shard-count'],
-    ['--shard-id'],
-    ['--error-length'],
-    ['--timeout', '--to', '-t'],
-    ['--slow', '--timing', '-s'],
-    ['--workers', '--w', '-w'],
-    ['--nice'],
-    ['--production', '--prod', '--p', '-p'],
-    ['--native'],
-  ],
-  // env: [[['--production', '--prod', '--p', '-p'], 'NODE_ENV', 'production']],
-  help: {
-    name: '@magic/test t',
-    options: {
-      '--help': 'this help text',
-      '--verbose': 'more output',
-      '--include': 'files to include in coverage',
-      '--exclude': 'files to exclude from coverage and .d.ts type tests',
-      '--filter':
-        'run only tests in the given test/ file(s) and/or dir(s), repeatable (aliases: --files, -f)',
-      '--shards': 'total number of shards',
-      '--shard-id': 'shard id (0-indexed)',
-      '--error-length': 'max length for error strings (default 70, 0 = no limit)',
-      '--timeout': 'test timeout in ms (default: 30000)',
-      '--slow': 'show slowest tests (alias: --timing, -s)',
-      '--timing': 'show slowest tests (alias: --slow, -s)',
-      '--workers': 'max parallel workers (default: auto, env: MAGIC_TEST_WORKERS)',
-      '--nice':
-        'CPU nice value 0-19 for the test process (default 10 on macOS/Linux: keeps the machine responsive; 0 = no throttling, env: MAGIC_TEST_NICE)',
-      '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
-    },
-    header: `
+    options: [
+        ['--verbose', '--loud', '--l', '-l'],
+        ['--include', '--inc', '--i', '-i'],
+        ['--exclude', '--e', '-e'],
+        ['--filter', '--files', '--f', '-f'],
+        ['--shards', '--shard-count'],
+        ['--shard-id'],
+        ['--error-length'],
+        ['--timeout', '--to', '-t'],
+        ['--slow', '--timing', '-s'],
+        ['--workers', '--w', '-w'],
+        ['--nice'],
+        ['--production', '--prod', '--p', '-p'],
+        ['--native'],
+    ],
+    // env: [[['--production', '--prod', '--p', '-p'], 'NODE_ENV', 'production']],
+    help: {
+        name: '@magic/test t',
+        options: {
+            '--help': 'this help text',
+            '--verbose': 'more output',
+            '--include': 'files to include in coverage',
+            '--exclude': 'files to exclude from coverage and .d.ts type tests',
+            '--filter': 'run only tests in the given test/ file(s) and/or dir(s), repeatable (aliases: --files, -f)',
+            '--shards': 'total number of shards',
+            '--shard-id': 'shard id (0-indexed)',
+            '--error-length': 'max length for error strings (default 70, 0 = no limit)',
+            '--timeout': 'test timeout in ms (default: 30000)',
+            '--slow': 'show slowest tests (alias: --timing, -s)',
+            '--timing': 'show slowest tests (alias: --slow, -s)',
+            '--workers': 'max parallel workers (default: auto, env: MAGIC_TEST_WORKERS)',
+            '--nice': 'CPU nice value 0-19 for the test process (default 10 on macOS/Linux: keeps the machine responsive; 0 = no throttling, env: MAGIC_TEST_NICE)',
+            '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
+        },
+        header: `
 simple unit testing. runs all tests found in {cwd}/test/
 see https://github.com/magic/test for info
 `.trim(),
-    example: `
+        example: `
 Usage:
 t -p => run tests without coverage
 t    => run tests with coverage
@@ -88,8 +77,8 @@ npm example:
 # prefix with -- to pass them through, or bake them into a script:
 npm run test -- -f test/lib/caches
 `.trim(),
-  },
-})
+    },
+});
 /**
  * Normalize + validate --filter paths against cwd. Throws on the first
  * invalid path (the CLI logs the message and exits 1).
@@ -99,30 +88,28 @@ npm run test -- -f test/lib/caches
  * - file paths must be .ts/.js/.mjs (not .d.ts)
  */
 export const normalizeFilterPaths = async (values, cwd) => {
-  const testDir = path.join(cwd, 'test')
-  return await Promise.all(
-    values.map(async f => {
-      const abs = path.isAbsolute(f) ? path.resolve(f) : path.resolve(cwd, f)
-      const absExists = await fs.exists(abs)
-      if (!absExists) {
-        throw new Error(`--filter path does not exist: ${f}`)
-      }
-      if (abs !== testDir && !abs.startsWith(testDir + path.sep)) {
-        throw new Error(`--filter path must be inside test/: ${f}`)
-      }
-      const absStat = await fs.stat(abs)
-      if (absStat.isFile()) {
-        if (abs.endsWith('.d.ts')) {
-          throw new Error(`--filter does not support .d.ts files: ${f}`)
+    const testDir = path.join(cwd, 'test');
+    return await Promise.all(values.map(async (f) => {
+        const abs = path.isAbsolute(f) ? path.resolve(f) : path.resolve(cwd, f);
+        const absExists = await fs.exists(abs);
+        if (!absExists) {
+            throw new Error(`--filter path does not exist: ${f}`);
         }
-        if (!/\.(ts|js|mjs)$/.test(abs)) {
-          throw new Error(`--filter file must be .ts, .js or .mjs: ${f}`)
+        if (abs !== testDir && !abs.startsWith(testDir + path.sep)) {
+            throw new Error(`--filter path must be inside test/: ${f}`);
         }
-      }
-      return abs
-    }),
-  )
-}
+        const absStat = await fs.stat(abs);
+        if (absStat.isFile()) {
+            if (abs.endsWith('.d.ts')) {
+                throw new Error(`--filter does not support .d.ts files: ${f}`);
+            }
+            if (!/\.(ts|js|mjs)$/.test(abs)) {
+                throw new Error(`--filter file must be .ts, .js or .mjs: ${f}`);
+            }
+        }
+        return abs;
+    }));
+};
 /**
  * Effective CPU nice value for the unit.js child process: --nice flag /
  * MAGIC_TEST_NICE env, else 10. POSIX only - Node has no priority API and
@@ -130,15 +117,15 @@ export const normalizeFilterPaths = async (values, cwd) => {
  * wrapWithNice).
  */
 export const getEffectiveNice = () => {
-  const raw = process.env.MAGIC_TEST_NICE
-  if (raw !== undefined) {
-    const parsed = Number(raw)
-    if (!Number.isNaN(parsed)) {
-      return Math.min(19, Math.max(0, Math.floor(parsed)))
+    const raw = process.env.MAGIC_TEST_NICE;
+    if (raw !== undefined) {
+        const parsed = Number(raw);
+        if (!Number.isNaN(parsed)) {
+            return Math.min(19, Math.max(0, Math.floor(parsed)));
+        }
     }
-  }
-  return 10
-}
+    return 10;
+};
 /**
  * Whether the suite should yield CPU to other work: when the machine is
  * already busy (1-min load average above half the core count) the test run
@@ -149,7 +136,7 @@ export const getEffectiveNice = () => {
  * os.availableParallelism() reports the host's cores, which makes an idle
  * 1-CPU container look like a 32-core machine.
  */
-export const shouldYieldCpu = (load1, cores) => load1 > cores / 2
+export const shouldYieldCpu = (load1, cores) => load1 > cores / 2;
 /**
  * Whether wall-clock budgets should be raised for this machine.
  *
@@ -162,10 +149,9 @@ export const shouldYieldCpu = (load1, cores) => load1 > cores / 2
  *    average does not).
  * Pure helper, exported for testing.
  */
-export const isStarved = input =>
-  shouldYieldCpu(input.load1, input.cores) ||
-  (input.effectiveCpus !== undefined && input.effectiveCpus <= 2) ||
-  input.pressureHot === true
+export const isStarved = (input) => shouldYieldCpu(input.load1, input.cores) ||
+    (input.effectiveCpus !== undefined && input.effectiveCpus <= 2) ||
+    input.pressureHot === true;
 /**
  * Wall-clock budgets for the unit.js child, in ms. When the machine is busy or
  * resource-starved at spawn, starved work — file imports, test bodies, worker
@@ -176,21 +162,18 @@ export const isStarved = input =>
  * Pure helper, exported for testing.
  */
 const busyBudgetMs = (starved, envValue, busyMs) => {
-  if (envValue !== undefined && envValue !== '') {
-    return envValue
-  }
-  return starved ? busyMs : undefined
-}
+    if (envValue !== undefined && envValue !== '') {
+        return envValue;
+    }
+    return starved ? busyMs : undefined;
+};
 /** Per-file discovery/import budget: stock 30 s → 120 s when starved. */
-export const discoveryTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) =>
-  busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '120000')
+export const discoveryTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) => busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '120000');
 /** Per-test budget: stock 30 s → 300 s when starved. */
-export const testTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) =>
-  busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '300000')
+export const testTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) => busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '300000');
 /** Worker round-trip backstop: stock 120 s → 600 s when starved (a batch of
  * starved tests may legitimately outlast the per-test budget). */
-export const workerTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) =>
-  busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '600000')
+export const workerTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureHot) => busyBudgetMs(isStarved({ load1, cores, effectiveCpus, pressureHot }), envValue, '600000');
 /**
  * Wrap the runner command in `nice -n <value>` on POSIX so the whole test
  * process tree (main thread, worker threads, tsc type-checks, prewarm) runs
@@ -198,11 +181,11 @@ export const workerTimeoutMs = (load1, cores, envValue, effectiveCpus, pressureH
  * on Windows. Pure helper, exported for testing.
  */
 export const wrapWithNice = (command, nice) => {
-  if (nice <= 0 || process.platform === 'win32') {
-    return command
-  }
-  return { ...command, cmd: 'nice', argv: ['-n', String(nice), command.cmd, ...command.argv] }
-}
+    if (nice <= 0 || process.platform === 'win32') {
+        return command;
+    }
+    return { ...command, cmd: 'nice', argv: ['-n', String(nice), command.cmd, ...command.argv] };
+};
 /**
  * Build the child command for the unit.js runner:
  *   prod:     node unit.js (no coverage)
@@ -211,270 +194,245 @@ export const wrapWithNice = (command, nice) => {
  *
  * Pure helper, exported for testing.
  */
-export const buildUnitCommand = ({ isProd, cwd, name, include, exclude, native = false }) => {
-  let binPath = path.join(cwd, 'node_modules', '@magic', 'test', 'dist', 'bin')
-  if (name === '@magic/test') {
-    binPath = path.join(cwd, 'dist', 'bin')
-  }
-  const binFile = path.join(binPath, native ? 'node-test-runner.js' : 'unit.js')
-  const runnerArgv = native ? ['--test', binFile] : [binFile]
-  if (isProd) {
-    return { cmd: 'node', argv: runnerArgv, coverage: null }
-  }
-  const excludes = (exclude ?? ['test']).map(String)
-  // Always exclude declaration files from coverage. A bare `.d.ts` glob would
-  // only match a literal hidden file named `.d.ts`, so use `**/*.d.ts` to
-  // match declaration files at any depth.
-  const DTS_EXCLUDE = '**/*.d.ts'
-  if (!excludes.includes(DTS_EXCLUDE)) {
-    excludes.push(DTS_EXCLUDE)
-  }
-  const reportsDir = path.join(cwd, 'coverage')
-  return {
-    cmd: 'node',
-    argv: runnerArgv,
-    coverage: {
-      tempDir: path.join(reportsDir, 'tmp'),
-      reportsDir,
-      include: include.map(String),
-      exclude: excludes,
-      extensions: ['.js', '.mjs', '.ts', '.svelte'],
-      all: true,
-      excludeAfterRemap: true,
-    },
-  }
-}
+export const buildUnitCommand = ({ isProd, cwd, name, include, exclude, native = false, }) => {
+    let binPath = path.join(cwd, 'node_modules', '@magic', 'test', 'dist', 'bin');
+    if (name === '@magic/test') {
+        binPath = path.join(cwd, 'dist', 'bin');
+    }
+    const binFile = path.join(binPath, native ? 'node-test-runner.js' : 'unit.js');
+    const runnerArgv = native ? ['--test', binFile] : [binFile];
+    if (isProd) {
+        return { cmd: 'node', argv: runnerArgv, coverage: null };
+    }
+    const excludes = (exclude ?? ['test']).map(String);
+    // Always exclude declaration files from coverage. A bare `.d.ts` glob would
+    // only match a literal hidden file named `.d.ts`, so use `**/*.d.ts` to
+    // match declaration files at any depth.
+    const DTS_EXCLUDE = '**/*.d.ts';
+    if (!excludes.includes(DTS_EXCLUDE)) {
+        excludes.push(DTS_EXCLUDE);
+    }
+    const reportsDir = path.join(cwd, 'coverage');
+    return {
+        cmd: 'node',
+        argv: runnerArgv,
+        coverage: {
+            tempDir: path.join(reportsDir, 'tmp'),
+            reportsDir,
+            include: include.map(String),
+            exclude: excludes,
+            extensions: ['.js', '.mjs', '.ts', '.svelte'],
+            all: true,
+            excludeAfterRemap: true,
+        },
+    };
+};
 const run = async () => {
-  const pkgPath = path.join(cwd, 'package.json')
-  const content = await fs.readFile(pkgPath, 'utf-8')
-  const { name, version } = JSON.parse(content)
-  log(`### ${log.color('green', 'Testing package:')} ${name}@${version}\n`)
-  const isProd = res.args.production
-  if (isProd) {
-    process.env.MAGIC_TEST_ENV = 'production'
-  }
-  const includeArgs = res.args.include || ['src']
-  const userExclude = res.args.exclude
-  const { shards, shardId, errorLength, timeout, workers, nice } = res.args
-  const include = (is.array(includeArgs) ? includeArgs : [includeArgs]).map(String)
-  const exclude = userExclude
-    ? (is.array(userExclude) ? userExclude : [userExclude]).map(String)
-    : null
-  // --filter: restrict the run to specific test files/dirs. Validate up front
-  // so the user gets a clear error instead of a silent empty run.
-  const filterArgs = res.args.filter
-  if (filterArgs) {
-    if (res.args.native) {
-      log.error('--filter is not supported with --native')
-      process.exit(1)
+    const pkgPath = path.join(cwd, 'package.json');
+    const content = await fs.readFile(pkgPath, 'utf-8');
+    const { name, version } = JSON.parse(content);
+    log(`### ${log.color('green', 'Testing package:')} ${name}@${version}\n`);
+    const isProd = res.args.production;
+    if (isProd) {
+        process.env.MAGIC_TEST_ENV = 'production';
     }
-    const filterValues = (is.array(filterArgs) ? filterArgs : [filterArgs]).map(String)
-    try {
-      const paths = await normalizeFilterPaths(filterValues, cwd)
-      process.env.MAGIC_TEST_PATHS = JSON.stringify(paths)
-    } catch (e) {
-      log.error(is.error(e) ? e.message : String(e))
-      process.exit(1)
+    const includeArgs = res.args.include || ['src'];
+    const userExclude = res.args.exclude;
+    const { shards, shardId, errorLength, timeout, workers, nice } = res.args;
+    const include = (is.array(includeArgs) ? includeArgs : [includeArgs]).map(String);
+    const exclude = userExclude
+        ? (is.array(userExclude) ? userExclude : [userExclude]).map(String)
+        : null;
+    // --filter: restrict the run to specific test files/dirs. Validate up front
+    // so the user gets a clear error instead of a silent empty run.
+    const filterArgs = res.args.filter;
+    if (filterArgs) {
+        if (res.args.native) {
+            log.error('--filter is not supported with --native');
+            process.exit(1);
+        }
+        const filterValues = (is.array(filterArgs) ? filterArgs : [filterArgs]).map(String);
+        try {
+            const paths = await normalizeFilterPaths(filterValues, cwd);
+            process.env.MAGIC_TEST_PATHS = JSON.stringify(paths);
+        }
+        catch (e) {
+            log.error(is.error(e) ? e.message : String(e));
+            process.exit(1);
+        }
     }
-  }
-  // Forward verbose to the child process via env (argv is not inherited)
-  if (res.args.verbose) {
-    process.env.MAGIC_TEST_VERBOSE = '1'
-  }
-  if (res.args.slow || res.args.timing) {
-    process.env.MAGIC_TEST_TIMING = '1'
-  }
-  // Set env vars (read by the unit.js child process and the worker pool)
-  if (shards) {
-    process.env.MAGIC_TEST_SHARDING_SHARDS = String(shards)
-  }
-  if (shardId) {
-    process.env.MAGIC_TEST_SHARDING_ID = String(shardId)
-  }
-  if (errorLength !== undefined) {
-    process.env.MAGIC_TEST_ERROR_LENGTH = String(errorLength)
-  }
-  if (timeout !== undefined) {
-    process.env.MAGIC_TEST_TIMEOUT = String(timeout)
-  }
-  if (workers !== undefined) {
-    process.env.MAGIC_TEST_WORKERS = String(workers)
-  }
-  if (nice !== undefined) {
-    process.env.MAGIC_TEST_NICE = String(nice)
-  }
-  // Forward --exclude so the unit runner can exclude the same files/dirs from
-  // the auto-generated .d.ts type-check suites (only user-passed excludes;
-  // the coverage-only 'test' default is already covered by SKIP_DIRS).
-  if (exclude) {
-    process.env.MAGIC_TEST_EXCLUDE = JSON.stringify(exclude)
-  }
-  // Enable Node.js source map capture for coverage remapping: Node caches
-  // the source map of every loaded script in the V8 coverage data, which
-  // the local coverage report uses to map dist/*.js back to src/*.ts.
-  const nodeOptions = (process.env.NODE_OPTIONS || '').split(' ').filter(Boolean)
-  if (!nodeOptions.some(o => o.startsWith('--enable-source-maps'))) {
-    nodeOptions.push('--enable-source-maps')
-  }
-  // Detect what this machine ACTUALLY has before sizing anything: inside a
-  // container os.loadavg()/availableParallelism() report the host, so every
-  // auto-tuned knob below would otherwise be sized for a machine that does not
-  // exist (see lib/system).
-  const sys = getSystem()
-  const cores = sys.cpus.effective
-  const pressureSample = getPressureSample()
-  const pressureHot = pressureVerdict(pressureSample).hot
-  // Heap guard: Node derives its default old-space limit from os.totalmem()
-  // (the HOST total), so in a small container V8 grows toward several GiB and
-  // the kernel OOM-kills the job (exit 137, no stack, no report) before Node
-  // can throw. Sizing the heap from the cgroup limit turns that into a
-  // catchable "JavaScript heap out of memory". Never raises the default.
-  const isolates = Math.max(1, getEffectiveWorkerLimit() + 1)
-  const maxOldSpaceMb = getMaxOldSpaceMb(isolates)
-  if (maxOldSpaceMb !== undefined && !nodeOptions.some(o => o.startsWith('--max-old-space-size'))) {
-    nodeOptions.push(`--max-old-space-size=${maxOldSpaceMb}`)
-  }
-  // libuv thread pool (fs/dns/zlib). Deliberately NOT auto-derived: it is fixed
-  // at 4 by default, changing it trades IO parallelism against CPU, and no
-  // symptom has justified a guess. Pass-through for anyone who measured it.
-  const threadPool = process.env.MAGIC_TEST_THREADPOOL_SIZE
-  if (threadPool && !process.env.UV_THREADPOOL_SIZE) {
-    process.env.UV_THREADPOOL_SIZE = threadPool
-  }
-  process.env.NODE_OPTIONS = nodeOptions.join(' ')
-  // Persistent V8 compile cache for the child + all of its worker threads:
-  // every isolated test worker re-imports the runner graph (ESM) and
-  // re-requires happy-dom (611 CJS files) from scratch; the compile cache
-  // stores compiled bytecode so those repeated loads skip parse+compile.
-  // Project-local so it survives across runs but dies with node_modules.
-  // An explicit user value always wins; Node degrades gracefully (no
-  // cache, no error) when the directory is not writable.
-  if (!process.env.NODE_COMPILE_CACHE) {
-    process.env.NODE_COMPILE_CACHE = path.join(
-      cwd,
-      'node_modules',
-      '.cache',
-      'magic-test-node-compile',
-    )
-  }
-  const niceValue = getEffectiveNice()
-  const [load1Raw] = os.loadavg()
-  const load1 = load1Raw ?? 0
-  // CI runs on dedicated machines with no interactive work to yield to: nice
-  // there is pure loss. An explicit --nice/MAGIC_TEST_NICE always wins.
-  const yieldCpu = niceValue > 0 && shouldYieldCpu(load1, cores) && !process.env.CI
-  // Wall-clock budgets (discovery/import, per-test, worker round-trip) are
-  // bumped independently of the nice decision: on a busy or resource-starved
-  // machine (tiny container, throttled container) starved work can exceed the
-  // stock budgets. An explicit env value (or --timeout for the per-test
-  // budget) wins.
-  const discoveryTimeout = discoveryTimeoutMs(
-    load1,
-    cores,
-    process.env.MAGIC_TEST_DISCOVERY_TIMEOUT,
-    sys.cpus.effective,
-    pressureHot,
-  )
-  if (discoveryTimeout) {
-    process.env.MAGIC_TEST_DISCOVERY_TIMEOUT = discoveryTimeout
-  }
-  const testTimeout = testTimeoutMs(
-    load1,
-    cores,
-    process.env.MAGIC_TEST_TIMEOUT,
-    sys.cpus.effective,
-    pressureHot,
-  )
-  if (testTimeout) {
-    process.env.MAGIC_TEST_TIMEOUT = testTimeout
-  }
-  const workerTimeout = workerTimeoutMs(
-    load1,
-    cores,
-    process.env.MAGIC_TEST_WORKER_TIMEOUT_MS,
-    sys.cpus.effective,
-    pressureHot,
-  )
-  if (workerTimeout) {
-    process.env.MAGIC_TEST_WORKER_TIMEOUT_MS = workerTimeout
-  }
-  if (shouldDescribeSystem()) {
-    log(
-      `${describeSystem()} · budgets: discovery ${process.env.MAGIC_TEST_DISCOVERY_TIMEOUT ?? '30000'}ms, ` +
-        `test ${process.env.MAGIC_TEST_TIMEOUT ?? '30000'}ms, workers ${getEffectiveWorkerLimit()}` +
-        (maxOldSpaceMb ? `, heap ${maxOldSpaceMb}MiB` : ''),
-    )
-  }
-  const { cmd, argv, coverage } = wrapWithNice(
-    buildUnitCommand({
-      isProd,
-      cwd,
-      name,
-      include,
-      exclude,
-      native: res.args.native,
-    }),
-    yieldCpu ? niceValue : 0,
-  )
-  // prepare the V8 coverage temp directory (c8 used to do this for us)
-  // resultsFile: the unit.js child writes the run summary there so it can be
-  // printed AFTER the coverage report. Not set for `t --native`: the native
-  // runner keeps node --test's own summary, and its test files can spawn
-  // unit.js children (test/workerDeath.ts) that would clobber the file.
-  let spawnEnv = process.env
-  let resultsFile = null
-  if (coverage) {
-    await fs.rmrf(coverage.tempDir)
-    await fs.mkdirp(coverage.tempDir)
-    if (!res.args.native) {
-      resultsFile = path.join(coverage.tempDir, 'results.json')
+    // Forward verbose to the child process via env (argv is not inherited)
+    if (res.args.verbose) {
+        process.env.MAGIC_TEST_VERBOSE = '1';
     }
-    spawnEnv = {
-      ...process.env,
-      NODE_V8_COVERAGE: coverage.tempDir,
-      ...(resultsFile ? { [RESULTS_FILE_ENV]: resultsFile } : {}),
+    if (res.args.slow || res.args.timing) {
+        process.env.MAGIC_TEST_TIMING = '1';
     }
-  }
-  // detached: the child becomes the leader of its own process group (POSIX),
-  // so the shutdown handlers below can signal the child and all of its
-  // descendants with process.kill(-child.pid). Without it the child shares
-  // our group and is not a leader, making kill(-child.pid) fail with ESRCH.
-  childProcess = await cli.spawn(cmd, argv, { env: spawnEnv, detached: true })
-  // Wait for the child and adopt its exit code. Without ref() the parent
-  // exits immediately after spawn and reports 0 no matter what unit.js did.
-  childProcess.ref()
-  childProcess.on('exit', async (code, signal) => {
-    if (code === null && signal) {
-      process.exitCode = 1
-    } else if (code !== null && code !== 0) {
-      process.exitCode = code
+    // Set env vars (read by the unit.js child process and the worker pool)
+    if (shards) {
+        process.env.MAGIC_TEST_SHARDING_SHARDS = String(shards);
     }
+    if (shardId) {
+        process.env.MAGIC_TEST_SHARDING_ID = String(shardId);
+    }
+    if (errorLength !== undefined) {
+        process.env.MAGIC_TEST_ERROR_LENGTH = String(errorLength);
+    }
+    if (timeout !== undefined) {
+        process.env.MAGIC_TEST_TIMEOUT = String(timeout);
+    }
+    if (workers !== undefined) {
+        process.env.MAGIC_TEST_WORKERS = String(workers);
+    }
+    if (nice !== undefined) {
+        process.env.MAGIC_TEST_NICE = String(nice);
+    }
+    // Forward --exclude so the unit runner can exclude the same files/dirs from
+    // the auto-generated .d.ts type-check suites (only user-passed excludes;
+    // the coverage-only 'test' default is already covered by SKIP_DIRS).
+    if (exclude) {
+        process.env.MAGIC_TEST_EXCLUDE = JSON.stringify(exclude);
+    }
+    // Enable Node.js source map capture for coverage remapping: Node caches
+    // the source map of every loaded script in the V8 coverage data, which
+    // the local coverage report uses to map dist/*.js back to src/*.ts.
+    const nodeOptions = (process.env.NODE_OPTIONS || '').split(' ').filter(Boolean);
+    if (!nodeOptions.some(o => o.startsWith('--enable-source-maps'))) {
+        nodeOptions.push('--enable-source-maps');
+    }
+    // Detect what this machine ACTUALLY has before sizing anything: inside a
+    // container os.loadavg()/availableParallelism() report the host, so every
+    // auto-tuned knob below would otherwise be sized for a machine that does not
+    // exist (see lib/system).
+    const sys = getSystem();
+    const cores = sys.cpus.effective;
+    const pressureSample = getPressureSample();
+    const pressureHot = pressureVerdict(pressureSample).hot;
+    // Heap guard: Node derives its default old-space limit from os.totalmem()
+    // (the HOST total), so in a small container V8 grows toward several GiB and
+    // the kernel OOM-kills the job (exit 137, no stack, no report) before Node
+    // can throw. Sizing the heap from the cgroup limit turns that into a
+    // catchable "JavaScript heap out of memory". Never raises the default.
+    const isolates = Math.max(1, getEffectiveWorkerLimit() + 1);
+    const maxOldSpaceMb = getMaxOldSpaceMb(isolates);
+    if (maxOldSpaceMb !== undefined && !nodeOptions.some(o => o.startsWith('--max-old-space-size'))) {
+        nodeOptions.push(`--max-old-space-size=${maxOldSpaceMb}`);
+    }
+    // libuv thread pool (fs/dns/zlib). Deliberately NOT auto-derived: it is fixed
+    // at 4 by default, changing it trades IO parallelism against CPU, and no
+    // symptom has justified a guess. Pass-through for anyone who measured it.
+    const threadPool = process.env.MAGIC_TEST_THREADPOOL_SIZE;
+    if (threadPool && !process.env.UV_THREADPOOL_SIZE) {
+        process.env.UV_THREADPOOL_SIZE = threadPool;
+    }
+    process.env.NODE_OPTIONS = nodeOptions.join(' ');
+    // Persistent V8 compile cache for the child + all of its worker threads:
+    // every isolated test worker re-imports the runner graph (ESM) and
+    // re-requires happy-dom (611 CJS files) from scratch; the compile cache
+    // stores compiled bytecode so those repeated loads skip parse+compile.
+    // Project-local so it survives across runs but dies with node_modules.
+    // An explicit user value always wins; Node degrades gracefully (no
+    // cache, no error) when the directory is not writable.
+    if (!process.env.NODE_COMPILE_CACHE) {
+        process.env.NODE_COMPILE_CACHE = path.join(cwd, 'node_modules', '.cache', 'magic-test-node-compile');
+    }
+    const niceValue = getEffectiveNice();
+    const [load1Raw] = os.loadavg();
+    const load1 = load1Raw ?? 0;
+    // CI runs on dedicated machines with no interactive work to yield to: nice
+    // there is pure loss. An explicit --nice/MAGIC_TEST_NICE always wins.
+    const yieldCpu = niceValue > 0 && shouldYieldCpu(load1, cores) && !process.env.CI;
+    // Wall-clock budgets (discovery/import, per-test, worker round-trip) are
+    // bumped independently of the nice decision: on a busy or resource-starved
+    // machine (tiny container, throttled container) starved work can exceed the
+    // stock budgets. An explicit env value (or --timeout for the per-test
+    // budget) wins.
+    const discoveryTimeout = discoveryTimeoutMs(load1, cores, process.env.MAGIC_TEST_DISCOVERY_TIMEOUT, sys.cpus.effective, pressureHot);
+    if (discoveryTimeout) {
+        process.env.MAGIC_TEST_DISCOVERY_TIMEOUT = discoveryTimeout;
+    }
+    const testTimeout = testTimeoutMs(load1, cores, process.env.MAGIC_TEST_TIMEOUT, sys.cpus.effective, pressureHot);
+    if (testTimeout) {
+        process.env.MAGIC_TEST_TIMEOUT = testTimeout;
+    }
+    const workerTimeout = workerTimeoutMs(load1, cores, process.env.MAGIC_TEST_WORKER_TIMEOUT_MS, sys.cpus.effective, pressureHot);
+    if (workerTimeout) {
+        process.env.MAGIC_TEST_WORKER_TIMEOUT_MS = workerTimeout;
+    }
+    if (shouldDescribeSystem()) {
+        log(`${describeSystem()} · budgets: discovery ${process.env.MAGIC_TEST_DISCOVERY_TIMEOUT ?? '30000'}ms, ` +
+            `test ${process.env.MAGIC_TEST_TIMEOUT ?? '30000'}ms, workers ${getEffectiveWorkerLimit()}` +
+            (maxOldSpaceMb ? `, heap ${maxOldSpaceMb}MiB` : ''));
+    }
+    const { cmd, argv, coverage } = wrapWithNice(buildUnitCommand({
+        isProd,
+        cwd,
+        name,
+        include,
+        exclude,
+        native: res.args.native,
+    }), yieldCpu ? niceValue : 0);
+    // prepare the V8 coverage temp directory (c8 used to do this for us)
+    // resultsFile: the unit.js child writes the run summary there so it can be
+    // printed AFTER the coverage report. Not set for `t --native`: the native
+    // runner keeps node --test's own summary, and its test files can spawn
+    // unit.js children (test/workerDeath.ts) that would clobber the file.
+    let spawnEnv = process.env;
+    let resultsFile = null;
     if (coverage) {
-      try {
-        await stats.coverage({
-          tempDir: coverage.tempDir,
-          cwd,
-          include: coverage.include,
-          exclude: coverage.exclude,
-          extensions: coverage.extensions,
-          all: coverage.all,
-          excludeAfterRemap: coverage.excludeAfterRemap,
-        })
-      } catch (err) {
-        log.error(err)
-      }
-      // unit.js wrote the run summary to resultsFile; the native runner never
-      // does, so for `t --native` this silently no-ops
-      if (resultsFile) {
-        stats.summary(resultsFile)
-      }
+        await fs.rmrf(coverage.tempDir);
+        await fs.mkdirp(coverage.tempDir);
+        if (!res.args.native) {
+            resultsFile = path.join(coverage.tempDir, 'results.json');
+        }
+        spawnEnv = {
+            ...process.env,
+            NODE_V8_COVERAGE: coverage.tempDir,
+            ...(resultsFile ? { [RESULTS_FILE_ENV]: resultsFile } : {}),
+        };
     }
-  })
-  childProcess.on('error', err => {
-    log.error(err)
-    process.exitCode = 1
-  })
-}
+    // detached: the child becomes the leader of its own process group (POSIX),
+    // so the shutdown handlers below can signal the child and all of its
+    // descendants with process.kill(-child.pid). Without it the child shares
+    // our group and is not a leader, making kill(-child.pid) fail with ESRCH.
+    childProcess = await cli.spawn(cmd, argv, { env: spawnEnv, detached: true });
+    // Wait for the child and adopt its exit code. Without ref() the parent
+    // exits immediately after spawn and reports 0 no matter what unit.js did.
+    childProcess.ref();
+    childProcess.on('exit', async (code, signal) => {
+        if (code === null && signal) {
+            process.exitCode = 1;
+        }
+        else if (code !== null && code !== 0) {
+            process.exitCode = code;
+        }
+        if (coverage) {
+            try {
+                await stats.coverage({
+                    tempDir: coverage.tempDir,
+                    cwd,
+                    include: coverage.include,
+                    exclude: coverage.exclude,
+                    extensions: coverage.extensions,
+                    all: coverage.all,
+                    excludeAfterRemap: coverage.excludeAfterRemap,
+                });
+            }
+            catch (err) {
+                log.error(err);
+            }
+            // unit.js wrote the run summary to resultsFile; the native runner never
+            // does, so for `t --native` this silently no-ops
+            if (resultsFile) {
+                stats.summary(resultsFile);
+            }
+        }
+    });
+    childProcess.on('error', err => {
+        log.error(err);
+        process.exitCode = 1;
+    });
+};
 /**
  * Send a signal to the child runner and everything below it. The child is
  * spawned `detached`, so on POSIX it leads its own process group and
@@ -482,75 +440,79 @@ const run = async () => {
  * there are no process groups, so kill(-pid) fails and the fallback kills
  * the child directly (its own shutdown then cleans up its workers).
  */
-const signalChildTree = signal => {
-  if (!childProcess) {
-    return
-  }
-  const pid = childProcess.pid
-  childProcess = null
-  if (!pid) {
-    return
-  }
-  try {
-    process.kill(-pid, signal)
-  } catch {
-    // No process groups (Windows) or the group already gone: fall back to
-    // the child directly.
-    try {
-      process.kill(pid, signal)
-    } catch {
-      // child already gone
+const signalChildTree = (signal) => {
+    if (!childProcess) {
+        return;
     }
-  }
-}
+    const pid = childProcess.pid;
+    childProcess = null;
+    if (!pid) {
+        return;
+    }
+    try {
+        process.kill(-pid, signal);
+    }
+    catch {
+        // No process groups (Windows) or the group already gone: fall back to
+        // the child directly.
+        try {
+            process.kill(pid, signal);
+        }
+        catch {
+            // child already gone
+        }
+    }
+};
 const gracefulShutdown = async () => {
-  log.warn('Received shutdown signal, aborting tests...')
-  if (childProcess) {
-    signalChildTree('SIGTERM')
-  } else {
-    await isolation.terminateAllWorkers()
-    await abort()
-    process.exitCode = 1
-  }
-}
+    log.warn('Received shutdown signal, aborting tests...');
+    if (childProcess) {
+        signalChildTree('SIGTERM');
+    }
+    else {
+        await isolation.terminateAllWorkers();
+        await abort();
+        process.exitCode = 1;
+    }
+};
 const forceShutdown = async () => {
-  log.warn('Forcing shutdown...')
-  if (childProcess) {
-    signalChildTree('SIGKILL')
-  } else {
-    process.exitCode = 137
-  }
-}
+    log.warn('Forcing shutdown...');
+    if (childProcess) {
+        signalChildTree('SIGKILL');
+    }
+    else {
+        process.exitCode = 137;
+    }
+};
 const shutdown = async (force = false) => {
-  if (shutdownInProgress) {
-    return
-  }
-  shutdownInProgress = true
-  if (force) {
-    await forceShutdown()
-  } else {
-    await gracefulShutdown()
-    // Escalate if the child ignores SIGTERM. unref'd: once the child is
-    // gone there is no escalation left to do, and the timer must not keep
-    // the process alive (or overwrite the exit code) after a clean stop.
-    setTimeout(() => {
-      shutdown(true)
-    }, 5000).unref()
-  }
-}
+    if (shutdownInProgress) {
+        return;
+    }
+    shutdownInProgress = true;
+    if (force) {
+        await forceShutdown();
+    }
+    else {
+        await gracefulShutdown();
+        // Escalate if the child ignores SIGTERM. unref'd: once the child is
+        // gone there is no escalation left to do, and the timer must not keep
+        // the process alive (or overwrite the exit code) after a clean stop.
+        setTimeout(() => {
+            shutdown(true);
+        }, 5000).unref();
+    }
+};
 // Only run the CLI when executed directly (node dist/bin/t.js). Importing
 // this module (e.g. from tests) must not spawn the child runner or install
 // global signal handlers.
 // fs.realpath resolves symlinks so the check works when the bin is invoked
 // via a symlinked node_modules (e.g. pnpm, npm workspaces).
-const isMain =
-  process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url)
+const isMain = process.argv[1] && (await fs.realpath(process.argv[1])) === fileURLToPath(import.meta.url);
 if (isMain) {
-  run()
-  process
-    .on('SIGTERM', () => shutdown(false))
-    .on('SIGINT', () => shutdown(false))
-    .on('SIGHUP', () => shutdown(false))
+    run();
+    process
+        .on('SIGTERM', () => shutdown(false))
+        .on('SIGINT', () => shutdown(false))
+        .on('SIGHUP', () => shutdown(false));
 }
-export default { run, buildUnitCommand }
+export default { run, buildUnitCommand };
 //# sourceMappingURL=t.js.map

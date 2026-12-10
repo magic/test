@@ -1,1 +1,1 @@
-export declare const cachedTranspile: (code: string) => Promise<string>
+export declare const cachedTranspile: (code: string) => Promise<string>;

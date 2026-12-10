@@ -1,7 +1,6 @@
-import path from 'node:path'
-
-import { buildCoverageMap, findStaleBuildFiles } from '../coverage/index.js'
-import { printTextReport } from '../coverage/text.js'
+import path from 'node:path';
+import { buildCoverageMap, findStaleBuildFiles } from '../coverage/index.js';
+import { printTextReport } from '../coverage/text.js';
 /**
  * Warns when the coverage map was assembled from a stale `dist` build.
  *
@@ -11,21 +10,19 @@ import { printTextReport } from '../coverage/text.js'
  * silently wrong table ship.
  */
 const warnStaleBuild = (files, cwd) => {
-  const stale = findStaleBuildFiles(files)
-  if (stale.length === 0) {
-    return
-  }
-  const shown = stale
-    .slice(0, 5)
-    .map(f => path.relative(cwd, f))
-    .join(', ')
-  const more = stale.length > 5 ? ` (+${stale.length - 5} more)` : ''
-  process.stderr.write(
-    `warning: coverage merged ${stale.length} file(s) built from a stale dist (dist/ and src/ disagree): ` +
-      `${shown}${more}\n` +
-      `         run \`npm run build\` before measuring — the reported percentages are not trustworthy.\n`,
-  )
-}
+    const stale = findStaleBuildFiles(files);
+    if (stale.length === 0) {
+        return;
+    }
+    const shown = stale
+        .slice(0, 5)
+        .map(f => path.relative(cwd, f))
+        .join(', ');
+    const more = stale.length > 5 ? ` (+${stale.length - 5} more)` : '';
+    process.stderr.write(`warning: coverage merged ${stale.length} file(s) built from a stale dist (dist/ and src/ disagree): ` +
+        `${shown}${more}\n` +
+        `         run \`npm run build\` before measuring — the reported percentages are not trustworthy.\n`);
+};
 /**
  * Prints the text coverage report from the V8 coverage data in opts.tempDir.
  *
@@ -33,10 +30,10 @@ const warnStaleBuild = (files, cwd) => {
  * NODE_V8_COVERAGE at process exit, so the child that ran the tests cannot
  * read its own coverage.
  */
-export const coverage = async opts => {
-  const files = await buildCoverageMap(opts)
-  const { cwd, color, maxCols, print } = opts
-  warnStaleBuild(files, cwd)
-  return printTextReport(files, { cwd, color, maxCols, print })
-}
+export const coverage = async (opts) => {
+    const files = await buildCoverageMap(opts);
+    const { cwd, color, maxCols, print } = opts;
+    warnStaleBuild(files, cwd);
+    return printTextReport(files, { cwd, color, maxCols, print });
+};
 //# sourceMappingURL=coverage.js.map

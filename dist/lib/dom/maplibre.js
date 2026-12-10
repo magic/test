@@ -5,10 +5,10 @@
 // maplibre reads without a `window.` prefix (matchMedia, ImageData,
 // devicePixelRatio, ...) come from initGlobals and are always present once
 // @magic/test is imported.
-import { initWebGL } from './webgl.js'
-import { initWorkerShim } from './worker.js'
+import { initWebGL } from './webgl.js';
+import { initWorkerShim } from './worker.js';
 export const initMaplibre = ({ workerBundle }) => {
-  initWebGL()
-  initWorkerShim(workerBundle)
-}
+    initWebGL();
+    initWorkerShim(workerBundle);
+};
 //# sourceMappingURL=maplibre.js.map

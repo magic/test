@@ -5,12 +5,12 @@
  * merges them, remaps them through the source maps Node cached in the
  * same files and prints a text report. No external dependencies.
  */
-import type { CoverageOptions, FileCoverage } from './types.js'
+import type { CoverageOptions, FileCoverage } from './types.js';
 /**
  * Builds the merged Istanbul-style coverage map from the V8 coverage data in
  * tempDir (one FileCoverage per reportable original file).
  */
-export declare const buildCoverageMap: (opts: CoverageOptions) => Promise<Map<string, FileCoverage>>
+export declare const buildCoverageMap: (opts: CoverageOptions) => Promise<Map<string, FileCoverage>>;
 /**
  * Finds files whose coverage was assembled from two DIFFERENT compilations of
  * the same source.
@@ -39,4 +39,4 @@ export declare const buildCoverageMap: (opts: CoverageOptions) => Promise<Map<st
  * is small) and exactly one of them is never hit. Anything outside that shape
  * is left alone: a false "your build is stale" warning is worse than none.
  */
-export declare const findStaleBuildFiles: (files: Map<string, FileCoverage>) => string[]
+export declare const findStaleBuildFiles: (files: Map<string, FileCoverage>) => string[];

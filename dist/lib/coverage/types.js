@@ -6,5 +6,5 @@
  * NODE_V8_COVERAGE, remaps them through source maps and renders a text
  * report.
  */
-export {}
+export {};
 //# sourceMappingURL=types.js.map

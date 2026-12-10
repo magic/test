@@ -1,12 +1,12 @@
-import is from '@magic/types'
+import is from '@magic/types';
 /**
  * Create an error with a code
  */
 export const createError = (code, message) => {
-  const err = new Error(message)
-  err.code = code
-  return err
-}
+    const err = new Error(message);
+    err.code = code;
+    return err;
+};
 /**
  * Format import error with file path and original error.
  *
@@ -15,12 +15,13 @@ export const createError = (code, message) => {
  * (which would prepend "Failed to import test file: X" once per file).
  */
 export const toImportError = (filePath, err) => {
-  const original = is.error(err) ? err : new Error(String(err))
-  const error = new Error(`Failed to import test file: ${filePath}\n${original.message}`)
-  if (is.ownProp(original, 'code')) {
-    error.code = original.code
-  }
-  error.cause = original
-  return error
-}
+    const original = is.error(err) ? err : new Error(String(err));
+    const error = new Error(`Failed to import test file: ${filePath}\n${original.message}`);
+    if (is.ownProp(original, 'code')) {
+        ;
+        error.code = original.code;
+    }
+    error.cause = original;
+    return error;
+};
 //# sourceMappingURL=importError.js.map

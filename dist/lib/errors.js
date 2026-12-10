@@ -1,23 +1,23 @@
 export const ERRORS = {
-  E_EMPTY_SUITE: 'E_EMPTY_SUITE',
-  E_RUN_SUITE_UNKNOWN: 'E_RUN_SUITE_UNKNOWN',
-  E_TEST_NO_FN: 'E_TEST_NO_FN',
-  E_TEST_EXPECT: 'E_TEST_EXPECT',
-  E_TEST_BEFORE: 'E_TEST_BEFORE',
-  E_TEST_BEFORE_EACH: 'E_TEST_BEFORE_EACH',
-  E_TEST_AFTER: 'E_TEST_AFTER',
-  E_TEST_AFTER_EACH: 'E_TEST_AFTER_EACH',
-  E_TEST_FN: 'E_TEST_FN',
-  E_NO_TESTS: 'E_NO_TESTS',
-  E_IMPORT: 'E_IMPORT',
-  E_MAGIC_TEST: 'E_MAGIC_TEST',
-}
+    E_EMPTY_SUITE: 'E_EMPTY_SUITE',
+    E_RUN_SUITE_UNKNOWN: 'E_RUN_SUITE_UNKNOWN',
+    E_TEST_NO_FN: 'E_TEST_NO_FN',
+    E_TEST_EXPECT: 'E_TEST_EXPECT',
+    E_TEST_BEFORE: 'E_TEST_BEFORE',
+    E_TEST_BEFORE_EACH: 'E_TEST_BEFORE_EACH',
+    E_TEST_AFTER: 'E_TEST_AFTER',
+    E_TEST_AFTER_EACH: 'E_TEST_AFTER_EACH',
+    E_TEST_FN: 'E_TEST_FN',
+    E_NO_TESTS: 'E_NO_TESTS',
+    E_IMPORT: 'E_IMPORT',
+    E_MAGIC_TEST: 'E_MAGIC_TEST',
+};
 /**
  * Create an error with a code
  */
 export const createError = (code, message) => {
-  const err = new Error(message)
-  err.code = code
-  return err
-}
+    const err = new Error(message);
+    err.code = code;
+    return err;
+};
 //# sourceMappingURL=errors.js.map

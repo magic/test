@@ -1,7 +1,7 @@
 /**
  * Current working directory, read lazily so process.chdir() is respected.
  */
-export declare const getCwd: () => string
+export declare const getCwd: () => string;
 /**
  * Cache directory, cwd-relative.
  *
@@ -16,6 +16,6 @@ export declare const getCwd: () => string
  * default with a warning rather than throwing - this module is imported by the
  * loader thread and by every test file.
  */
-export declare const getCacheDir: () => string
-export declare const CACHE_DIR: string
-export declare const DEFAULT_TEST_TIMEOUT = 30000
+export declare const getCacheDir: () => string;
+export declare const CACHE_DIR: string;
+export declare const DEFAULT_TEST_TIMEOUT = 30000;

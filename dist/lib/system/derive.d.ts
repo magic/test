@@ -16,13 +16,13 @@
  *    serialize the single biggest phase of a cold run.
  */
 /** Default per-worker memory budget until measured per package (see docs). */
-export declare const DEFAULT_WORKER_MEM_BYTES: number
+export declare const DEFAULT_WORKER_MEM_BYTES: number;
 /** Fraction of the memory limit that workers may claim (rest: main thread, page cache, headroom). */
-export declare const MEMORY_HEADROOM = 0.75
+export declare const MEMORY_HEADROOM = 0.75;
 export interface CollectionConcurrencyOptions {
-  min?: number
-  max?: number
-  perCpu?: number
+    min?: number;
+    max?: number;
+    perCpu?: number;
 }
 /**
  * Test-file import concurrency for the collection walk.
@@ -31,18 +31,15 @@ export interface CollectionConcurrencyOptions {
  * The old constant 50 was sized for a workstation and was the direct cause of
  * per-file import timeouts inside a 1-CPU container.
  */
-export declare const deriveCollectionConcurrency: (
-  cpus: number,
-  { min, max, perCpu }?: CollectionConcurrencyOptions,
-) => number
+export declare const deriveCollectionConcurrency: (cpus: number, { min, max, perCpu }?: CollectionConcurrencyOptions) => number;
 export interface WorkerLimitInput {
-  /** fractional CPU count (see resources.ts) */
-  cpus: number
-  /** memory limit in bytes, undefined when unlimited */
-  memoryLimit: number | undefined
-  /** hard cap from the caller (DEFAULT_WORKER_CAP / IDLE_WORKER_CAP) */
-  cap: number
-  workerMemBytes?: number
+    /** fractional CPU count (see resources.ts) */
+    cpus: number;
+    /** memory limit in bytes, undefined when unlimited */
+    memoryLimit: number | undefined;
+    /** hard cap from the caller (DEFAULT_WORKER_CAP / IDLE_WORKER_CAP) */
+    cap: number;
+    workerMemBytes?: number;
 }
 /**
  * Auto worker count: bounded by CPU, by memory, and by the caller's cap.
@@ -51,30 +48,25 @@ export interface WorkerLimitInput {
  * cgroup limit means SIGKILL, which no try/catch can observe, so it has to be
  * sized for up front rather than reacted to.
  */
-export declare const deriveWorkerLimit: ({
-  cpus,
-  memoryLimit,
-  cap,
-  workerMemBytes,
-}: WorkerLimitInput) => number
+export declare const deriveWorkerLimit: ({ cpus, memoryLimit, cap, workerMemBytes, }: WorkerLimitInput) => number;
 export interface PrewarmWorkersOptions {
-  max?: number
+    max?: number;
 }
 /** Prewarm thread count: half the CPUs, never more than the stock 4. */
-export declare const derivePrewarmWorkers: (cpus: number, { max }?: PrewarmWorkersOptions) => number
+export declare const derivePrewarmWorkers: (cpus: number, { max }?: PrewarmWorkersOptions) => number;
 /** Svelte barrel-compile parallelism: one per CPU, never more than the stock 5. */
-export declare const deriveParallelMapConcurrency: (cpus: number, max?: number) => number
+export declare const deriveParallelMapConcurrency: (cpus: number, max?: number) => number;
 export interface MaxOldSpaceInput {
-  /** cgroup memory limit in bytes, undefined when unlimited */
-  memoryLimit: number | undefined
-  /** isolates that may each allocate up to the limit (main + workers) */
-  isolates: number
-  /** Node's own default heap limit for this machine, in MiB */
-  nodeDefaultMb: number
-  /** below this the guard is useless and is skipped entirely */
-  floorMb?: number
-  /** fraction of the limit to reserve for the heap */
-  headroom?: number
+    /** cgroup memory limit in bytes, undefined when unlimited */
+    memoryLimit: number | undefined;
+    /** isolates that may each allocate up to the limit (main + workers) */
+    isolates: number;
+    /** Node's own default heap limit for this machine, in MiB */
+    nodeDefaultMb: number;
+    /** below this the guard is useless and is skipped entirely */
+    floorMb?: number;
+    /** fraction of the limit to reserve for the heap */
+    headroom?: number;
 }
 /**
  * `--max-old-space-size` in MiB, or undefined when it should not be set.
@@ -89,10 +81,4 @@ export interface MaxOldSpaceInput {
  * computed value is too small to be useful, and divide by the isolate count
  * because the flag applies per isolate, not per process.
  */
-export declare const deriveMaxOldSpaceMb: ({
-  memoryLimit,
-  isolates,
-  nodeDefaultMb,
-  floorMb,
-  headroom,
-}: MaxOldSpaceInput) => number | undefined
+export declare const deriveMaxOldSpaceMb: ({ memoryLimit, isolates, nodeDefaultMb, floorMb, headroom, }: MaxOldSpaceInput) => number | undefined;
