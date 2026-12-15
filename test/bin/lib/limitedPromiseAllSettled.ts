@@ -1,7 +1,5 @@
 import type { Test } from '#src/types.js'
 
-import os from 'node:os'
-
 import is from '@magic/types'
 
 import { limitedPromiseAllSettled } from '#src/bin/lib/limitedPromiseAllSettled.js'
@@ -11,13 +9,30 @@ const reasonText = (reason: unknown): string =>
   reason instanceof Error ? reason.message : String(reason)
 
 /**
- * Wall-clock budgets here are only meaningful relative to machine load: a
- * full run keeps every core busy, and a starved process delays EVERY timer,
- * so a 250 ms watchdog interval can be observed seconds late without the
- * watchdog misbehaving at all. Same convention as test/workerDeath.ts:
- * tight on an idle machine, relaxed when the box is saturated.
+ * Watch how late this thread's timers run WHILE an await is in flight — the
+ * lag during the batch is what the watchdog actually had to fight, and it can
+ * spike long after a probe taken before it.
  */
-const busyScale = (): number => ((os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 12 : 1)
+const lagProbe = (): { max: () => number; stop: () => Promise<void> } => {
+  let max = 0
+  let running = true
+
+  const loop = (async () => {
+    while (running) {
+      const started = Date.now()
+      await new Promise(resolve => setTimeout(resolve, 100))
+      max = Math.max(max, Date.now() - started - 100)
+    }
+  })()
+
+  return {
+    max: () => max,
+    stop: async () => {
+      running = false
+      await loop
+    },
+  }
+}
 
 export default [
   // Empty array
@@ -208,6 +223,7 @@ export default [
   {
     fn: async () => {
       const itemTimeoutMs = 60_000
+      const probe = lagProbe()
       const started = Date.now()
       const results = await limitedPromiseAllSettled(
         ['a.ts', 'b.ts'],
@@ -216,24 +232,49 @@ export default [
         { itemTimeoutMs, stallTimeoutMs: 30 },
       )
       const elapsed = Date.now() - started
+      const maxLag = probe.max()
+      await probe.stop()
+
+      /*
+       * What the bound has to prove: the batch was aborted, not waited out.
+       * The item timeout is 60s, so anything far below that is the watchdog
+       * doing its job — the exact number is a property of how loaded this
+       * thread was, which is why it is measured (maxLag) instead of assumed.
+       *
+       * Before, the bound was `5s * busyScale()` with busyScale reading
+       * os.loadavg(): on a full run it reported an idle box, the loop was
+       * blocked for seconds by unrelated work, and the abort — correct, fully
+       * labelled, 5.3s in — failed the assertion.
+       */
+      const bound = Math.max(5_000, 6 * (100 + maxLag))
+
       return {
-        // The watchdog runs on a ~250 ms interval, so an idle machine aborts
-        // almost immediately. The bound only has to prove it aborted instead
-        // of waiting out the item timeout - and it stays far below that even
-        // when the box is saturated.
-        elapsedBounded: elapsed < Math.min(5_000 * busyScale(), itemTimeoutMs / 2),
         elapsed,
+        maxLag,
+        bound,
+        elapsedBounded: elapsed < bound,
         statuses: results.map(r => r.status),
         stalled: results.every(r => reasonText(r.reason).includes('stalled')),
         listed: results.some(r => reasonText(r.reason).includes('in flight')),
       }
     },
     expect: (v: {
+      elapsed: number
+      maxLag: number
+      bound: number
       elapsedBounded: boolean
       statuses: string[]
       stalled: boolean
       listed: boolean
     }) => v.elapsedBounded && v.statuses.every(s => s === 'rejected') && v.stalled && v.listed,
+    /*
+     * Not asserting the abort's LATENCY (the armed timer lands on the 30ms
+     * deadline where the old poll needed a 250ms tick). A wall-clock bound for
+     * that is exactly what made this suite flaky, and the load-independent
+     * alternative — counting the watchdog's wake-ups — cannot be scoped: the
+     * runner has interval timers of its own (DDL heartbeats) running in the
+     * same process, so any count is noisy.
+     */
     info: 'the stall watchdog aborts a wedged collection instead of hanging forever',
   },
   {
