@@ -250,7 +250,9 @@ export default [
       'MAGIC_TEST_ADAPTIVE — 0 = disable adaptive worker throttling entirely (on CI only the host load-average branch is off; container pressure signals stay on)',
     ),
     li('MAGIC_TEST_WORKER_REUSE — 0 = one fresh worker per test'),
-    li('MAGIC_TEST_LAZY_BARREL — 1 = point imports at node_modules svelte barrels at a minimal on-demand barrel containing only the imported components, instead of the whole eager graph (pure named imports only; anything uncertain falls back to eager)'),
+    li(
+      'MAGIC_TEST_LAZY_BARREL — 1 = point imports at node_modules svelte barrels at a minimal on-demand barrel containing only the imported components, instead of the whole eager graph (pure named imports only; anything uncertain falls back to eager)',
+    ),
     li('MAGIC_TEST_COMPILE_CACHE — 0 = disable the persistent svelte/ts compile cache'),
     li(
       'MAGIC_TEST_CACHE_DIR — cwd-relative directory for compiled artifacts and the compile manifest (default node_modules/.magic-test-cache); point it outside node_modules so CI can cache it between jobs, it must stay inside the project',
