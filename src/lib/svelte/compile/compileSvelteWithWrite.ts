@@ -102,6 +102,21 @@ const islandTargets = (js: string, compiledFileAbs: string): string[] => {
     }
   }
 
+  /*
+   * The source map is part of the island too. V8 coverage remaps through it:
+   * when it is gone (a partial wipe, a failed sidecar write) the component
+   * still hits the cache, imports resolve, every test passes — and its coverage
+   * silently reads 0%, which is exactly the state that used to persist "until
+   * the cache was wiped". Requiring it here turns that into the existing
+   * recompile-and-heal path.
+   *
+   * The css sidecar is deliberately NOT checked: it is optional by design
+   * (components without styles have none) and css is advisory.
+   */
+  if (js.includes('sourceMappingURL=')) {
+    targets.push(`${compiledFileAbs}.map`)
+  }
+
   return targets
 }
 

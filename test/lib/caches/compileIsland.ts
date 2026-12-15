@@ -26,6 +26,40 @@ export default {
   tests: [
     {
       /*
+       * The .map is part of the island. It used to be unchecked, so a missing
+       * sidecar (partial wipe, failed write) left the component hitting the
+       * cache with every import intact and every test green — while V8 coverage
+       * silently reported 0% for it. Requiring the sidecar turns that into the
+       * existing recompile-and-heal path.
+       */
+      fn: async () => {
+        const source = fixture('Map.svelte')
+        fs.writeFileSync(source, '<h1>one</h1>')
+
+        const first = await compileSvelteWithWrite(source)
+        const wroteMap = fs.existsSync(`${first.tmpFile}.map`)
+
+        fs.rmSync(`${first.tmpFile}.map`, { force: true })
+
+        const second = await compileSvelteWithWrite(source)
+
+        return {
+          referencedMap: first.js.includes('sourceMappingURL='),
+          wroteMap,
+          healed: fs.existsSync(`${second.tmpFile}.map`),
+          sameArtifact: first.js === second.js,
+        }
+      },
+      expect: (v: {
+        referencedMap: boolean
+        wroteMap: boolean
+        healed: boolean
+        sameArtifact: boolean
+      }) => v.referencedMap && v.wroteMap && v.healed && v.sameArtifact,
+      info: 'a missing .map sidecar is detected on the next hit and recompiled (coverage heals)',
+    },
+    {
+      /*
        * The hit memo short-circuits getCachedCompile, so it is the one path a
        * stale hit could take past the source hash. The same byte length with a
        * restored mtime (`cp -p`, `rsync -a`, `touch -r`) reproduces the pair the
