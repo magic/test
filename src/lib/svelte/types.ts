@@ -49,6 +49,9 @@ export interface ImportCacheEntry {
   js: string
   absPath: string
   mtime: number
+  /** Size alongside mtime — see SourceVersion for why mtime alone is not
+   *  enough to prove a source is unchanged. */
+  size?: number
 }
 
 export interface BarrelCacheEntry {

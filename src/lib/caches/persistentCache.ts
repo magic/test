@@ -28,13 +28,50 @@ const isMissing = (e: unknown): boolean => {
 }
 
 interface SourceEntry {
+  /** Recorded for diagnostics and for saveManifest's newer-entry merge rule.
+   *  NOT a validator: getCachedCompile decides on the hash alone. */
   mtime: number
-  /** File size at record time. Together with mtime this is a fast-path
-   *  validator in getCachedCompile (stat instead of read+sha256); the hash
-   *  remains the authoritative check and is always recorded. Old entries
-   *  without size simply skip the fast path. */
   size?: number
+  /** sha256 of the source bytes the artifact was compiled from. */
   hash: string
+}
+
+/**
+ * The identity of ONE specific version of a source file.
+ *
+ * `mtime`/`size` come from a stat taken BEFORE the bytes were read and `hash`
+ * is the sha256 of exactly those bytes. That pairing is the whole point: an
+ * entry may only ever describe the version whose compiled output it stands
+ * for. Recording identity *after* the work instead (stat at record time) lets
+ * any write that lands during the compile — an editor save, a `cp`, a
+ * `git stash`/`pop`, a formatter, seconds of `processImports` — leave the
+ * manifest describing the NEW file next to the OLD file's artifact. Such an
+ * entry validates perfectly forever (its hash is the new content's, its
+ * mtime/size are the new file's) and serves stale output on every later run.
+ */
+export interface SourceVersion {
+  mtime: number
+  size: number
+  hash: string
+}
+
+const sha256 = (content: string): string =>
+  crypto.createHash('sha256').update(content).digest('hex')
+
+/**
+ * Stat AND read a source in one step, returning both the bytes and the version
+ * they came from. Statting first is deliberate: if the file changes between the
+ * stat and the read, the recorded (mtime, size) pair no longer matches the file
+ * on disk, so the next lookup misses and recompiles — a miss is always safe,
+ * a stale hit is not.
+ */
+export const readSource = async (
+  filePath: string,
+): Promise<{ source: string; version: SourceVersion }> => {
+  const before = await fs.stat(filePath)
+  const source = await fs.readFile(filePath, 'utf-8')
+
+  return { source, version: { mtime: before.mtimeMs, size: before.size, hash: sha256(source) } }
 }
 
 interface CacheManifest {
@@ -64,23 +101,43 @@ let manifestCache: CacheManifest | null = null
 // workers share the manifest file: reload whenever another worker has
 // written a newer version so cache entries recorded mid-run are visible.
 let manifestMtime = 0
-// SHA-256 hash of a source file, cached by (path → {hash, mtime, size}).
-// The cache entry is only trusted when the file's current stat matches the
-// recorded stat — a bare path→hash cache would keep returning the PRE-edit
-// hash after a rewrite (within one mtime tick the size can even match),
-// silently defeating the authoritative hash check in getCachedCompile.
-const hashCache = new LRUCache<{ hash: string; mtime: number; size: number }>(4096)
+let manifestSize = -1
+// SHA-256 hash of a source file, memoized per path against the file's
+// identity. The memo must not trust (mtime, size): that pair is exactly what
+// an mtime-preserving rewrite reproduces (`cp -p`, `rsync -a`, `touch -r`, a
+// backup restore), and a stale memo here would silently defeat the hash check
+// in getCachedCompile — the very check it exists to feed.
+//
+// `ino` and `ctimeMs` are what userspace cannot forge: every write updates
+// ctime (no API sets it) and a rename-over write — writeAtomic, most editors,
+// git checkout — swaps the inode. Together with mtime/size/dev they identify a
+// file version tightly enough that a hit here means "nobody touched this since
+// we read it", so the memo costs one stat instead of a read.
+const hashCache = new LRUCache<{ hash: string; identity: string }>(4096)
+
+type StatsLike = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
+
+/**
+ * The version identity of a file on disk. Shared by every layer that decides
+ * "has this source changed since we last looked?" — the hash memo here and the
+ * compile hit memo in compileSvelteWithWrite — so a rewrite can never slip
+ * through one layer because the other one trusts a weaker pair.
+ */
+export const fileIdentity = (stats: StatsLike): string =>
+  `${stats.dev}:${stats.ino}:${stats.ctimeMs}:${stats.mtimeMs}:${stats.size}`
 
 const hashFile = async (filePath: string): Promise<string> => {
   const stats = await fs.stat(filePath)
+  const identity = fileIdentity(stats)
+
   const cached = hashCache.get(filePath)
-  if (cached && cached.mtime === stats.mtimeMs && cached.size === stats.size) {
+  if (cached && cached.identity === identity) {
     return cached.hash
   }
 
   const content = await fs.readFile(filePath, 'utf-8')
-  const hash = crypto.createHash('sha256').update(content).digest('hex')
-  hashCache.set(filePath, { hash, mtime: stats.mtimeMs, size: stats.size })
+  const hash = sha256(content)
+  hashCache.set(filePath, { hash, identity })
   return hash
 }
 
@@ -111,6 +168,7 @@ const getCachePath = (sourcePath: string): string => {
 // cache when svelte is upgraded — the compiled output is a function of the
 // compiler, not just the source hash.
 let installedSvelteVersion: string | undefined
+
 const getInstalledSvelteVersion = async (): Promise<string> => {
   if (installedSvelteVersion === undefined) {
     let version = 'unknown'
@@ -150,7 +208,12 @@ const clearCacheLocked = async (): Promise<void> => {
 export const loadManifest = async (): Promise<CacheManifest | null> => {
   try {
     const stats = await fs.stat(MANIFEST_FILE)
-    if (manifestCache && stats.mtimeMs === manifestMtime) {
+    // mtime AND size: two writes inside one mtime tick (a save and the record
+    // that follows it land microseconds apart) share an mtime, and the older
+    // in-memory copy would then mask the newer file for the rest of the process
+    // — the same blind spot saveManifest already guards against by reading from
+    // disk. A size change is the cheap signal that the file was rewritten.
+    if (manifestCache && stats.mtimeMs === manifestMtime && stats.size === manifestSize) {
       return manifestCache
     }
     const data = await fs.readFile(MANIFEST_FILE, 'utf-8')
@@ -170,6 +233,7 @@ export const loadManifest = async (): Promise<CacheManifest | null> => {
     }
     manifestCache = m
     manifestMtime = stats.mtimeMs
+    manifestSize = stats.size
     return manifestCache
   } catch (e) {
     if (isMissing(e)) {
@@ -217,9 +281,12 @@ export const saveManifest = async (manifest?: CacheManifest): Promise<void> => {
       return
     }
     await fs.mkdirp(CACHE_DIR)
-    await writeAtomic(MANIFEST_FILE, JSON.stringify(m, null, 2))
+    const written = JSON.stringify(m, null, 2)
+    await writeAtomic(MANIFEST_FILE, written)
+    const after = await fs.stat(MANIFEST_FILE)
     manifestCache = m
-    manifestMtime = (await fs.stat(MANIFEST_FILE)).mtimeMs
+    manifestMtime = after.mtimeMs
+    manifestSize = after.size
   } finally {
     await releaseManifestLock(token)
   }
@@ -393,9 +460,12 @@ const mutateManifest = async (
     }
     await fn(m)
     await fs.mkdirp(CACHE_DIR)
-    await writeAtomic(MANIFEST_FILE, JSON.stringify(m, null, 2))
+    const written = JSON.stringify(m, null, 2)
+    await writeAtomic(MANIFEST_FILE, written)
+    const after = await fs.stat(MANIFEST_FILE)
     manifestCache = m
-    manifestMtime = (await fs.stat(MANIFEST_FILE)).mtimeMs
+    manifestMtime = after.mtimeMs
+    manifestSize = after.size
     return m
   } finally {
     await releaseManifestLock(token)
@@ -415,17 +485,16 @@ export const getCachedCompile = async (
     return null
   }
 
-  // Fast path: stat only (no read, no hash). The mtime+size pair is recorded
-  // at record time; a rewrite that changes neither within one mtime tick is
-  // the only undetectable case — accepted trade-off, the hash stays
-  // authoritative whenever the pair does not match (and for legacy entries
-  // that predate the size field).
-  let currentHash: string | null = null
+  // The source hash is recomputed on EVERY lookup — there is no stat-only fast
+  // path. Skipping the hash when mtime+size match looked free but was the one
+  // case the entry could not survive: a rewrite that reproduces both (an
+  // mtime-preserving copy, a restore) reads as "unchanged" and serves the
+  // previous version's artifact forever. hashFile memoizes on an identity that
+  // includes the inode and ctime, so an untouched file still costs one stat and
+  // no read — the strictness is free, it just has to be about the right thing.
+  let currentHash: string
   try {
-    const stats = await fs.stat(sourcePath)
-    if (entry.size === undefined || stats.mtimeMs !== entry.mtime || stats.size !== entry.size) {
-      currentHash = await hashFile(sourcePath)
-    }
+    currentHash = await hashFile(sourcePath)
   } catch (e) {
     if (isMissing(e)) {
       // Source deleted since recording → stale entry; drop it so the
@@ -442,8 +511,7 @@ export const getCachedCompile = async (
     return null
   }
 
-  // Check if hash matches
-  if (currentHash !== null && currentHash !== entry.hash) {
+  if (currentHash !== entry.hash) {
     return null
   }
 
@@ -462,10 +530,25 @@ export const getCachedCompile = async (
   return { js, css: null }
 }
 
-export const recordCompile = async (sourcePath: string, compiledJs: string): Promise<void> => {
+/**
+ * Record a compiled artifact for `sourcePath`.
+ *
+ * `version` describes the source version that produced `compiledJs` — the one
+ * `readSource`/`compileSvelte` returned. It is required on purpose: stat'ing
+ * the file here instead would describe whatever the file looks like *now*, and
+ * the window between reading the source and this call is the whole compile
+ * (25ms-800ms measured on a real project, most of it `processImports` walking
+ * the dependency tree). An entry recorded that way survives every later
+ * validation — its hash is the new content's, its mtime/size the new file's —
+ * and serves the previous version's output until the source changes again.
+ */
+export const recordCompile = async (
+  sourcePath: string,
+  compiledJs: string,
+  version: SourceVersion,
+): Promise<void> => {
   // mtime+size is the fast-path validator, hash is authoritative
-  const stats = await fs.stat(sourcePath)
-  const hash = await hashFile(sourcePath)
+  const { mtime, size, hash } = version
 
   // Save compiled file first — a manifest entry without its compiled file is
   // a guaranteed miss (getCachedCompile checks existence), never a corrupt
@@ -491,7 +574,7 @@ export const recordCompile = async (sourcePath: string, compiledJs: string): Pro
   // Update manifest (locked read-modify-write; concurrent workers' entries
   // are preserved by the lock + fresh disk read)
   await mutateManifest(manifest => {
-    manifest.sources[sourcePath] = { mtime: stats.mtimeMs, size: stats.size, hash }
+    manifest.sources[sourcePath] = { mtime, size, hash }
   })
 }
 
@@ -503,6 +586,7 @@ export const clearCache = async (): Promise<void> => {
   }
   manifestCache = null
   manifestMtime = 0
+  manifestSize = -1
   hashCache.clear()
   await clearResolveTransformCache()
 }

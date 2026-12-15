@@ -6,6 +6,7 @@ import fs from '@magic/fs'
 
 import { getCwd } from '../../../constants.js'
 import { cache, pendingPromises } from '../../caches/cache.js'
+import { readSource, type SourceVersion } from '../../caches/persistentCache.js'
 import { getSvelteCompiler } from '../compiler-cache.js'
 import {
   testExportsPreprocessor,
@@ -19,6 +20,13 @@ export interface CompileSvelteReturn {
   js: string
   css: CssObject | null
   map?: string
+  /**
+   * Identity of the source version this output was compiled from (stat taken
+   * before the read, sha256 of the bytes that were read). Hand it to
+   * `recordCompile` so a cache entry can never describe a version other than
+   * the one whose output it holds — see SourceVersion.
+   */
+  sourceVersion: SourceVersion
 }
 
 export interface CompileSvelteOptions {
@@ -52,7 +60,7 @@ export const compileSvelte = async (
 
     const absPath = path.isAbsolute(filePath) ? filePath : path.resolve(getCwd(), filePath)
 
-    const source = await fs.readFile(absPath, 'utf-8')
+    const { source, version } = await readSource(absPath)
 
     const preprocessors = [
       resolveNodeModulesRelativeImportsPreprocessor(),
@@ -86,7 +94,7 @@ export const compileSvelte = async (
     const stats = await fs.stat(absPath)
     cache.set(absPath, { js: jsCodeString, css: css ?? null, mtime: stats.mtimeMs })
 
-    return { js: jsCodeString, css: css ?? null, map: mapString }
+    return { js: jsCodeString, css: css ?? null, map: mapString, sourceVersion: version }
   })()
 
   pendingPromises.set(`svelte:${filePath}`, compilePromise)

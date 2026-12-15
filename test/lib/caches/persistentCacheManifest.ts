@@ -1,13 +1,18 @@
-import { mkdir, writeFile, rm } from 'node:fs/promises'
+import crypto from 'node:crypto'
+import { mkdir, utimes, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import {
   getCachedCompile,
+  readSource,
   recordCompile,
   getCacheRelPath,
   sweepStaleManifest,
   loadManifest,
 } from '#lib/caches/persistentCache.js'
+import { compileSvelte } from '#lib/svelte/compile/compileSvelte.js'
 import { CACHE_DIR } from '#src/constants.js'
 
 // Manifest-level semantics of the persistent compile cache. Fixture sources
@@ -39,6 +44,11 @@ const mk = async (name: string, content: string) => {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+const sha256 = (content: string) => crypto.createHash('sha256').update(content).digest('hex')
+
+/** The version identity of a fixture as it stands — what a compile would read. */
+const versionOf = async (file: string) => (await readSource(file)).version
+
 export default {
   beforeAll: async () => {
     await mkdir(BASE, { recursive: true })
@@ -62,7 +72,7 @@ export default {
       fn: async () => {
         const file = await mk('hit', '<div>one</div>')
         const js = 'const x = 1\n//# sourceMappingURL=Fixture.svelte.js.map\n'
-        await recordCompile(file, js)
+        await recordCompile(file, js, await versionOf(file))
         const hit = await getCachedCompile(file)
         return { js: hit?.js ?? null }
       },
@@ -73,7 +83,7 @@ export default {
     {
       fn: async () => {
         const file = await mk('changed', '<div>a</div>')
-        await recordCompile(file, 'jsA')
+        await recordCompile(file, 'jsA', await versionOf(file))
         await sleep(25)
         await writeFile(file, '<div>different content, different size</div>')
         const after = await getCachedCompile(file)
@@ -85,7 +95,7 @@ export default {
     {
       fn: async () => {
         const file = await mk('deleted', '<div>d</div>')
-        await recordCompile(file, 'jsD')
+        await recordCompile(file, 'jsD', await versionOf(file))
         await rm(file)
         const after = await getCachedCompile(file)
         // The stale drop is fire-and-forget (must not block the read path);
@@ -114,7 +124,7 @@ export default {
     {
       fn: async () => {
         const file = await mk('sweep', '<div>s</div>')
-        await recordCompile(file, 'jsS')
+        await recordCompile(file, 'jsS', await versionOf(file))
         await rm(file)
         const dropped = await sweepStaleManifest()
         // The sweep runs over the WHOLE shared manifest, so a concurrent run
@@ -130,7 +140,7 @@ export default {
     {
       fn: async () => {
         const file = await mk('fastpath', '<div>fp</div>')
-        await recordCompile(file, 'jsFP')
+        await recordCompile(file, 'jsFP', await versionOf(file))
         const hit1 = await getCachedCompile(file)
         // two consecutive reads must both hit (stat fast path, no rewrite)
         const hit2 = await getCachedCompile(file)
@@ -138,6 +148,114 @@ export default {
       },
       expect: (v: { a: string | null; same: boolean }) => v.a === 'jsFP' && v.same,
       info: 'consecutive getCachedCompile calls both hit (stat fast path)',
+    },
+    {
+      /*
+       * The stale-artifact race, end to end through the real compile:
+       * `compileSvelte` reads the source, and everything after that
+       * (processImports over the dependency tree, the transform, the writes) is
+       * a window in which the file can be rewritten — 25ms-800ms measured on a
+       * real project. Recording the version the compile read keeps the entry
+       * describing the version the artifact was built from, so the next lookup
+       * misses. Recording a stat taken *now* (the old shape) pairs the new
+       * file's identity with the old output and validates forever.
+       */
+      fn: async () => {
+        const file = await mk('race', '<script>let { a = 1 } = $props()</script>\n<p>{a}</p>\n')
+        const compiled = await compileSvelte(file)
+        const compiledVersion = compiled.sourceVersion
+
+        // the rewrite lands inside the compile window
+        await writeFile(file, '<script>let { a = 2222222 } = $props()</script>\n<p>{a}</p>\n')
+
+        await recordCompile(file, compiled.js, compiledVersion!)
+
+        const m = await loadManifest()
+        const entry = m?.sources[file]
+
+        return {
+          miss: (await getCachedCompile(file)) === null,
+          entryIsTheCompiledVersion:
+            entry?.hash === compiledVersion?.hash && entry?.size === compiledVersion?.size,
+        }
+      },
+      expect: (v: { miss: boolean; entryIsTheCompiledVersion: boolean }) =>
+        v.miss && v.entryIsTheCompiledVersion,
+      info: 'a rewrite during the compile leaves the entry on the compiled version (miss, never a stale hit)',
+    },
+    {
+      fn: async () => {
+        const content = '<div>read me</div>'
+        const file = await mk('readSource', content)
+        const { source, version } = await readSource(file)
+        const stat = await fs.stat(file)
+
+        return {
+          sourceIsTheFile: source === content,
+          hashIsTheContent: version.hash === sha256(content),
+          sizeIsTheFile: version.size === stat.size,
+          mtimeIsTheFile: version.mtime === stat.mtimeMs,
+        }
+      },
+      expect: (v: Record<string, boolean>) => Object.values(v).every(Boolean),
+      info: 'readSource returns the bytes and the version identity they came from',
+    },
+    {
+      fn: async () => {
+        const file = await mk('versionOf', '<div>v1</div>')
+        const v1 = await versionOf(file)
+
+        await sleep(25)
+        await writeFile(file, '<div>v2 - longer and different</div>')
+        const v2 = await versionOf(file)
+
+        return { differs: v1.hash !== v2.hash && v1.size !== v2.size && v1.mtime !== v2.mtime }
+      },
+      expect: (v: { differs: boolean }) => v.differs,
+      info: 'a rewritten source gets a different version identity (hash, size and mtime)',
+    },
+    {
+      /*
+       * The residual hole in the old validation: getCachedCompile used to skip
+       * the hash whenever mtime AND size matched, and an mtime-preserving
+       * rewrite reproduces both (`cp -p`, `rsync -a`, `touch -r`, a backup
+       * restore) — same length, same mtime, different bytes. That was a hit
+       * serving the previous version's artifact.
+       *
+       * The mtime is pinned to a whole-millisecond timestamp first so the
+       * restore below is bit-exact: a Date round-trips through utimes to the
+       * same nanoseconds, and the entry then really does match the file on the
+       * pair the fast path trusted.
+       */
+      fn: async () => {
+        const file = await mk('utimes', '<div>one</div>')
+        const pinned = new Date(1700000000000)
+
+        await utimes(file, pinned, pinned)
+        await recordCompile(file, 'jsOne', await versionOf(file))
+
+        // First lookup: the entry is valid, and this populates the hash memo.
+        const hit = await getCachedCompile(file)
+
+        const before = await fs.stat(file)
+
+        // same byte length, then the same mtime
+        await writeFile(file, '<div>two</div>')
+        await utimes(file, pinned, pinned)
+
+        const stat = await fs.stat(file)
+        const after = await getCachedCompile(file)
+
+        return {
+          hitBefore: hit !== null,
+          sameSize: stat.size === before.size,
+          sameMtime: stat.mtimeMs === before.mtimeMs,
+          miss: after === null,
+        }
+      },
+      expect: (v: { hitBefore: boolean; sameSize: boolean; sameMtime: boolean; miss: boolean }) =>
+        v.hitBefore && v.sameSize && v.sameMtime && v.miss,
+      info: 'a rewrite that reproduces mtime and size still misses (the hash is never skipped, and the memo is not fooled)',
     },
   ],
 }

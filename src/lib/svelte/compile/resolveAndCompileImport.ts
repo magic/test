@@ -8,7 +8,12 @@ import fs from '@magic/fs'
 import { getCwd } from '../../../constants.js'
 import { importCache, pendingPromises, LRUCache } from '../../caches/cache.js'
 import { existsCached } from '../../caches/pathCache.js'
-import { getCachedCompile, recordCompile } from '../../caches/persistentCache.js'
+import {
+  getCachedCompile,
+  readSource,
+  recordCompile,
+  type SourceVersion,
+} from '../../caches/persistentCache.js'
 import { tryStat } from '../../fs.js'
 import { traceStart, traceEnd } from '../../trace/timing.js'
 import { classifyImport } from '../viteConfig/classifyImport.js'
@@ -40,6 +45,18 @@ import { writeQueue } from './writeQueue.js'
 const resolvedPathCache = new LRUCache<string | null>(4096)
 // Plain (non-svelte) files resolve to a source-independent file:// URL.
 const plainFileUrlCache = new LRUCache<string>(4096)
+
+/**
+ * Version identity of a file whose compile `compileSvelte` did not perform (a
+ * barrel wrapper is a function of the barrel's export graph, not of one
+ * component). Read-before-record keeps the entry honest: the walk below can
+ * take seconds, and stat'ing afterwards would pair the new file's identity
+ * with the wrapper compiled from the old export graph.
+ */
+const sourceVersionOf = async (filePath: string): Promise<SourceVersion> => {
+  const { version } = await readSource(filePath)
+  return version
+}
 
 // On-demand svelte-barrel loading (env-gated via MAGIC_TEST_LAZY_BARREL=1).
 // When enabled, an import that resolves to a node_modules svelte barrel AND whose
@@ -460,12 +477,16 @@ const resolveAndCompileImportImplCore = async (
       return { filePath: resolvedPath, js: persistentBarrel.js, url: relativePath }
     }
 
+    // The wrapper is a function of the barrel's export graph, so its entry has
+    // to describe the barrel version the walk saw — captured before the walk,
+    // not stat'd after it (see SourceVersion).
+    const barrelVersion = await sourceVersionOf(resolvedPath)
     const exports = await getSvelteExports(resolvedPath)
     if (exports.length > 0) {
       const barrelResult = await compileBarrel(resolvedPath, importChain, exports)
       // Record the wrapper in the persistent cache so sibling workers and
       // future runs skip the export-graph walk entirely.
-      await recordCompile(resolvedPath, barrelResult.js)
+      await recordCompile(resolvedPath, barrelResult.js, barrelVersion)
       traceEnd(barrelId)
       const sourceTmpFile = getTempFilePath(sourceFilePath)
       const fromDir = path.dirname(sourceTmpFile)
@@ -525,7 +546,11 @@ const resolveAndCompileImportImplCore = async (
     // break the import, so require the artifact to still exist — a miss
     // here falls through to the disk check (which also verifies existence)
     // and, failing that, recompiles, healing the island.
-    if (stats.mtimeMs === cached.mtime && (await fs.exists(cached.absPath))) {
+    if (
+      stats.mtimeMs === cached.mtime &&
+      (cached.size === undefined || stats.size === cached.size) &&
+      (await fs.exists(cached.absPath))
+    ) {
       traceEnd(compileId, 'cache hit')
       const sourceTmpFile = getTempFilePath(sourceFilePath)
       const fromDir = path.dirname(sourceTmpFile)
@@ -540,7 +565,12 @@ const resolveAndCompileImportImplCore = async (
   const diskCached = await getCachedCompile(resolvedPath)
   if (diskCached) {
     const stats = await fs.stat(resolvedPath)
-    importCache.set(resolvedPath, { js: diskCached.js, absPath: tmpFileAbs, mtime: stats.mtimeMs })
+    importCache.set(resolvedPath, {
+      js: diskCached.js,
+      absPath: tmpFileAbs,
+      mtime: stats.mtimeMs,
+      size: stats.size,
+    })
     traceEnd(compileId, 'disk cache hit')
     const sourceTmpFile = getTempFilePath(sourceFilePath)
     const fromDir = path.dirname(sourceTmpFile)
@@ -548,7 +578,7 @@ const resolveAndCompileImportImplCore = async (
     return { filePath: resolvedPath, js: diskCached.js, url: relativePath }
   }
 
-  const { js, map } = await compileSvelte(resolvedPath)
+  const { js, map, sourceVersion } = await compileSvelte(resolvedPath)
 
   const newChain = [...importChain, resolvedPath]
   const processId = traceStart('processImports')
@@ -580,12 +610,19 @@ const resolveAndCompileImportImplCore = async (
     release()
   }
 
-  const stats = await fs.stat(resolvedPath)
+  // The version the compile read, not a stat taken now: the compile + import
+  // processing above is a window in which a rewrite would otherwise leave the
+  // entry (here and in the persistent cache) describing the new file while the
+  // artifact is the old one's output.
+  const stats = sourceVersion
+    ? { mtimeMs: sourceVersion.mtime, size: sourceVersion.size }
+    : await fs.stat(resolvedPath)
 
   importCache.set(resolvedPath, {
     js: canonical,
     absPath: tmpFileAbs,
     mtime: stats.mtimeMs,
+    size: stats.size,
   })
   traceEnd(compileId)
 
@@ -597,7 +634,7 @@ const resolveAndCompileImportImplCore = async (
 
   // Record in the persistent cache so sibling workers (same run) and future
   // runs can skip the compile entirely.
-  await recordCompile(resolvedPath, canonical)
+  await recordCompile(resolvedPath, canonical, sourceVersion)
 
   const sourceTmpFile = getTempFilePath(sourceFilePath)
   const fromDir = path.dirname(sourceTmpFile)

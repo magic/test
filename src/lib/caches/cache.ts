@@ -46,6 +46,9 @@ export const pendingPromises = new Map<string, Promise<unknown>>()
 interface CacheEntry<T> {
   data: T
   mtime: number
+  /** Size alongside mtime — a same-size rewrite inside one mtime tick would
+   *  otherwise read as "unchanged" (see SourceVersion in persistentCache). */
+  size?: number
 }
 
 /**
@@ -80,7 +83,10 @@ export class CacheManager<T> {
     if (cached) {
       try {
         const stats = await fs.stat(absPath)
-        if (stats.mtimeMs === cached.mtime) {
+        if (
+          stats.mtimeMs === cached.mtime &&
+          (cached.size === undefined || stats.size === cached.size)
+        ) {
           this.hits++
           return { ...cached.data, cacheStatus: { cached: true, source: 'memory' } }
         }
@@ -94,7 +100,7 @@ export class CacheManager<T> {
     if (diskCached) {
       this.hits++
       const data = diskCached as T
-      this.memoryCache.set(absPath, { data, mtime: diskCached.mtime })
+      this.memoryCache.set(absPath, { data, mtime: diskCached.mtime, size: diskCached.size })
       return { ...data, cacheStatus: { cached: true, source: 'disk' } }
     }
 
@@ -102,14 +108,31 @@ export class CacheManager<T> {
     this.misses++
 
     // Create promise BEFORE starting work to prevent concurrent duplicates
+    // Identity BEFORE the work. Stat'ing after `compileFn()` pairs whatever the
+    // file looks like when the compile finishes with an artifact compiled from
+    // whatever it looked like when it started — a rewrite in between (an editor
+    // save, a `cp`, a formatter) then reads as "unchanged" for the rest of the
+    // process and serves the stale result.
+    let versionBefore: { mtimeMs: number; size: number } | undefined
+
+    try {
+      versionBefore = await fs.stat(absPath)
+    } catch {
+      // Missing/unreadable source: the compile below reports the failure
+    }
+
     const compilePromise = (async () => {
       try {
         const result = await compileFn()
 
         // Store in memory cache
         try {
-          const stats = await fs.stat(absPath)
-          this.memoryCache.set(absPath, { data: result, mtime: stats.mtimeMs })
+          const stats = versionBefore ?? (await fs.stat(absPath))
+          this.memoryCache.set(absPath, {
+            data: result,
+            mtime: stats.mtimeMs,
+            size: stats.size,
+          })
         } catch {
           // Ignore
         }
@@ -135,7 +158,7 @@ export class CacheManager<T> {
    */
   private async checkDiskCache(
     filePath: string,
-  ): Promise<{ js: string; css: CssObject | null; mtime: number } | null> {
+  ): Promise<{ js: string; css: CssObject | null; mtime: number; size?: number } | null> {
     if (!filePath.endsWith('.svelte')) {
       return null
     }
@@ -144,7 +167,12 @@ export class CacheManager<T> {
     const cached = await getCachedCompile(filePath)
     if (cached) {
       const stats = await fs.stat(filePath)
-      return { js: cached.js, css: cached.css as CssObject | null, mtime: stats.mtimeMs }
+      return {
+        js: cached.js,
+        css: cached.css as CssObject | null,
+        mtime: stats.mtimeMs,
+        size: stats.size,
+      }
     }
 
     return null
