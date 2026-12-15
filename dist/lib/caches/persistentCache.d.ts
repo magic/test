@@ -1,26 +1,125 @@
 interface SourceEntry {
+    /** Recorded for diagnostics and for saveManifest's newer-entry merge rule.
+     *  NOT a validator: getCachedCompile decides on the hash alone. */
     mtime: number;
-    /** File size at record time. Together with mtime this is a fast-path
-     *  validator in getCachedCompile (stat instead of read+sha256); the hash
-     *  remains the authoritative check and is always recorded. Old entries
-     *  without size simply skip the fast path. */
     size?: number;
+    /** sha256 of the source bytes the artifact was compiled from. */
     hash: string;
 }
+/**
+ * The identity of ONE specific version of a source file.
+ *
+ * `mtime`/`size` come from a stat taken BEFORE the bytes were read and `hash`
+ * is the sha256 of exactly those bytes. That pairing is the whole point: an
+ * entry may only ever describe the version whose compiled output it stands
+ * for. Recording identity *after* the work instead (stat at record time) lets
+ * any write that lands during the compile — an editor save, a `cp`, a
+ * `git stash`/`pop`, a formatter, seconds of `processImports` — leave the
+ * manifest describing the NEW file next to the OLD file's artifact. Such an
+ * entry validates perfectly forever (its hash is the new content's, its
+ * mtime/size are the new file's) and serves stale output on every later run.
+ */
+export interface SourceVersion {
+    mtime: number;
+    size: number;
+    hash: string;
+}
+/**
+ * Stat AND read a source in one step, returning both the bytes and the version
+ * they came from. Statting first is deliberate: if the file changes between the
+ * stat and the read, the recorded (mtime, size) pair no longer matches the file
+ * on disk, so the next lookup misses and recompiles — a miss is always safe,
+ * a stale hit is not.
+ */
+export declare const readSource: (filePath: string) => Promise<{
+    source: string;
+    version: SourceVersion;
+}>;
 interface CacheManifest {
     version: number;
     svelteVersion: string;
+    /**
+     * Fingerprint of the compile pipeline itself (see getPipelineStamp). The
+     * compiled artifact is a function of the source AND of the pipeline that
+     * produced it, so a pipeline change has to invalidate exactly like a svelte
+     * upgrade does — otherwise every entry keeps validating (the source hashes
+     * are untouched) and stale output is served forever.
+     */
+    pipeline?: string;
     sources: Record<string, SourceEntry>;
 }
 export declare const getCacheRelPath: (sourcePath: string) => string;
+type StatsLike = {
+    dev: number;
+    ino: number;
+    ctimeMs: number;
+    mtimeMs: number;
+    size: number;
+};
+/**
+ * The version identity of a file on disk. Shared by every layer that decides
+ * "has this source changed since we last looked?" — the hash memo here and the
+ * compile hit memo in compileSvelteWithWrite — so a rewrite can never slip
+ * through one layer because the other one trusts a weaker pair.
+ */
+export declare const fileIdentity: (stats: StatsLike) => string;
 export declare const writeAtomic: (filePath: string, content: string) => Promise<void>;
+/** The svelte version this process compiles with ('unknown' when unreadable). */
+export declare const getInstalledSvelteVersion: () => Promise<string>;
+/**
+ * Content hash of the pipeline's own code.
+ *
+ * Content, not mtime: an install re-extracts every file with a fresh mtime, and
+ * a stamp that moved on every `npm install` would wipe the compile cache CI
+ * deliberately persists between jobs (MAGIC_TEST_CACHE_DIR). Sizes and hashes
+ * are what survive that.
+ *
+ * Memoized per process and computed lazily — a cold cache never asks for it.
+ * 'unknown' means the pipeline could not be read, which must never invalidate
+ * (same rule as the svelte version: a process that could not look should not
+ * destroy a cache shared with every other worker).
+ */
+export declare const getPipelineStamp: () => Promise<string>;
+/**
+ * Can this manifest stand for artifacts produced by THIS process?
+ *
+ * Two ways it cannot, and both mean "every source hash still matches, yet the
+ * output on disk was made by something else":
+ *
+ * - a different svelte version (the compiler changed),
+ * - a different compile pipeline (preprocessors, import rewriting, transforms —
+ *   all of @magic/test's own code between the source and the artifact).
+ *
+ * An UNRESOLVED value ('unknown': a package or pipeline we could not read)
+ * never invalidates — on EITHER side. A process that merely failed to look must
+ * not destroy a cache directory shared with every other worker of the run, and
+ * neither must a process that cannot judge the recorded value: a manifest
+ * stamped 'unknown' (written from source, where the pipeline cannot be
+ * fingerprinted) has to be ignorable rather than a reason to wipe.
+ */
+export declare const isStaleManifest: (m: Pick<CacheManifest, "svelteVersion" | "pipeline">, current: {
+    svelteVersion: string;
+    pipeline: string;
+}) => boolean;
 export declare const loadManifest: () => Promise<CacheManifest | null>;
 export declare const saveManifest: (manifest?: CacheManifest) => Promise<void>;
 export declare const getCachedCompile: (sourcePath: string) => Promise<{
     js: string;
     css: unknown;
 } | null>;
-export declare const recordCompile: (sourcePath: string, compiledJs: string) => Promise<void>;
+/**
+ * Record a compiled artifact for `sourcePath`.
+ *
+ * `version` describes the source version that produced `compiledJs` — the one
+ * `readSource`/`compileSvelte` returned. It is required on purpose: stat'ing
+ * the file here instead would describe whatever the file looks like *now*, and
+ * the window between reading the source and this call is the whole compile
+ * (25ms-800ms measured on a real project, most of it `processImports` walking
+ * the dependency tree). An entry recorded that way survives every later
+ * validation — its hash is the new content's, its mtime/size the new file's —
+ * and serves the previous version's output until the source changes again.
+ */
+export declare const recordCompile: (sourcePath: string, compiledJs: string, version: SourceVersion) => Promise<void>;
 export declare const clearCache: () => Promise<void>;
 /**
  * One-shot cleanup of manifest entries whose source no longer exists (e.g.
@@ -29,5 +128,17 @@ export declare const clearCache: () => Promise<void>;
  * are also dropped lazily by getCachedCompile when it hits a missing source.
  */
 export declare const sweepStaleManifest: () => Promise<number>;
+/**
+ * Drop manifest entries by source path.
+ *
+ * Used by the cache cap: an evicted artifact is already a safe miss
+ * (getCachedCompile checks the file exists), but leaving its entry behind
+ * keeps the manifest describing artifacts that are not there — and the
+ * manifest is what every worker reads first.
+ *
+ * @param {Iterable<string>} keys source paths
+ * @returns {Promise<number>} how many entries were dropped
+ */
+export declare const dropManifestEntries: (keys: Iterable<string>) => Promise<number>;
 export declare const getCacheDir: () => string;
 export {};

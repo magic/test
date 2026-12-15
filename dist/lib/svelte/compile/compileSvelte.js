@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from '@magic/fs';
 import { getCwd } from '../../../constants.js';
 import { cache, pendingPromises } from '../../caches/cache.js';
+import { readSource } from '../../caches/persistentCache.js';
 import { getSvelteCompiler } from '../compiler-cache.js';
 import { testExportsPreprocessor, viteDefinePreprocessor, resolveNodeModulesRelativeImportsPreprocessor, } from '../preprocess.js';
 import { ddl, ddlHold, ddlRelease } from './ddl.js';
@@ -26,7 +27,7 @@ export const compileSvelte = async (filePath, options = {}) => {
     const compilePromise = (async () => {
         const { compile, preprocess } = await getSvelteCompiler();
         const absPath = path.isAbsolute(filePath) ? filePath : path.resolve(getCwd(), filePath);
-        const source = await fs.readFile(absPath, 'utf-8');
+        const { source, version } = await readSource(absPath);
         const preprocessors = [
             resolveNodeModulesRelativeImportsPreprocessor(),
             testExportsPreprocessor(),
@@ -52,7 +53,7 @@ export const compileSvelte = async (filePath, options = {}) => {
         // Legacy in-memory cache for backward compatibility
         const stats = await fs.stat(absPath);
         cache.set(absPath, { js: jsCodeString, css: css ?? null, mtime: stats.mtimeMs });
-        return { js: jsCodeString, css: css ?? null, map: mapString };
+        return { js: jsCodeString, css: css ?? null, map: mapString, sourceVersion: version };
     })();
     pendingPromises.set(`svelte:${filePath}`, compilePromise);
     ddl('svelte SET compile ' + path.basename(filePath));

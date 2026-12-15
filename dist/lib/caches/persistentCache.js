@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { open as openFile, rm as rmFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import fs from '@magic/fs';
 import { CACHE_DIR } from '../../constants.js';
 import { LRUCache } from './LRUCache.js';
@@ -22,6 +23,19 @@ const isMissing = (e) => {
     const code = e?.code;
     return code === 'ENOENT' || code === 'ENOTDIR';
 };
+const sha256 = (content) => crypto.createHash('sha256').update(content).digest('hex');
+/**
+ * Stat AND read a source in one step, returning both the bytes and the version
+ * they came from. Statting first is deliberate: if the file changes between the
+ * stat and the read, the recorded (mtime, size) pair no longer matches the file
+ * on disk, so the next lookup misses and recompiles — a miss is always safe,
+ * a stale hit is not.
+ */
+export const readSource = async (filePath) => {
+    const before = await fs.stat(filePath);
+    const source = await fs.readFile(filePath, 'utf-8');
+    return { source, version: { mtime: before.mtimeMs, size: before.size, hash: sha256(source) } };
+};
 // Shared relative-path mapping for the compile cache location of a source
 // file. Used by BOTH getCachePath here and getTempFilePath (svelte/compile)
 // so the "persistent cache file" and the "temp file" are always the same
@@ -42,21 +56,36 @@ let manifestCache = null;
 // workers share the manifest file: reload whenever another worker has
 // written a newer version so cache entries recorded mid-run are visible.
 let manifestMtime = 0;
-// SHA-256 hash of a source file, cached by (path → {hash, mtime, size}).
-// The cache entry is only trusted when the file's current stat matches the
-// recorded stat — a bare path→hash cache would keep returning the PRE-edit
-// hash after a rewrite (within one mtime tick the size can even match),
-// silently defeating the authoritative hash check in getCachedCompile.
+let manifestSize = -1;
+// SHA-256 hash of a source file, memoized per path against the file's
+// identity. The memo must not trust (mtime, size): that pair is exactly what
+// an mtime-preserving rewrite reproduces (`cp -p`, `rsync -a`, `touch -r`, a
+// backup restore), and a stale memo here would silently defeat the hash check
+// in getCachedCompile — the very check it exists to feed.
+//
+// `ino` and `ctimeMs` are what userspace cannot forge: every write updates
+// ctime (no API sets it) and a rename-over write — writeAtomic, most editors,
+// git checkout — swaps the inode. Together with mtime/size/dev they identify a
+// file version tightly enough that a hit here means "nobody touched this since
+// we read it", so the memo costs one stat instead of a read.
 const hashCache = new LRUCache(4096);
+/**
+ * The version identity of a file on disk. Shared by every layer that decides
+ * "has this source changed since we last looked?" — the hash memo here and the
+ * compile hit memo in compileSvelteWithWrite — so a rewrite can never slip
+ * through one layer because the other one trusts a weaker pair.
+ */
+export const fileIdentity = (stats) => `${stats.dev}:${stats.ino}:${stats.ctimeMs}:${stats.mtimeMs}:${stats.size}`;
 const hashFile = async (filePath) => {
     const stats = await fs.stat(filePath);
+    const identity = fileIdentity(stats);
     const cached = hashCache.get(filePath);
-    if (cached && cached.mtime === stats.mtimeMs && cached.size === stats.size) {
+    if (cached && cached.identity === identity) {
         return cached.hash;
     }
     const content = await fs.readFile(filePath, 'utf-8');
-    const hash = crypto.createHash('sha256').update(content).digest('hex');
-    hashCache.set(filePath, { hash, mtime: stats.mtimeMs, size: stats.size });
+    const hash = sha256(content);
+    hashCache.set(filePath, { hash, identity });
     return hash;
 };
 // Atomic write: a concurrent reader (sibling worker) must never observe a
@@ -86,7 +115,8 @@ const getCachePath = (sourcePath) => {
 // cache when svelte is upgraded — the compiled output is a function of the
 // compiler, not just the source hash.
 let installedSvelteVersion;
-const getInstalledSvelteVersion = async () => {
+/** The svelte version this process compiles with ('unknown' when unreadable). */
+export const getInstalledSvelteVersion = async () => {
     if (installedSvelteVersion === undefined) {
         let version = 'unknown';
         try {
@@ -107,6 +137,105 @@ const getInstalledSvelteVersion = async () => {
     }
     return installedSvelteVersion;
 };
+/**
+ * The directories whose code produces cached artifacts: the svelte compile
+ * pipeline (compile, preprocess, import rewriting, transforms) and the loader
+ * stage that transpiles test files. Resolved relative to THIS module, so the
+ * compiled layout (…/dist/lib/caches → …/dist/lib/svelte) and the source layout
+ * both land on the right tree without a hardcoded package layout.
+ */
+const MODULE_URL = import.meta.url;
+const HERE = path.dirname(fileURLToPath(MODULE_URL));
+const PIPELINE_DIRS = [
+    path.resolve(HERE, '..', 'svelte'),
+    path.resolve(HERE, '..', '..', 'bin', 'lib'),
+];
+let pipelineStamp;
+/**
+ * Recursive *.js listing.
+ *
+ * Hand-rolled on purpose: `fs.getFiles(dir, { extension: '.js' })` from
+ * @magic/fs 0.0.41 filters the PARENT DIRECTORY path against the extension
+ * (`relativePath.endsWith(extension)` where relativePath is the entry's parent
+ * dir), so every call with an extension filter returns [] — which would have
+ * made this stamp silently 'unknown' and the invalidation a no-op.
+ */
+const collectJs = async (dir, into, depth = 0) => {
+    if (depth > 4) {
+        return;
+    }
+    let entries;
+    try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+    }
+    catch {
+        return;
+    }
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            await collectJs(path.join(dir, entry.name), into, depth + 1);
+        }
+        else if (entry.name.endsWith('.js')) {
+            into.push(path.join(dir, entry.name));
+        }
+    }
+};
+/**
+ * Content hash of the pipeline's own code.
+ *
+ * Content, not mtime: an install re-extracts every file with a fresh mtime, and
+ * a stamp that moved on every `npm install` would wipe the compile cache CI
+ * deliberately persists between jobs (MAGIC_TEST_CACHE_DIR). Sizes and hashes
+ * are what survive that.
+ *
+ * Memoized per process and computed lazily — a cold cache never asks for it.
+ * 'unknown' means the pipeline could not be read, which must never invalidate
+ * (same rule as the svelte version: a process that could not look should not
+ * destroy a cache shared with every other worker).
+ */
+export const getPipelineStamp = async () => {
+    if (pipelineStamp !== undefined) {
+        return pipelineStamp;
+    }
+    /*
+     * Only the compiled pipeline can be stamped. @magic/test's own suite runs the
+     * runner from dist and its tests from src (imports resolve to ./src), so the
+     * two layouts would compute two different stamps for one run and keep wiping
+     * each other's cache mid-test. Consumers never hit that: their runner and
+     * workers both load the installed dist. From source there is nothing reliable
+     * to judge, so report 'unknown' — which never invalidates.
+     */
+    if (!MODULE_URL.endsWith('.js')) {
+        return 'unknown';
+    }
+    const files = [];
+    for (const dir of PIPELINE_DIRS) {
+        await collectJs(dir, files);
+    }
+    if (files.length === 0) {
+        return 'unknown';
+    }
+    files.sort();
+    const hash = crypto.createHash('sha256');
+    let ok = true;
+    for (const file of files) {
+        try {
+            hash.update(path.relative(HERE, file));
+            hash.update(await fs.readFile(file, 'utf-8'));
+        }
+        catch {
+            ok = false;
+            break;
+        }
+    }
+    if (!ok) {
+        // A transient read failure must not be remembered as a real stamp — every
+        // worker would then invalidate the shared cache on a mismatch.
+        return 'unknown';
+    }
+    pipelineStamp = hash.digest('hex');
+    return pipelineStamp;
+};
 let clearInFlight = null;
 const clearCacheLocked = async () => {
     clearInFlight ??= (async () => {
@@ -119,10 +248,36 @@ const clearCacheLocked = async () => {
     })();
     return clearInFlight;
 };
+/**
+ * Can this manifest stand for artifacts produced by THIS process?
+ *
+ * Two ways it cannot, and both mean "every source hash still matches, yet the
+ * output on disk was made by something else":
+ *
+ * - a different svelte version (the compiler changed),
+ * - a different compile pipeline (preprocessors, import rewriting, transforms —
+ *   all of @magic/test's own code between the source and the artifact).
+ *
+ * An UNRESOLVED value ('unknown': a package or pipeline we could not read)
+ * never invalidates — on EITHER side. A process that merely failed to look must
+ * not destroy a cache directory shared with every other worker of the run, and
+ * neither must a process that cannot judge the recorded value: a manifest
+ * stamped 'unknown' (written from source, where the pipeline cannot be
+ * fingerprinted) has to be ignorable rather than a reason to wipe.
+ */
+export const isStaleManifest = (m, current) => (current.svelteVersion !== 'unknown' &&
+    m.svelteVersion !== 'unknown' &&
+    m.svelteVersion !== current.svelteVersion) ||
+    (current.pipeline !== 'unknown' && m.pipeline !== 'unknown' && m.pipeline !== current.pipeline);
 export const loadManifest = async () => {
     try {
         const stats = await fs.stat(MANIFEST_FILE);
-        if (manifestCache && stats.mtimeMs === manifestMtime) {
+        // mtime AND size: two writes inside one mtime tick (a save and the record
+        // that follows it land microseconds apart) share an mtime, and the older
+        // in-memory copy would then mask the newer file for the rest of the process
+        // — the same blind spot saveManifest already guards against by reading from
+        // disk. A size change is the cheap signal that the file was rewritten.
+        if (manifestCache && stats.mtimeMs === manifestMtime && stats.size === manifestSize) {
             return manifestCache;
         }
         const data = await fs.readFile(MANIFEST_FILE, 'utf-8');
@@ -135,13 +290,16 @@ export const loadManifest = async () => {
         // transient read failure) must never invalidate: a process that merely
         // could not read the version would otherwise rm -rf the cache dir shared
         // with every other worker of the run.
-        const installed = await getInstalledSvelteVersion();
-        if (installed !== 'unknown' && m.svelteVersion !== installed) {
+        if (isStaleManifest(m, {
+            svelteVersion: await getInstalledSvelteVersion(),
+            pipeline: await getPipelineStamp(),
+        })) {
             await clearCacheLocked();
             return null;
         }
         manifestCache = m;
         manifestMtime = stats.mtimeMs;
+        manifestSize = stats.size;
         return manifestCache;
     }
     catch (e) {
@@ -191,9 +349,12 @@ export const saveManifest = async (manifest) => {
             return;
         }
         await fs.mkdirp(CACHE_DIR);
-        await writeAtomic(MANIFEST_FILE, JSON.stringify(m, null, 2));
+        const written = JSON.stringify(m, null, 2);
+        await writeAtomic(MANIFEST_FILE, written);
+        const after = await fs.stat(MANIFEST_FILE);
         manifestCache = m;
-        manifestMtime = (await fs.stat(MANIFEST_FILE)).mtimeMs;
+        manifestMtime = after.mtimeMs;
+        manifestSize = after.size;
     }
     finally {
         await releaseManifestLock(token);
@@ -344,13 +505,21 @@ const mutateManifest = async (fn) => {
             }
             // No manifest yet, or one we cannot parse (atomic writes make a torn
             // file impossible; this is the corrupt-foreign-file case).
-            m = { version: 1, svelteVersion: await getInstalledSvelteVersion(), sources: {} };
+            m = {
+                version: 1,
+                svelteVersion: await getInstalledSvelteVersion(),
+                pipeline: await getPipelineStamp(),
+                sources: {},
+            };
         }
         await fn(m);
         await fs.mkdirp(CACHE_DIR);
-        await writeAtomic(MANIFEST_FILE, JSON.stringify(m, null, 2));
+        const written = JSON.stringify(m, null, 2);
+        await writeAtomic(MANIFEST_FILE, written);
+        const after = await fs.stat(MANIFEST_FILE);
         manifestCache = m;
-        manifestMtime = (await fs.stat(MANIFEST_FILE)).mtimeMs;
+        manifestMtime = after.mtimeMs;
+        manifestSize = after.size;
         return m;
     }
     finally {
@@ -366,17 +535,16 @@ export const getCachedCompile = async (sourcePath) => {
     if (!entry) {
         return null;
     }
-    // Fast path: stat only (no read, no hash). The mtime+size pair is recorded
-    // at record time; a rewrite that changes neither within one mtime tick is
-    // the only undetectable case — accepted trade-off, the hash stays
-    // authoritative whenever the pair does not match (and for legacy entries
-    // that predate the size field).
-    let currentHash = null;
+    // The source hash is recomputed on EVERY lookup — there is no stat-only fast
+    // path. Skipping the hash when mtime+size match looked free but was the one
+    // case the entry could not survive: a rewrite that reproduces both (an
+    // mtime-preserving copy, a restore) reads as "unchanged" and serves the
+    // previous version's artifact forever. hashFile memoizes on an identity that
+    // includes the inode and ctime, so an untouched file still costs one stat and
+    // no read — the strictness is free, it just has to be about the right thing.
+    let currentHash;
     try {
-        const stats = await fs.stat(sourcePath);
-        if (entry.size === undefined || stats.mtimeMs !== entry.mtime || stats.size !== entry.size) {
-            currentHash = await hashFile(sourcePath);
-        }
+        currentHash = await hashFile(sourcePath);
     }
     catch (e) {
         if (isMissing(e)) {
@@ -393,8 +561,7 @@ export const getCachedCompile = async (sourcePath) => {
         // because of one failed stat.
         return null;
     }
-    // Check if hash matches
-    if (currentHash !== null && currentHash !== entry.hash) {
+    if (currentHash !== entry.hash) {
         return null;
     }
     // Check compiled file exists
@@ -411,10 +578,21 @@ export const getCachedCompile = async (sourcePath) => {
     const js = await fs.readFile(compiledPath, 'utf-8');
     return { js, css: null };
 };
-export const recordCompile = async (sourcePath, compiledJs) => {
+/**
+ * Record a compiled artifact for `sourcePath`.
+ *
+ * `version` describes the source version that produced `compiledJs` — the one
+ * `readSource`/`compileSvelte` returned. It is required on purpose: stat'ing
+ * the file here instead would describe whatever the file looks like *now*, and
+ * the window between reading the source and this call is the whole compile
+ * (25ms-800ms measured on a real project, most of it `processImports` walking
+ * the dependency tree). An entry recorded that way survives every later
+ * validation — its hash is the new content's, its mtime/size the new file's —
+ * and serves the previous version's output until the source changes again.
+ */
+export const recordCompile = async (sourcePath, compiledJs, version) => {
     // mtime+size is the fast-path validator, hash is authoritative
-    const stats = await fs.stat(sourcePath);
-    const hash = await hashFile(sourcePath);
+    const { mtime, size, hash } = version;
     // Save compiled file first — a manifest entry without its compiled file is
     // a guaranteed miss (getCachedCompile checks existence), never a corrupt
     // hit.
@@ -439,7 +617,7 @@ export const recordCompile = async (sourcePath, compiledJs) => {
     // Update manifest (locked read-modify-write; concurrent workers' entries
     // are preserved by the lock + fresh disk read)
     await mutateManifest(manifest => {
-        manifest.sources[sourcePath] = { mtime: stats.mtimeMs, size: stats.size, hash };
+        manifest.sources[sourcePath] = { mtime, size, hash };
     });
 };
 export const clearCache = async () => {
@@ -451,6 +629,7 @@ export const clearCache = async () => {
     }
     manifestCache = null;
     manifestMtime = 0;
+    manifestSize = -1;
     hashCache.clear();
     await clearResolveTransformCache();
 };
@@ -498,6 +677,33 @@ export const sweepStaleManifest = async () => {
     });
     // The mutation is skipped when the manifest could not be read (transient
     // error) — nothing was deleted, so nothing was dropped.
+    return written ? dropped : 0;
+};
+/**
+ * Drop manifest entries by source path.
+ *
+ * Used by the cache cap: an evicted artifact is already a safe miss
+ * (getCachedCompile checks the file exists), but leaving its entry behind
+ * keeps the manifest describing artifacts that are not there — and the
+ * manifest is what every worker reads first.
+ *
+ * @param {Iterable<string>} keys source paths
+ * @returns {Promise<number>} how many entries were dropped
+ */
+export const dropManifestEntries = async (keys) => {
+    const set = new Set(keys);
+    if (set.size === 0) {
+        return 0;
+    }
+    let dropped = 0;
+    const written = await mutateManifest(m => {
+        for (const key of set) {
+            if (m.sources[key]) {
+                delete m.sources[key];
+                dropped++;
+            }
+        }
+    });
     return written ? dropped : 0;
 };
 export const getCacheDir = () => CACHE_DIR;

@@ -43,6 +43,8 @@ const formatMs = (ms) => ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.rou
  *     actual CPU (starved vs genuinely hung).
  *  3. Stall watchdog — if NOTHING completes for stallTimeoutMs while items are
  *     in flight, every in-flight item is rejected with the full in-flight list.
+ *     Armed for that long after the last completion, not polled: the abort lands
+ *     on the timeout instead of on the next tick after it.
  *
  * The task promise can never be cancelled, so late settlements are swallowed by
  * the in-flight map: results are written exactly once.
@@ -68,6 +70,7 @@ export const limitedPromiseAllSettled = async (items, limit, fn, options = {}) =
         stallRejectors.delete(index);
         results[index] = result;
         lastProgressAt = Date.now();
+        armStallWatchdog();
     };
     const timeoutReason = (label, entry, extensions) => {
         const elapsed = Date.now() - entry.startedAt;
@@ -91,6 +94,7 @@ export const limitedPromiseAllSettled = async (items, limit, fn, options = {}) =
         }
         const entry = { label, startedAt: Date.now(), cpuStart: process.cpuUsage() };
         inFlight.set(index, entry);
+        armStallWatchdog();
         // Start immediately and swallow late rejections: after a timeout nothing can
         // cancel the task, and an unhandled rejection would kill the process.
         const task = (async () => fn(item, index))();
@@ -124,14 +128,40 @@ export const limitedPromiseAllSettled = async (items, limit, fn, options = {}) =
             finish(index, { status: 'rejected', reason: timeoutReason(label, entry, extensions) });
         }
     };
-    // Stall watchdog: fires only when nothing at all completes.
-    const stallTimer = setInterval(() => {
-        if (inFlight.size === 0) {
-            lastProgressAt = Date.now();
+    /*
+     * Stall watchdog: armed for `stallTimeoutMs` after the LAST progress and
+     * re-armed by every completion, so it fires exactly when nothing has
+     * completed for that long.
+     *
+     * This used to be a poll (`setInterval` at stallTimeoutMs/4, floor 250ms).
+     * A poll adds its own granularity to every abort — up to a quarter of the
+     * timeout on top of the timeout, 5s of it at the default — and it has to keep
+     * waking the loop even while the batch is healthy. Arming on progress makes
+     * the bound the bound, and a healthy batch costs no wakeups at all.
+     */
+    let stallTimer;
+    const armStallWatchdog = () => {
+        if (stallTimer) {
+            clearTimeout(stallTimer);
+            stallTimer = undefined;
+        }
+        // Nothing in flight (yet or anymore): nothing to watch.
+        if (inFlight.size === 0 || stallError) {
+            return;
+        }
+        stallTimer = setTimeout(onStall, stallTimeoutMs);
+        // Never keeps a worker alive on its own.
+        stallTimer.unref();
+    };
+    const onStall = () => {
+        stallTimer = undefined;
+        if (inFlight.size === 0 || stallError) {
             return;
         }
         const idle = Date.now() - lastProgressAt;
         if (idle < stallTimeoutMs) {
+            // Progress landed between arming and firing — watch again.
+            armStallWatchdog();
             return;
         }
         const labels = [...inFlight.values()].map(e => e.label);
@@ -144,8 +174,8 @@ export const limitedPromiseAllSettled = async (items, limit, fn, options = {}) =
             stallRejectors.get(index)?.(stallError);
             finish(index, { status: 'rejected', reason: stallError });
         }
-    }, Math.max(250, Math.min(5_000, Math.floor(stallTimeoutMs / 4))));
-    stallTimer.unref();
+    };
+    armStallWatchdog();
     try {
         const running = [];
         let next = 0;
@@ -173,7 +203,10 @@ export const limitedPromiseAllSettled = async (items, limit, fn, options = {}) =
         }
     }
     finally {
-        clearInterval(stallTimer);
+        if (stallTimer) {
+            clearTimeout(stallTimer);
+            stallTimer = undefined;
+        }
     }
     // Backstop: every index must carry a result (holes read as "missing file"
     // downstream and would reintroduce the silent-drop bug).

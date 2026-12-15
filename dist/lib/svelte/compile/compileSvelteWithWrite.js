@@ -2,7 +2,7 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import fs from '@magic/fs';
 import { getCwd, CACHE_DIR } from '../../../constants.js';
-import { getCachedCompile, recordCompile } from '../../caches/persistentCache.js';
+import { fileIdentity, getCachedCompile, recordCompile } from '../../caches/persistentCache.js';
 import { traceStart, traceEnd } from '../../trace/timing.js';
 import { extractImportsSync } from './astParse.js';
 import { compileSvelte } from './compileSvelte.js';
@@ -14,7 +14,7 @@ import { transformForNode } from './transformForNode.js';
  * The single compile entry point for .svelte sources.
  *
  * CACHE-AWARE (P0-1): when the persistent cache holds a valid entry for this
- * source (stat/mtime+size fast path, hash-validated on mismatch) and the
+ * source (the entry hash always re-checked against the source bytes) and the
  * compiled island is intact (see compiledImportsExist), the already compiled
  * file is served as-is — no svelte compile, no processImports, no transform,
  * no rewrites, no manifest update. This is what makes repeated mounts of the
@@ -86,6 +86,20 @@ const islandTargets = (js, compiledFileAbs) => {
             targets.push(target);
         }
     }
+    /*
+     * The source map is part of the island too. V8 coverage remaps through it:
+     * when it is gone (a partial wipe, a failed sidecar write) the component
+     * still hits the cache, imports resolve, every test passes — and its coverage
+     * silently reads 0%, which is exactly the state that used to persist "until
+     * the cache was wiped". Requiring it here turns that into the existing
+     * recompile-and-heal path.
+     *
+     * The css sidecar is deliberately NOT checked: it is optional by design
+     * (components without styles have none) and css is advisory.
+     */
+    if (js.includes('sourceMappingURL=')) {
+        targets.push(`${compiledFileAbs}.map`);
+    }
     return targets;
 };
 const compiledImportsExist = async (targets) => {
@@ -101,7 +115,8 @@ const compiledImportsExist = async (targets) => {
 };
 /**
  * Process-local memo of the cache-HIT path, keyed by source path and
- * versioned by the source file's stat (mtime+size). A memo only ever
+ * versioned by the source file's identity (fileIdentity: dev/ino/ctime/mtime/
+ * size). A memo only ever
  * short-circuits the manifest lookup, the compiled-file read and the css
  * sidecar read — the island target check still runs on every memo hit
  * (parallel exists), so stale-island self-healing and mid-run source
@@ -112,7 +127,7 @@ const compiledImportsExist = async (targets) => {
 const HIT_MEMO_CAP = 512;
 const hitMemo = new Map();
 /**
- * Resolve the cache-hit entry for a source: memo fast path (source version
+ * Resolve the cache-hit entry for a source: memo fast path (source identity
  * unchanged since the last validated hit → reuse js/css/targets, skipping
  * the manifest stat, the compiled-file read and the css sidecar read),
  * else the full persistent-cache validation. The island target check is NOT
@@ -125,7 +140,14 @@ const getHitEntry = async (resolvedPath, tmpFileAbs) => {
     if (previous) {
         try {
             const st = await fs.stat(resolvedPath);
-            if (st.mtimeMs === previous.mtime && st.size === previous.size) {
+            /*
+             * The memo short-circuits getCachedCompile, so it is the one place a
+             * stale hit could bypass the source hash entirely. Keying it on
+             * (mtime, size) alone left exactly that hole: an mtime-preserving
+             * rewrite reproduces the pair. `fileIdentity` adds the inode and ctime,
+             * which userspace cannot set — the same rule the hash memo uses.
+             */
+            if (fileIdentity(st) === previous.identity) {
                 return previous;
             }
         }
@@ -141,11 +163,10 @@ const getHitEntry = async (resolvedPath, tmpFileAbs) => {
     const js = cached.js;
     const css = await readCssSidecar(resolvedPath);
     const targets = islandTargets(js, tmpFileAbs);
-    const entry = { mtime: 0, size: 0, js, css, targets };
+    const entry = { identity: '', js, css, targets };
     try {
         const st = await fs.stat(resolvedPath);
-        entry.mtime = st.mtimeMs;
-        entry.size = st.size;
+        entry.identity = fileIdentity(st);
         if (hitMemo.size >= HIT_MEMO_CAP) {
             hitMemo.clear();
         }
@@ -162,7 +183,7 @@ export const compileSvelteWithWrite = async (filePath) => {
     const tmpFile = getTempFilePath(resolvedPath);
     const tmpFileAbs = path.resolve(getCwd(), tmpFile);
     const compileFresh = async (forceImports = false) => {
-        const { js, css, map } = await compileSvelte(filePath);
+        const { js, css, map, sourceVersion } = await compileSvelte(filePath);
         // Transform imports (resolves $app/*, $lib/*, etc.)
         const processId = traceStart('processImports');
         const code = await processImports(js, filePath, [], forceImports);
@@ -178,7 +199,13 @@ export const compileSvelteWithWrite = async (filePath) => {
         // This is the SINGLE owner of the cache entry: cacheManager must not
         // record again (the old double-record also stripped the sourceMappingURL
         // line from the persisted file, breaking V8 coverage remapping).
-        await recordCompile(resolvedPath, canonical);
+        //
+        // The version comes from the compile, not from a stat here: everything
+        // between reading the source and this call (processImports, the transform,
+        // the .map sidecar, the artifact write) is a window in which an editor save
+        // or a `cp` would otherwise leave this entry describing the new file while
+        // the artifact below is the old one's output.
+        await recordCompile(resolvedPath, canonical, sourceVersion);
         // Persist css next to the compiled file so cache hits can return the
         // same css object a miss would (public TestContext.css field).
         // Note: this write happens AFTER recordCompile, so a concurrent cache

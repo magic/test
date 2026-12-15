@@ -97,7 +97,7 @@ const compileBarrelImpl = async (filePath, currentChain, knownExports) => {
         const { name, path: sveltePath, isDefaultReexport } = exp;
         ddl('barrel EXPORT ' + name + ' ' + path.basename(sveltePath));
         const compileId = traceStart(`compileBarrel.export[${i + 1}/${validExports.length}] ${name}`);
-        const { js, map } = await compileSvelte(sveltePath);
+        const { js, map, sourceVersion } = await compileSvelte(sveltePath);
         const processId = traceStart('processImports');
         const processed = await processImports(js, sveltePath, currentChain);
         traceEnd(processId);
@@ -111,8 +111,10 @@ const compileBarrelImpl = async (filePath, currentChain, knownExports) => {
         const canonical = map ? processed + sourceMapCommentFor(tmpFileAbs) : processed;
         // Record each export in the persistent cache: the wrapper references
         // these temp files, and without manifest entries every worker would
-        // recompile the whole barrel's svelte exports from source.
-        await recordCompile(sveltePath, canonical);
+        // recompile the whole barrel's svelte exports from source. The version
+        // comes from the compile above, so the entry can never describe a
+        // different version than this artifact (see SourceVersion).
+        await recordCompile(sveltePath, canonical, sourceVersion);
         if (map) {
             await writeMapSidecar(tmpFileAbs, map, sveltePath);
         }

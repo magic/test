@@ -41,6 +41,8 @@ export declare const DEFAULT_MAX_EXTENSIONS = 100;
  *     actual CPU (starved vs genuinely hung).
  *  3. Stall watchdog — if NOTHING completes for stallTimeoutMs while items are
  *     in flight, every in-flight item is rejected with the full in-flight list.
+ *     Armed for that long after the last completion, not polled: the abort lands
+ *     on the timeout instead of on the next tick after it.
  *
  * The task promise can never be cancelled, so late settlements are swallowed by
  * the in-flight map: results are written exactly once.
