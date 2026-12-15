@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { open as openFile, rm as rmFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import fs from '@magic/fs'
 
@@ -77,6 +78,14 @@ export const readSource = async (
 interface CacheManifest {
   version: number
   svelteVersion: string
+  /**
+   * Fingerprint of the compile pipeline itself (see getPipelineStamp). The
+   * compiled artifact is a function of the source AND of the pipeline that
+   * produced it, so a pipeline change has to invalidate exactly like a svelte
+   * upgrade does — otherwise every entry keeps validating (the source hashes
+   * are untouched) and stale output is served forever.
+   */
+  pipeline?: string
   sources: Record<string, SourceEntry>
 }
 
@@ -193,6 +202,117 @@ const getInstalledSvelteVersion = async (): Promise<string> => {
   return installedSvelteVersion
 }
 
+/**
+ * The directories whose code produces cached artifacts: the svelte compile
+ * pipeline (compile, preprocess, import rewriting, transforms) and the loader
+ * stage that transpiles test files. Resolved relative to THIS module, so the
+ * compiled layout (…/dist/lib/caches → …/dist/lib/svelte) and the source layout
+ * both land on the right tree without a hardcoded package layout.
+ */
+const MODULE_URL = import.meta.url
+const HERE = path.dirname(fileURLToPath(MODULE_URL))
+const PIPELINE_DIRS = [
+  path.resolve(HERE, '..', 'svelte'),
+  path.resolve(HERE, '..', '..', 'bin', 'lib'),
+]
+
+let pipelineStamp: string | undefined
+
+/**
+ * Recursive *.js listing.
+ *
+ * Hand-rolled on purpose: `fs.getFiles(dir, { extension: '.js' })` from
+ * @magic/fs 0.0.41 filters the PARENT DIRECTORY path against the extension
+ * (`relativePath.endsWith(extension)` where relativePath is the entry's parent
+ * dir), so every call with an extension filter returns [] — which would have
+ * made this stamp silently 'unknown' and the invalidation a no-op.
+ */
+const collectJs = async (dir: string, into: string[], depth = 0): Promise<void> => {
+  if (depth > 4) {
+    return
+  }
+
+  let entries
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      await collectJs(path.join(dir, entry.name), into, depth + 1)
+    } else if (entry.name.endsWith('.js')) {
+      into.push(path.join(dir, entry.name))
+    }
+  }
+}
+
+/**
+ * Content hash of the pipeline's own code.
+ *
+ * Content, not mtime: an install re-extracts every file with a fresh mtime, and
+ * a stamp that moved on every `npm install` would wipe the compile cache CI
+ * deliberately persists between jobs (MAGIC_TEST_CACHE_DIR). Sizes and hashes
+ * are what survive that.
+ *
+ * Memoized per process and computed lazily — a cold cache never asks for it.
+ * 'unknown' means the pipeline could not be read, which must never invalidate
+ * (same rule as the svelte version: a process that could not look should not
+ * destroy a cache shared with every other worker).
+ */
+export const getPipelineStamp = async (): Promise<string> => {
+  if (pipelineStamp !== undefined) {
+    return pipelineStamp
+  }
+
+  /*
+   * Only the compiled pipeline can be stamped. @magic/test's own suite runs the
+   * runner from dist and its tests from src (imports resolve to ./src), so the
+   * two layouts would compute two different stamps for one run and keep wiping
+   * each other's cache mid-test. Consumers never hit that: their runner and
+   * workers both load the installed dist. From source there is nothing reliable
+   * to judge, so report 'unknown' — which never invalidates.
+   */
+  if (!MODULE_URL.endsWith('.js')) {
+    return 'unknown'
+  }
+
+  const files: string[] = []
+
+  for (const dir of PIPELINE_DIRS) {
+    await collectJs(dir, files)
+  }
+
+  if (files.length === 0) {
+    return 'unknown'
+  }
+
+  files.sort()
+
+  const hash = crypto.createHash('sha256')
+  let ok = true
+
+  for (const file of files) {
+    try {
+      hash.update(path.relative(HERE, file))
+      hash.update(await fs.readFile(file, 'utf-8'))
+    } catch {
+      ok = false
+      break
+    }
+  }
+
+  if (!ok) {
+    // A transient read failure must not be remembered as a real stamp — every
+    // worker would then invalidate the shared cache on a mismatch.
+    return 'unknown'
+  }
+
+  pipelineStamp = hash.digest('hex')
+  return pipelineStamp
+}
+
 let clearInFlight: Promise<void> | null = null
 const clearCacheLocked = async (): Promise<void> => {
   clearInFlight ??= (async () => {
@@ -204,6 +324,32 @@ const clearCacheLocked = async (): Promise<void> => {
   })()
   return clearInFlight
 }
+
+/**
+ * Can this manifest stand for artifacts produced by THIS process?
+ *
+ * Two ways it cannot, and both mean "every source hash still matches, yet the
+ * output on disk was made by something else":
+ *
+ * - a different svelte version (the compiler changed),
+ * - a different compile pipeline (preprocessors, import rewriting, transforms —
+ *   all of @magic/test's own code between the source and the artifact).
+ *
+ * An UNRESOLVED value ('unknown': a package or pipeline we could not read)
+ * never invalidates — on EITHER side. A process that merely failed to look must
+ * not destroy a cache directory shared with every other worker of the run, and
+ * neither must a process that cannot judge the recorded value: a manifest
+ * stamped 'unknown' (written from source, where the pipeline cannot be
+ * fingerprinted) has to be ignorable rather than a reason to wipe.
+ */
+export const isStaleManifest = (
+  m: Pick<CacheManifest, 'svelteVersion' | 'pipeline'>,
+  current: { svelteVersion: string; pipeline: string },
+): boolean =>
+  (current.svelteVersion !== 'unknown' &&
+    m.svelteVersion !== 'unknown' &&
+    m.svelteVersion !== current.svelteVersion) ||
+  (current.pipeline !== 'unknown' && m.pipeline !== 'unknown' && m.pipeline !== current.pipeline)
 
 export const loadManifest = async (): Promise<CacheManifest | null> => {
   try {
@@ -226,8 +372,12 @@ export const loadManifest = async (): Promise<CacheManifest | null> => {
     // transient read failure) must never invalidate: a process that merely
     // could not read the version would otherwise rm -rf the cache dir shared
     // with every other worker of the run.
-    const installed = await getInstalledSvelteVersion()
-    if (installed !== 'unknown' && m.svelteVersion !== installed) {
+    if (
+      isStaleManifest(m, {
+        svelteVersion: await getInstalledSvelteVersion(),
+        pipeline: await getPipelineStamp(),
+      })
+    ) {
       await clearCacheLocked()
       return null
     }
@@ -456,7 +606,12 @@ const mutateManifest = async (
       }
       // No manifest yet, or one we cannot parse (atomic writes make a torn
       // file impossible; this is the corrupt-foreign-file case).
-      m = { version: 1, svelteVersion: await getInstalledSvelteVersion(), sources: {} }
+      m = {
+        version: 1,
+        svelteVersion: await getInstalledSvelteVersion(),
+        pipeline: await getPipelineStamp(),
+        sources: {},
+      }
     }
     await fn(m)
     await fs.mkdirp(CACHE_DIR)

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { getPipelineStamp, isStaleManifest, loadManifest } from '#lib/caches/persistentCache.js'
 import { compileSvelteWithWrite } from '#lib/svelte/compile/compileSvelteWithWrite.js'
 
 // Fixtures live in os.tmpdir like the other compile suites: sources outside the
@@ -58,6 +59,70 @@ export default {
       expect: (v: { sameLength: boolean; sameMtime: boolean; rendered: boolean; stale: boolean }) =>
         v.sameLength && v.sameMtime && v.rendered && !v.stale,
       info: 'an mtime- and size-preserving rewrite is not served from the hit memo',
+    },
+    {
+      /*
+       * The artifact is a function of the pipeline as well as the source: after
+       * the compile stage changes, every source hash still matches, so without
+       * a pipeline stamp nothing invalidates and the previous output is served
+       * forever. The stamp hashes the pipeline's own code by CONTENT — an install
+       * re-extracts every file with a fresh mtime, which would wipe the cache CI
+       * persists between jobs.
+       */
+      fn: async () => {
+        const stamp = await getPipelineStamp()
+        const m = await loadManifest()
+        const svelteVersion = m?.svelteVersion ?? '5.0.0'
+
+        /*
+         * The rule is asserted with concrete stamps: this process may be running
+         * from source, where the pipeline is deliberately not fingerprinted
+         * (see getPipelineStamp) and every stamp-dependent expectation would be
+         * vacuous.
+         */
+        return {
+          // either a real fingerprint or a deliberate "cannot judge"
+          shape: stamp === 'unknown' || stamp.length === 64,
+          stable: (await getPipelineStamp()) === stamp,
+          keeps: !isStaleManifest(
+            { svelteVersion, pipeline: 'pipeline-a' },
+            { svelteVersion, pipeline: 'pipeline-a' },
+          ),
+          dropsPipelineChange: isStaleManifest(
+            { svelteVersion, pipeline: 'pipeline-old' },
+            { svelteVersion, pipeline: 'pipeline-new' },
+          ),
+          dropsSvelteChange: isStaleManifest(
+            { svelteVersion: '0.0.1', pipeline: 'pipeline-a' },
+            { svelteVersion: '5.0.0', pipeline: 'pipeline-a' },
+          ),
+          // unreadable on either side never wipes a shared cache
+          unreadableIsSafe:
+            !isStaleManifest(
+              { svelteVersion: '0.0.1', pipeline: 'pipeline-old' },
+              { svelteVersion: 'unknown', pipeline: 'unknown' },
+            ) &&
+            !isStaleManifest(
+              { svelteVersion: 'unknown', pipeline: 'unknown' },
+              { svelteVersion: '5.0.0', pipeline: 'pipeline-new' },
+            ),
+        }
+      },
+      expect: (v: {
+        shape: boolean
+        stable: boolean
+        keeps: boolean
+        dropsPipelineChange: boolean
+        dropsSvelteChange: boolean
+        unreadableIsSafe: boolean
+      }) =>
+        v.shape &&
+        v.stable &&
+        v.keeps &&
+        v.dropsPipelineChange &&
+        v.dropsSvelteChange &&
+        v.unreadableIsSafe,
+      info: 'a changed compile pipeline invalidates the manifest; an unreadable one never does',
     },
   ] satisfies Test[],
 }
