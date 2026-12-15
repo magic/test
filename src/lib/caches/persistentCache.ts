@@ -178,7 +178,8 @@ const getCachePath = (sourcePath: string): string => {
 // compiler, not just the source hash.
 let installedSvelteVersion: string | undefined
 
-const getInstalledSvelteVersion = async (): Promise<string> => {
+/** The svelte version this process compiles with ('unknown' when unreadable). */
+export const getInstalledSvelteVersion = async (): Promise<string> => {
   if (installedSvelteVersion === undefined) {
     let version = 'unknown'
     try {
@@ -791,6 +792,37 @@ export const sweepStaleManifest = async (): Promise<number> => {
   })
   // The mutation is skipped when the manifest could not be read (transient
   // error) — nothing was deleted, so nothing was dropped.
+  return written ? dropped : 0
+}
+
+/**
+ * Drop manifest entries by source path.
+ *
+ * Used by the cache cap: an evicted artifact is already a safe miss
+ * (getCachedCompile checks the file exists), but leaving its entry behind
+ * keeps the manifest describing artifacts that are not there — and the
+ * manifest is what every worker reads first.
+ *
+ * @param {Iterable<string>} keys source paths
+ * @returns {Promise<number>} how many entries were dropped
+ */
+export const dropManifestEntries = async (keys: Iterable<string>): Promise<number> => {
+  const set = new Set(keys)
+  if (set.size === 0) {
+    return 0
+  }
+
+  let dropped = 0
+
+  const written = await mutateManifest(m => {
+    for (const key of set) {
+      if (m.sources[key]) {
+        delete m.sources[key]
+        dropped++
+      }
+    }
+  })
+
   return written ? dropped : 0
 }
 

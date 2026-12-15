@@ -24,6 +24,8 @@ import { abort } from '../run.js'
 import { isolation } from '../run/isolation.js'
 
 const cwd = process.cwd()
+/** When this run started: the cache cap never evicts newer files than these. */
+const startedAt = Date.now()
 let childProcess: ReturnType<typeof cli.spawn> | null = null
 let shutdownInProgress = false
 
@@ -42,6 +44,7 @@ const res = cli({
     ['--nice'],
     ['--production', '--prod', '--p', '-p'],
     ['--native'],
+    ['--cache'],
   ],
   // env: [[['--production', '--prod', '--p', '-p'], 'NODE_ENV', 'production']],
   help: {
@@ -63,6 +66,7 @@ const res = cli({
       '--nice':
         'CPU nice value 0-19 for the test process (default 10 on macOS/Linux: keeps the machine responsive; 0 = no throttling, env: MAGIC_TEST_NICE)',
       '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
+      '--cache': 'print what is in the compile cache after the run (size, entries, stamps, cap)',
     },
     header: `
 simple unit testing. runs all tests found in {cwd}/test/
@@ -78,6 +82,7 @@ t -f test/lib/caches/cache.ts => run a single test file
 t -f test/lib -f test/run => union of multiple paths (repeatable)
 t --native => run tests with the native node --test runner (with coverage)
 t -s => show slowest tests
+t --cache => run, then report the compile cache (size, entries, staleness)
 t -h => this help text
 
 npm example:
@@ -94,6 +99,13 @@ npm run test -- -f test/lib/caches
 `.trim(),
   },
 })
+
+const formatBytes = (bytes: number): string =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+    : bytes >= 1024
+      ? `${(bytes / 1024).toFixed(0)} KB`
+      : `${bytes} B`
 
 export interface BuildUnitCommandProps {
   isProd: boolean
@@ -575,6 +587,29 @@ const run = async () => {
       if (resultsFile) {
         stats.summary(resultsFile)
       }
+    }
+
+    /*
+     * Cache housekeeping, AFTER the child has exited: every file under the
+     * cache dir is an import target, so evicting while a run is importing is
+     * an ERR_MODULE_NOT_FOUND rather than a cache miss. With the run over,
+     * deleting an artifact costs its next run a recompile and nothing else.
+     *
+     * The cap is skipped entirely (no walk) when disabled; see cap.ts.
+     */
+    const { enforceCacheCap } = await import('../lib/caches/cap.js')
+    const cap = await enforceCacheCap({ notBefore: startedAt }).catch(() => null)
+
+    if (cap && cap.evicted > 0) {
+      log(
+        `cache: over the cap - evicted ${cap.evicted} file(s), ` +
+          `freed ${formatBytes(cap.freedBytes)}, dropped ${cap.entriesDropped} entries`,
+      )
+    }
+
+    if (res.args.cache) {
+      const { cacheReport, formatCacheReport } = await import('../lib/caches/report.js')
+      log(`\n${formatCacheReport(await cacheReport()).join('\n')}\n`)
     }
   })
   childProcess.on('error', err => {
