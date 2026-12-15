@@ -109,6 +109,10 @@ t --nice 0
 
   p([
     'svelte and ts compilation is cached persistently between runs.',
+    ' The cache dir is capped (MAGIC_TEST_CACHE_MAX_MB, default 512, 0 disables):',
+    ' over the ceiling the oldest derived files are evicted after the run —',
+    ' everything under it is derived, so an eviction only costs a recompile.',
+    ' t --cache reports what is in it (size, entries, stamps, cap).',
     ' Set MAGIC_TEST_COMPILE_CACHE=0 to restore the old always-recompile behavior:',
   ]),
 

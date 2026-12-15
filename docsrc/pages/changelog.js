@@ -1,6 +1,29 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.67'),
+  ul([
+    li(
+      'fix(cache): the persistent compile cache can no longer serve an artifact for a source version it was not compiled from - entries recorded the file stat at record time, so a write during the compile window (editor save, cp, git stash/pop, formatter; 25-800ms measured, most of it processImports) left the manifest describing the NEW file next to the OLD output, validating perfectly forever. compileSvelte now returns the SourceVersion it compiled (stat before the read, sha256 of those bytes) and recordCompile requires it; getCachedCompile no longer skips the hash when mtime+size match (an mtime-preserving rewrite - cp -p, rsync -a, touch -r, a restore - used to hit forever), and the hash/hit memos are keyed on the file identity (dev:ino:ctime:mtime:size) instead of the forgeable (mtime, size); an untouched file still costs one stat and no read',
+    ),
+    li(
+      'fix(cache): the manifest is invalidated when the compile pipeline itself changes - the artifact is a function of the source AND of the pipeline (preprocessors, import rewriting, transforms), and a pipeline change used to leave every source hash matching with nothing to invalidate; the manifest now records a content hash of the pipeline code (content, not mtime, so installs that re-extract with fresh mtimes do not wipe CI caches; computed lazily, memoized per process; unknown never invalidates, on either side)',
+    ),
+    li(
+      'fix(svelte): the source map is part of the compiled island - a missing .map sidecar (partial wipe, failed write) left the component hitting the cache with every import intact and every test green, while V8 coverage remapping through it silently read 0%; the island check now requires the sidecar when referenced, turning that into the recompile-and-heal path (the css sidecar stays optional by design)',
+    ),
+    li(
+      'feat(cache): the cache dir has a ceiling and can be inspected - it had no bound at all (the sweep dropped manifest entries whose source was gone but never the files behind them), so a CI job caching MAGIC_TEST_CACHE_DIR between runs only ever grew. MAGIC_TEST_CACHE_MAX_MB (default 512, 0 disables) evicts the oldest derived files after the run down to half of it - never anything newer than the run (a compiled artifact is an import target; deleting one mid-run is an ERR_MODULE_NOT_FOUND), never the manifest/lock/discovery files - and drops their manifest entries. New t --cache prints per-bucket size, entry count, the svelte/pipeline stamps and whether they are current, orphaned artifacts, and the cap state',
+    ),
+    li(
+      'fix(collection): the stall watchdog is armed, not polled - the setInterval poll (stallTimeoutMs/4, floor 250ms) woke the loop even while the batch was healthy and added up to a quarter of the timeout (5s at the default) on top of every abort, so a correct abort could be observed seconds late and fail its own wall-clock bound on a busy box; a setTimeout armed on the last progress and re-armed by every completion makes the bound the bound, and a healthy batch costs no wake-ups (test: the abort bound now measures the thread actual timer lag instead of os.loadavg(), which reports an idle box during a full run)',
+    ),
+    li(
+      'test(ddl): the DDL capture tests capture for real now - ddl writes through process._rawDebug, not console.log, so the stub recorded nothing and the deep-equal check forgave the empty side; the release-order test snapshots the map array instead of holding a live reference to one a later ddlRelease splices',
+    ),
+    li('deps: updates (svelte 5.61.1, oxc-parser 0.163.0, @magic/* bumps; the glob/minimatch overrides are gone)'),
+  ]),
+
   h2({}, '0.3.66'),
   ul([
     li(

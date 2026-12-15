@@ -63,6 +63,7 @@ t
     li('-s, --slow, --timing - Show the slowest tests'),
     li('--nice N - CPU nice value for the test process (default 10, 0 disables)'),
     li('--native - Use the native node --test runner (with coverage)'),
+    li('--cache - Report the compile cache after the run (size, entries, stamps, cap)'),
     li('--help - Show help text'),
   ]),
 

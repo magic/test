@@ -211,6 +211,12 @@ export default [
     li('MAGIC_TEST_TIMING — 1 = slow-test timing output (same as -s / --slow / --timing)'),
     li('MAGIC_TEST_ERROR_LENGTH — error string limit, 0 = unlimited (same as --error-length)'),
     li('MAGIC_TEST_TIMEOUT — per-test timeout in ms (same as --timeout)'),
+    li('MAGIC_TEST_SHARDING_SHARDS — same as --shards (env form)'),
+    li('MAGIC_TEST_SHARDING_ID — same as --shard-id (env form, 0-indexed)'),
+    li(
+      'MAGIC_TEST_PATHS — same as -f/--filter/--files: JSON array, the run is restricted to these test files/dirs',
+    ),
+    li('MAGIC_TEST_EXCLUDE — same as -e/--exclude: JSON array of exclude patterns'),
     li(
       'MAGIC_TEST_DISCOVERY_TIMEOUT — per-file discovery/import budget in ms; an item that expires while other files are still loading is extended, not dropped',
     ),
@@ -230,18 +236,27 @@ export default [
     li(
       'MAGIC_TEST_COMPILE_CONCURRENCY — svelte barrel-compile concurrency (default: effective CPUs, capped at 5)',
     ),
+    li('MAGIC_TEST_REMOTE_TIMEOUT_MS — remote .ts fetch timeout in ms (default 30000)'),
     li('MAGIC_TEST_THREADPOOL_SIZE — sets UV_THREADPOOL_SIZE for the child (not auto-derived)'),
     li('MAGIC_TEST_CGROUP_ROOT — read cgroup limits from this directory instead of /sys/fs/cgroup'),
     li('MAGIC_TEST_ENV_INFO — 1 = print the one-line environment banner (also printed by -l / -s)'),
+    li(
+      'MAGIC_TEST_DDL — trace shared-compile waits: [DDL] lines go to stderr via _rawDebug, and a watchdog dumps unresolved waits so a deadlock names the promise pair that never resolves',
+    ),
+    li('MAGIC_TEST_DEBUG — print import-resolution debug lines (e.g. $app shim resolution)'),
     li('MAGIC_TEST_WORKER_TIMEOUT_MS — worker round-trip backstop in ms'),
     li('MAGIC_TEST_NICE — CPU nice value 0-19 (same as --nice)'),
     li(
       'MAGIC_TEST_ADAPTIVE — 0 = disable adaptive worker throttling entirely (on CI only the host load-average branch is off; container pressure signals stay on)',
     ),
     li('MAGIC_TEST_WORKER_REUSE — 0 = one fresh worker per test'),
+    li('MAGIC_TEST_LAZY_BARREL — 1 = point imports at node_modules svelte barrels at a minimal on-demand barrel containing only the imported components, instead of the whole eager graph (pure named imports only; anything uncertain falls back to eager)'),
     li('MAGIC_TEST_COMPILE_CACHE — 0 = disable the persistent svelte/ts compile cache'),
     li(
       'MAGIC_TEST_CACHE_DIR — cwd-relative directory for compiled artifacts and the compile manifest (default node_modules/.magic-test-cache); point it outside node_modules so CI can cache it between jobs, it must stay inside the project',
+    ),
+    li(
+      'MAGIC_TEST_CACHE_MAX_MB — ceiling for the whole cache dir (default 512, 0 disables); over the ceiling the oldest derived files are evicted after the run, files newer than the run are never evicted, t --cache reports the state',
     ),
     li(
       'MAGIC_TEST_EAGER_DOM — 1 = build the DOM environment immediately on import (default: lazy)',
@@ -254,6 +269,7 @@ export default [
     li(
       'MAGIC_TEST_PREWARM_WORKERS — prewarm thread count (default: half the effective CPU count, capped at 4)',
     ),
+    li('MAGIC_TEST_PREWARM_TIMEOUT_MS — prewarm budget in ms (default 120000)'),
     li('MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED — false/0 = accept self-signed certificates'),
     li('MAGIC_TEST_VERBOSE_ERRORS — 1 = verbose error output'),
   ]),
