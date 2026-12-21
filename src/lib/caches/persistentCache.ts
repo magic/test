@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import fs from '@magic/fs'
 
 import { CACHE_DIR } from '../../constants.js'
-import { LRUCache } from './LRUCache.js'
 import { clearResolveTransformCache } from './resolveTransformCache.js'
 
 const MANIFEST_FILE = path.join(CACHE_DIR, 'manifest.json')
@@ -111,43 +110,34 @@ let manifestCache: CacheManifest | null = null
 // written a newer version so cache entries recorded mid-run are visible.
 let manifestMtime = 0
 let manifestSize = -1
-// SHA-256 hash of a source file, memoized per path against the file's
-// identity. The memo must not trust (mtime, size): that pair is exactly what
-// an mtime-preserving rewrite reproduces (`cp -p`, `rsync -a`, `touch -r`, a
-// backup restore), and a stale memo here would silently defeat the hash check
-// in getCachedCompile — the very check it exists to feed.
-//
-// `ino` and `ctimeMs` are what userspace cannot forge: every write updates
-// ctime (no API sets it) and a rename-over write — writeAtomic, most editors,
-// git checkout — swaps the inode. Together with mtime/size/dev they identify a
-// file version tightly enough that a hit here means "nobody touched this since
-// we read it", so the memo costs one stat instead of a read.
-const hashCache = new LRUCache<{ hash: string; identity: string }>(4096)
 
 type StatsLike = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
 
 /**
- * The version identity of a file on disk. Shared by every layer that decides
- * "has this source changed since we last looked?" — the hash memo here and the
- * compile hit memo in compileSvelteWithWrite — so a rewrite can never slip
- * through one layer because the other one trusts a weaker pair.
+ * The version identity of a file on disk.
+ *
+ * NOTE: identity alone can never decide "unchanged": filesystems with coarse
+ * timestamp granularity (ext4 updates ctime on a ~4ms tick) report an
+ * identical identity across an mtime- and size-preserving rewrite (`cp -p`,
+ * `rsync -a`, `touch -r`) that lands within one tick. Identity is a cheap
+ * hint, never a verdict — only a content read settles it (see hashFile).
  */
 export const fileIdentity = (stats: StatsLike): string =>
   `${stats.dev}:${stats.ino}:${stats.ctimeMs}:${stats.mtimeMs}:${stats.size}`
 
-const hashFile = async (filePath: string): Promise<string> => {
-  const stats = await fs.stat(filePath)
-  const identity = fileIdentity(stats)
-
-  const cached = hashCache.get(filePath)
-  if (cached && cached.identity === identity) {
-    return cached.hash
-  }
-
+/**
+ * SHA-256 of a source file's current bytes — recomputed on EVERY call.
+ *
+ * There is deliberately no (mtime, size, ctime, ino) memo: that pair is
+ * exactly what an mtime-preserving rewrite reproduces, and on coarse-tick
+ * filesystems even the ctime/ino pair can be identical across a rewrite
+ * within one tick. A stale memo here would silently defeat the hash check in
+ * getCachedCompile — the very check it exists to feed. The read is the cost
+ * of soundness.
+ */
+export const hashFile = async (filePath: string): Promise<string> => {
   const content = await fs.readFile(filePath, 'utf-8')
-  const hash = sha256(content)
-  hashCache.set(filePath, { hash, identity })
-  return hash
+  return sha256(content)
 }
 
 // Atomic write: a concurrent reader (sibling worker) must never observe a
@@ -630,7 +620,7 @@ const mutateManifest = async (
 
 export const getCachedCompile = async (
   sourcePath: string,
-): Promise<{ js: string; css: unknown } | null> => {
+): Promise<{ js: string; css: unknown; hash: string } | null> => {
   const m = await loadManifest()
   if (!m) {
     return null
@@ -645,9 +635,8 @@ export const getCachedCompile = async (
   // path. Skipping the hash when mtime+size match looked free but was the one
   // case the entry could not survive: a rewrite that reproduces both (an
   // mtime-preserving copy, a restore) reads as "unchanged" and serves the
-  // previous version's artifact forever. hashFile memoizes on an identity that
-  // includes the inode and ctime, so an untouched file still costs one stat and
-  // no read — the strictness is free, it just has to be about the right thing.
+  // previous version's artifact forever. Even the identity pair (ino+ctime)
+  // cannot be trusted on coarse-tick filesystems — see hashFile.
   let currentHash: string
   try {
     currentHash = await hashFile(sourcePath)
@@ -683,7 +672,7 @@ export const getCachedCompile = async (
   }
 
   const js = await fs.readFile(compiledPath, 'utf-8')
-  return { js, css: null }
+  return { js, css: null, hash: currentHash }
 }
 
 /**
@@ -743,7 +732,6 @@ export const clearCache = async (): Promise<void> => {
   manifestCache = null
   manifestMtime = 0
   manifestSize = -1
-  hashCache.clear()
   await clearResolveTransformCache()
 }
 

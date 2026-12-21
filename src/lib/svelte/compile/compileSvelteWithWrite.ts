@@ -6,7 +6,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import fs from '@magic/fs'
 
 import { getCwd, CACHE_DIR } from '../../../constants.js'
-import { fileIdentity, getCachedCompile, recordCompile } from '../../caches/persistentCache.js'
+import { getCachedCompile, hashFile, recordCompile } from '../../caches/persistentCache.js'
 import { traceStart, traceEnd } from '../../trace/timing.js'
 import { extractImportsSync } from './astParse.js'
 import { compileSvelte } from './compileSvelte.js'
@@ -134,19 +134,18 @@ const compiledImportsExist = async (targets: string[]): Promise<boolean> => {
 
 /**
  * Process-local memo of the cache-HIT path, keyed by source path and
- * versioned by the source file's identity (fileIdentity: dev/ino/ctime/mtime/
- * size). A memo only ever
+ * validated by the source's content hash. A memo only ever
  * short-circuits the manifest lookup, the compiled-file read and the css
  * sidecar read — the island target check still runs on every memo hit
- * (parallel exists), so stale-island self-healing and mid-run source
- * deletion behave exactly as without the memo. A deleted source fails the
- * stat and invalidates the entry. Bounded: a full memo is cleared, not
+ * (parallel exists) and the source hash is re-verified on every memo hit,
+ * so stale-island self-healing and mid-run source deletion behave exactly as
+ * without the memo. Bounded: a full memo is cleared, not
  * grown — the worst case is one extra disk round for recently seen files.
  */
 const HIT_MEMO_CAP = 512
 interface HitMemoEntry {
-  /** `fileIdentity` of the source when this entry was validated. */
-  identity: string
+  /** sha256 of the source bytes this entry's js was validated against. */
+  hash: string
   js: string
   css: CssObject | null
   targets: string[]
@@ -154,7 +153,7 @@ interface HitMemoEntry {
 const hitMemo = new Map<string, HitMemoEntry>()
 
 /**
- * Resolve the cache-hit entry for a source: memo fast path (source identity
+ * Resolve the cache-hit entry for a source: memo fast path (source hash
  * unchanged since the last validated hit → reuse js/css/targets, skipping
  * the manifest stat, the compiled-file read and the css sidecar read),
  * else the full persistent-cache validation. The island target check is NOT
@@ -168,16 +167,19 @@ const getHitEntry = async (
 ): Promise<HitMemoEntry | null> => {
   const previous = hitMemo.get(resolvedPath)
   if (previous) {
+    /*
+     * The memo short-circuits getCachedCompile, so it is the one place a
+     * stale hit could bypass the source hash entirely — re-verify the
+     * content hash before serving. An identity stat (mtime/size/ctime/ino)
+     * used to gate this, but coarse-tick filesystems (ext4 updates ctime on
+     * a ~4ms tick) reproduce an identical identity across an mtime- and
+     * size-preserving rewrite within one tick; the content hash is the only
+     * signal that cannot be fooled. A deleted source fails the read and
+     * invalidates the entry.
+     */
     try {
-      const st = await fs.stat(resolvedPath)
-      /*
-       * The memo short-circuits getCachedCompile, so it is the one place a
-       * stale hit could bypass the source hash entirely. Keying it on
-       * (mtime, size) alone left exactly that hole: an mtime-preserving
-       * rewrite reproduces the pair. `fileIdentity` adds the inode and ctime,
-       * which userspace cannot set — the same rule the hash memo uses.
-       */
-      if (fileIdentity(st) === previous.identity) {
+      const currentHash = await hashFile(resolvedPath)
+      if (currentHash === previous.hash) {
         return previous
       }
     } catch {
@@ -193,17 +195,11 @@ const getHitEntry = async (
   const js = cached.js as string
   const css = await readCssSidecar(resolvedPath)
   const targets = islandTargets(js, tmpFileAbs)
-  const entry: HitMemoEntry = { identity: '', js, css, targets }
-  try {
-    const st = await fs.stat(resolvedPath)
-    entry.identity = fileIdentity(st)
-    if (hitMemo.size >= HIT_MEMO_CAP) {
-      hitMemo.clear()
-    }
-    hitMemo.set(resolvedPath, entry)
-  } catch {
-    // stat failed — serve this hit, just don't memo it
+  const entry: HitMemoEntry = { hash: cached.hash, js, css, targets }
+  if (hitMemo.size >= HIT_MEMO_CAP) {
+    hitMemo.clear()
   }
+  hitMemo.set(resolvedPath, entry)
   return entry
 }
 
