@@ -9,6 +9,8 @@ import is from '@magic/types'
 
 import { resolve } from '#src/bin/lib/tsLoader.js'
 import { getCwd } from '#src/constants.js'
+import { resolveComponentSpecifier } from '#src/lib/svelte/compile/resolveComponentSpecifier.js'
+import { mount } from '#src/svelte.js'
 
 /**
  * P1 acceptance (.plans/COMPONENTS.md): unscoped packages whose exports map
@@ -44,6 +46,7 @@ const beforeAll = async (): Promise<void> => {
             types: './index.d.ts',
             svelte: './index.svelte',
           },
+          './widget': './widget.svelte',
         },
       },
       null,
@@ -51,6 +54,10 @@ const beforeAll = async (): Promise<void> => {
     ),
   )
   await writeFile(path.join(SVELTE_ONLY, 'index.svelte'), COMPONENT_SOURCE)
+  await writeFile(
+    path.join(SVELTE_ONLY, 'widget.svelte'),
+    `<script>\n  let { label = 'widget' } = $props()\n</script>\n<span>{label}</span>\n`,
+  )
 
   await mkdir(SVELTE_AND_IMPORT, { recursive: true })
   await writeFile(
@@ -159,6 +166,58 @@ const tests: Test[] = [
     },
     expect: 'plain-js',
     info: 'runtime import of a svelte+import package yields the JS entry, not the compiled component',
+  },
+  // ---- mount() accepts bare package specifiers (P1 follow-up) -------------------
+  {
+    fn: async () => {
+      const root = await resolveComponentSpecifier('@magic-test-fixture/svelte-only-exports')
+      const sub = await resolveComponentSpecifier('@magic-test-fixture/svelte-only-exports/widget')
+      return {
+        rootIsSvelte: is.string(root) && root.endsWith('index.svelte'),
+        rootAbsolute: is.string(root) && root.startsWith('/'),
+        subIsSvelte: is.string(sub) && sub.endsWith('widget.svelte'),
+      }
+    },
+    expect: (v: { rootIsSvelte: boolean; rootAbsolute: boolean; subIsSvelte: boolean }) =>
+      v.rootIsSvelte && v.rootAbsolute && v.subIsSvelte,
+    info: 'resolveComponentSpecifier maps root and subpath bare specifiers to the package .svelte files',
+  },
+  {
+    fn: async () => {
+      const [rel, absent, jsPkg] = await Promise.all([
+        resolveComponentSpecifier('./relative.svelte'),
+        resolveComponentSpecifier('@magic-test-fixture/definitely-not-installed-xyz'),
+        resolveComponentSpecifier('@magic-test-fixture/svelte-and-import'),
+      ])
+      return { rel, absent, jsPkg }
+    },
+    expect: (v: { rel: unknown; absent: unknown; jsPkg: unknown }) =>
+      v.rel === null && v.absent === null && v.jsPkg === null,
+    info: 'path-shaped, uninstalled, and non-.svelte specifiers resolve to null (callers keep path semantics)',
+  },
+  {
+    fn: async () => {
+      const result = await mount('@magic-test-fixture/svelte-only-exports', {
+        props: { name: 'magic' },
+      })
+      const html = result.target.innerHTML
+      await result.unmount()
+      return html
+    },
+    expect: (v: unknown) => is.string(v) && (v as string).includes('hello magic'),
+    info: 'mount() mounts a component from an unscoped svelte-only package by bare specifier',
+  },
+  {
+    fn: async () => {
+      const result = await mount('@magic-test-fixture/svelte-only-exports/widget', {
+        props: { label: 'sub' },
+      })
+      const html = result.target.innerHTML
+      await result.unmount()
+      return html
+    },
+    expect: (v: unknown) => is.string(v) && (v as string).includes('sub'),
+    info: 'mount() resolves subpath bare specifiers (exports "./widget") to the package component',
   },
 ]
 

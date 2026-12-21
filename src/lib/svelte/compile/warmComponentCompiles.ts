@@ -7,6 +7,7 @@ import is from '@magic/types'
 import { getCwd } from '../../../constants.js'
 import { compileSvelteWithWrite } from './compileSvelteWithWrite.js'
 import { parallelMap } from './parallelMap.js'
+import { resolveComponentSpecifier } from './resolveComponentSpecifier.js'
 import { findNearestPackageJson, resolveImportMapSpecifier } from './resolveImportMap.js'
 
 type ComponentRef = { component?: string | [string, Record<string, unknown>?] }
@@ -56,9 +57,9 @@ export const collectComponentPaths = (
 
 /**
  * Resolve a component reference (import-map specifier, absolute or relative
- * path) to an existing file, or null. Unresolvable `#` specs are dropped
- * (the mount surfaces the real error later) instead of falling back to a
- * literal `#...` path that can never exist.
+ * path, or bare package specifier) to an existing file, or null. Unresolvable
+ * `#` specs are dropped (the mount surfaces the real error later) instead of
+ * falling back to a literal `#...` path that can never exist.
  */
 export const resolveComponentPath = async (componentPath: string): Promise<string | null> => {
   try {
@@ -74,6 +75,20 @@ export const resolveComponentPath = async (componentPath: string): Promise<strin
       abs = resolved
     } else {
       abs = path.isAbsolute(componentPath) ? componentPath : path.resolve(getCwd(), componentPath)
+      if (
+        !(await fs.exists(abs)) &&
+        !path.isAbsolute(componentPath) &&
+        !componentPath.startsWith('.')
+      ) {
+        // Bare package specifier (e.g. "svelte-easy-crop", "@scope/ui/Button")
+        // — resolve through the package's svelte export condition so the
+        // prewarm warms packaged components too (same helper mount uses).
+        const pkgPath = await resolveComponentSpecifier(componentPath)
+        if (!pkgPath) {
+          return null
+        }
+        abs = pkgPath
+      }
     }
     if (!(await fs.exists(abs))) {
       return null
