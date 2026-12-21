@@ -400,6 +400,7 @@ export const saveManifest = async (manifest?: CacheManifest): Promise<void> => {
   // drop entries other workers had just recorded (→ phantom cache misses
   // and duplicate compiles).
   const token = await acquireManifestLock()
+  const heartbeat = startManifestLockHeartbeat(token)
   try {
     let latest: CacheManifest | null = null
     try {
@@ -429,6 +430,7 @@ export const saveManifest = async (manifest?: CacheManifest): Promise<void> => {
     manifestMtime = after.mtimeMs
     manifestSize = after.size
   } finally {
+    clearInterval(heartbeat)
     await releaseManifestLock(token)
   }
 }
@@ -547,8 +549,11 @@ const acquireManifestLock = async (): Promise<string> => {
       } else if (rec.pid !== process.pid && !pidAlive(rec.pid)) {
         steal = true
       } else if (age > 10000) {
-        // Pathological stall (a same-pid holder is an async continuation
-        // behind a long sync task). Steal; the stale holder's release is
+        // Pathological stall. A slow-but-yielding holder keeps the lock
+        // fresh via the heartbeat (startManifestLockHeartbeat), so this
+        // only fires for a genuinely wedged process — e.g. a same-pid
+        // holder frozen behind a long SYNC task, where the heartbeat
+        // cannot run either. Steal; the stale holder's release is
         // neutralized by the token check.
         steal = true
       }
@@ -564,15 +569,61 @@ const acquireManifestLock = async (): Promise<string> => {
 }
 
 const releaseManifestLock = async (token: string): Promise<void> => {
-  try {
-    const rec = await readLockRecord()
-    if (rec && rec.token === token) {
-      await rmFile(LOCK_FILE, { force: true })
+  // Bounded retry: a transient failure here orphans the lock record, and an
+  // orphaned record is what the 10s age-steal recovers from — the steal and
+  // everything it sets in motion (stolen-from holders fencing their writes,
+  // lost mutations) is the whole lost-update cascade. Retrying the release
+  // turns a transient read/write failure into a retry instead of an orphan.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const rec = await readLockRecord()
+      if (rec && rec.token === token) {
+        await rmFile(LOCK_FILE, { force: true })
+        return
+      }
+      // token mismatch (or no record): our lock was stolen — never delete it
+      return
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 20))
     }
-    // token mismatch (or no record): our lock was stolen — never delete it
-  } catch {
-    // best-effort
   }
+}
+
+/*
+ * Keep a held lock fresh while a (possibly slow) manifest RMW runs.
+ *
+ * The steal path treats a lock older than 10s as a pathological stall —
+ * and under full-suite load the RMW itself (read + parse + mutate +
+ * stringify + atomic write of a multi-MB manifest under I/O starvation)
+ * can exceed that. A steal mid-RMW is a LOST UPDATE: both sides then
+ * write from their own earlier read, and the later write drops the
+ * other's entries — reproduced in a full run as five steals at age >10s
+ * against LIVE same-process holders, and a just-recorded cache entry
+ * missing on the very next lookup. A holder that is merely slow — not
+ * frozen — heartbeats instead, so the age rule only ever fires for
+ * genuinely wedged processes. The interval must stay well under the 10s
+ * steal threshold; a heartbeat cannot fire while the loop is
+ * synchronously blocked, which is exactly the case the steal path
+ * exists for.
+ */
+const MANIFEST_LOCK_HEARTBEAT_MS = 3000
+
+const startManifestLockHeartbeat = (token: string): ReturnType<typeof setInterval> => {
+  return setInterval(() => {
+    void (async () => {
+      try {
+        const rec = await readLockRecord()
+        if (!rec || rec.token !== token) {
+          // no longer ours — a steal already happened; never re-publish
+          return
+        }
+        // atomic replace with identical content: fresh mtime, same token
+        await writeAtomic(LOCK_FILE, JSON.stringify(rec))
+      } catch {
+        // best effort — a vanished lock is handled by the next acquisition
+      }
+    })()
+  }, MANIFEST_LOCK_HEARTBEAT_MS)
 }
 
 /**
@@ -580,41 +631,119 @@ const releaseManifestLock = async (token: string): Promise<void> => {
  * across processes (file lock). Used by every mutation path so deletions
  * (lazy stale-drop, sweep) are not re-merged from a stale on-disk copy.
  */
+/* Bounded re-read/re-apply attempts in mutateManifest before writing anyway. */
+const MANIFEST_RMW_RETRIES = 3
+
 const mutateManifest = async (
   fn: (m: CacheManifest) => void | Promise<void>,
 ): Promise<CacheManifest | null> => {
-  const token = await acquireManifestLock()
-  try {
-    let m: CacheManifest
+  /*
+   * Outer loop: the write fence below can find our lock stolen (a holder
+   * starved of event-loop time ages past the 10s steal threshold while its
+   * RMW continuation is queued behind the backlog). Instead of dropping the
+   * mutation — a lost record is a phantom miss — re-acquire and redo it. A
+   * redo only fails the same way if stolen from again inside its
+   * millisecond-wide write window; the attempts make that vanishing.
+   */
+  for (let fenceAttempt = 0; ; fenceAttempt++) {
+    const token = await acquireManifestLock()
+    const heartbeat = startManifestLockHeartbeat(token)
     try {
-      m = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8')) as CacheManifest
-    } catch (e) {
-      if (!isMissing(e) && !(e instanceof SyntaxError)) {
-        // Transient read error: rebuilding from an UNREADABLE manifest would
-        // write back an empty one and drop every other worker's entries. Skip
-        // this mutation instead — the entry is recorded on the next compile.
+      let m: CacheManifest | null = null
+      for (let attempt = 0; ; attempt++) {
+        /*
+         * Optimistic concurrency on top of the lock. Record the manifest's
+         * identity (mtime+size) before reading and re-check it after `fn`
+         * ran: a write landing in between means our read went stale. While
+         * we "hold" the lock that only happens when a starved holder was
+         * stolen from and its DELAYED write interleaved with the stealer's
+         * — reproduced in a full run as five steals at age >10s against
+         * live holders, and a just-recorded cache entry missing on the very
+         * next lookup (the stealer's commit clobbered by the stalled
+         * holder's late write). Re-read and re-apply instead of clobbering;
+         * every caller's fn is idempotent (set/delete/filter). Bounded:
+         * after the retries we write anyway — the check only ever narrows
+         * the lost-update window, it can never widen it.
+         */
+        let beforeMtime: number | null = null
+        let beforeSize = -1
+        try {
+          const st = await fs.stat(MANIFEST_FILE)
+          beforeMtime = st.mtimeMs
+          beforeSize = st.size
+        } catch {
+          // no manifest on disk yet
+        }
+
+        try {
+          m = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8')) as CacheManifest
+        } catch (e) {
+          if (!isMissing(e) && !(e instanceof SyntaxError)) {
+            // Transient read error: rebuilding from an UNREADABLE manifest
+            // would write back an empty one and drop every other worker's
+            // entries. Skip this mutation instead — the entry is recorded on
+            // the next compile.
+            return null
+          }
+          // No manifest yet, or one we cannot parse (atomic writes make a
+          // torn file impossible; this is the corrupt-foreign-file case).
+          m = {
+            version: 1,
+            svelteVersion: await getInstalledSvelteVersion(),
+            pipeline: await getPipelineStamp(),
+            sources: {},
+          }
+        }
+        await fn(m)
+
+        let concurrent = false
+        try {
+          const st = await fs.stat(MANIFEST_FILE)
+          concurrent = st.mtimeMs !== beforeMtime || st.size !== beforeSize
+        } catch {
+          // vanished between the attempts — only "concurrent" if it was
+          // there before (a cold cache staying cold is not a write)
+          concurrent = beforeMtime !== null
+        }
+        if (!concurrent || attempt >= MANIFEST_RMW_RETRIES) {
+          break
+        }
+      }
+
+      if (!m) {
         return null
       }
-      // No manifest yet, or one we cannot parse (atomic writes make a torn
-      // file impossible; this is the corrupt-foreign-file case).
-      m = {
-        version: 1,
-        svelteVersion: await getInstalledSvelteVersion(),
-        pipeline: await getPipelineStamp(),
-        sources: {},
+      /*
+       * FENCE: verify we still hold the lock immediately before writing. If it
+       * was stolen while we were starved, the stealer has already committed its
+       * RMW and our write would clobber it with our stale read — the lost
+       * update the whole lock exists to prevent, and no read-side check can
+       * close the check-then-rename gap under starvation. Retry the mutation
+       * under a fresh lock instead of writing over the stealer's commit.
+       */
+      const liveRec = await readLockRecord()
+      if (!liveRec || liveRec.token !== token) {
+        if (fenceAttempt >= 2) {
+          // Stolen twice inside millisecond windows: drop rather than loop
+          // forever. A lost record is a cache miss that self-heals (the next
+          // lookup recompiles and re-records); a clobber is data loss.
+          return null
+        }
+        clearInterval(heartbeat)
+        continue
       }
+      await fs.mkdirp(CACHE_DIR)
+      const written = JSON.stringify(m, null, 2)
+      await writeAtomic(MANIFEST_FILE, written)
+      const after = await fs.stat(MANIFEST_FILE)
+      manifestCache = m
+      manifestMtime = after.mtimeMs
+      manifestSize = after.size
+      return m
+    } finally {
+      clearInterval(heartbeat)
+      await releaseManifestLock(token)
     }
-    await fn(m)
-    await fs.mkdirp(CACHE_DIR)
-    const written = JSON.stringify(m, null, 2)
-    await writeAtomic(MANIFEST_FILE, written)
-    const after = await fs.stat(MANIFEST_FILE)
-    manifestCache = m
-    manifestMtime = after.mtimeMs
-    manifestSize = after.size
-    return m
-  } finally {
-    await releaseManifestLock(token)
   }
 }
 
