@@ -140,9 +140,23 @@ const tests: Test[] = [
     fn: async () => {
       const pool = getWorkerPool(2)
       const order: number[] = []
+      let t3Started: () => void
+      const t3Gate = new Promise<void>(resolve => {
+        t3Started = resolve
+      })
+      /*
+       * Wall-clock interleaving is not the contract: under event-loop load a
+       * slow task's timer can fire before a fast one's, so "t2 (5ms) ends
+       * before t1 (30ms)" is scheduling-dependent — a stall reordered it to
+       * [1,2,4,5,3] and flaked the assertion. The gate makes the order
+       * causal instead: t1 holds its slot until t3 has started, so if t3
+       * starts at all, it started while t1 was still running — i.e. via the
+       * slot t2 freed, not t1's. Every step of the resulting order is a
+       * cause-effect (FIFO dequeue, slot release, gate), never a race.
+       */
       const t1 = pool(async () => {
         order.push(1)
-        await sleep(30)
+        await t3Gate
         order.push(4)
       })
       const t2 = pool(async () => {
@@ -152,12 +166,12 @@ const tests: Test[] = [
       })
       const t3 = pool(async () => {
         order.push(5)
+        t3Started()
       })
       await Promise.all([t1, t2, t3])
-      // t3 must start after t2 finishes (limit 2)
-      return order.slice(0, 4)
+      return order
     },
-    expect: [1, 2, 3, 5],
+    expect: [1, 2, 3, 5, 4],
     info: 'queued task starts when a slot frees up',
   },
   // pool propagates errors and releases slot
