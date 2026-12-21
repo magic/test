@@ -246,7 +246,20 @@ export default [
        * blocked for seconds by unrelated work, and the abort — correct, fully
        * labelled, 5.3s in — failed the assertion.
        */
-      const bound = Math.max(5_000, 6 * (100 + maxLag))
+      /*
+       * The bound is HALF THE ITEM TIMEOUT, not a wall-clock latency floor.
+       * The point of the test is "aborted, not waited out" — a dead watchdog
+       * lands at ~60s (the item timeout), anything well below that is the
+       * watchdog doing its job. An absolute floor (the old 5s) is a property
+       * of how loaded the box is, not of the mechanism: a full-suite run on a
+       * busy machine measured a correct, fully-labelled abort at 7.0s with
+       * the loop healthy (maxLag 0 — the delay was thread scheduling the
+       * interval probe cannot see) and failed the floor. Half the item
+       * timeout keeps the wait-out detection (60s > 30s) and drops the
+       * load-dependent failure mode — the same reasoning as dropping the
+       * latency assertion below.
+       */
+      const bound = itemTimeoutMs / 2
 
       return {
         elapsed,
