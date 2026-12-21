@@ -5,8 +5,8 @@ import { cache, pendingPromises } from '../../caches/cache.js';
 import { readSource } from '../../caches/persistentCache.js';
 import { getSvelteCompiler } from '../compiler-cache.js';
 import { testExportsPreprocessor, viteDefinePreprocessor, resolveNodeModulesRelativeImportsPreprocessor, } from '../preprocess.js';
-import { ddl, ddlHold, ddlRelease } from './ddl.js';
 import { adjustSourceMap } from './adjustSourceMap.js';
+import { ddl, ddlHold, ddlRelease } from './ddl.js';
 import { processImportsWithEdits } from './processImports.js';
 /**
  * Pure compilation function - caching handled by CacheManager in tsLoader

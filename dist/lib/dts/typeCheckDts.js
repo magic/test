@@ -315,10 +315,38 @@ const getDtsWorker = () => {
     }
     const loaderUrl = new URL('../../../dist/bin/lib/loader.js', import.meta.url).href;
     const entryUrl = new URL('./typeCheckWorker.js', import.meta.url).href;
+    /*
+     * The bootstrap must not be fire-and-forget: an unhandled rejection in the
+     * worker's main script kills the thread (exit code 1), and EVERY pending
+     * check dies with it (`dts type-check worker exited with code 1`). A
+     * transient loader/import failure under load — fd/IO contention, the
+     * register/import handoff racing — is exactly that kind of hiccup, so:
+     * await the registration, retry the whole sequence once after a short
+     * pause, and only then exit non-zero (the parent's exit handler turns
+     * that into a descriptive rejection of the pending set).
+     */
     const bootstrap = [
         "const { register } = require('node:module')",
-        `register(${JSON.stringify(loaderUrl)})`,
-        `import(${JSON.stringify(entryUrl)})`,
+        `const loaderUrl = ${JSON.stringify(loaderUrl)}`,
+        `const entryUrl = ${JSON.stringify(entryUrl)}`,
+        'let registered = false',
+        'const attempt = async () => {',
+        '  if (!registered) {',
+        '    await register(loaderUrl)',
+        '    registered = true',
+        '  }',
+        '  await import(entryUrl)',
+        '}',
+        'attempt().catch(async (error) => {',
+        '  await new Promise((resolve) => setTimeout(resolve, 100))',
+        '  try {',
+        '    await attempt()',
+        '  } catch (e2) {',
+        "    console.error('[dts-worker] bootstrap failed:', e2)",
+        '    // deterministic: exit now rather than lingering on loader handles',
+        '    process.exit(1)',
+        '  }',
+        '})',
     ].join('\n');
     const worker = new Worker(bootstrap, { eval: true });
     // Never keeps the run alive on its own.

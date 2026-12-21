@@ -25,7 +25,7 @@
 import { decodeSourceMap } from '../../coverage/sourcemap.js';
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const encodeVLQ = (value) => {
-    let vlq = value < 0 ? (((-value) << 1) | 1) >>> 0 : (value << 1) >>> 0;
+    let vlq = value < 0 ? ((-value << 1) | 1) >>> 0 : (value << 1) >>> 0;
     let out = '';
     for (;;) {
         let digit = vlq & 31;
@@ -84,7 +84,10 @@ export const adjustSourceMap = (mapJson, before, after, edits) => {
     const clean = [];
     let lastEnd = -1;
     const sorted = [...edits]
-        .filter(e => e.start >= 0 && e.end > e.start && e.end <= before.length && e.text !== before.slice(e.start, e.end))
+        .filter(e => e.start >= 0 &&
+        e.end > e.start &&
+        e.end <= before.length &&
+        e.text !== before.slice(e.start, e.end))
         .sort((a, b) => a.start - b.start || a.end - b.end);
     for (const e of sorted) {
         if (e.start >= lastEnd) {

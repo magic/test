@@ -9,9 +9,9 @@
 export declare const collectComponentPaths: (node: unknown, out: Set<string>, seen: WeakSet<object>) => void;
 /**
  * Resolve a component reference (import-map specifier, absolute or relative
- * path) to an existing file, or null. Unresolvable `#` specs are dropped
- * (the mount surfaces the real error later) instead of falling back to a
- * literal `#...` path that can never exist.
+ * path, or bare package specifier) to an existing file, or null. Unresolvable
+ * `#` specs are dropped (the mount surfaces the real error later) instead of
+ * falling back to a literal `#...` path that can never exist.
  */
 export declare const resolveComponentPath: (componentPath: string) => Promise<string | null>;
 /**

@@ -6,8 +6,8 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     }
     return path;
 };
-import { parentPort, workerData } from 'node:worker_threads';
 import mod from 'node:module';
+import { parentPort, workerData } from 'node:worker_threads';
 /**
  * Prewarm worker: imports a slice of component graphs.
  *

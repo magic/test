@@ -14,6 +14,7 @@ import is from '@magic/types';
 import { initDOM, getDocument, getWindow, hasTrackedTimerGlobals } from '../../lib/dom/index.js';
 import { findNearestPackageJson, resolveImportMapSpecifier, } from '../../lib/svelte/compile/resolveImportMap.js';
 import { compileSvelteWithWrite } from './compile/index.js';
+import { resolveComponentSpecifier } from './compile/resolveComponentSpecifier.js';
 import { detectSvelteKitImports, needsSvelteKitContext } from './detect-sveltekit-imports.js';
 import { createContext, runWithContext } from './shims/$app/state.js';
 let svelteMount;
@@ -248,7 +249,26 @@ const mountWithMutex = async (filePath, options, releaseMutex, isAbandoned) => {
     else {
         resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve(process.cwd(), filePath);
     }
-    const exists = await fs.exists(resolvedPath);
+    let exists = await fs.exists(resolvedPath);
+    if (!exists &&
+        !path.isAbsolute(filePath) &&
+        !filePath.startsWith('.') &&
+        !filePath.startsWith('#')) {
+        /*
+         * Bare package specifier (e.g. `component: 'svelte-easy-crop'` or
+         * `'@scope/ui/Button'`): resolve through the package's svelte export
+         * condition — the same resolver the collector uses for imports, so
+         * packaged components mount the same way source components do
+         * (.plans/COMPONENTS.md, P1 follow-up). Path-shaped specifiers that
+         * simply do not exist keep their resolve() result, so the not-found
+         * error still names what the user wrote.
+         */
+        const pkgPath = await resolveComponentSpecifier(filePath);
+        if (pkgPath && (await fs.exists(pkgPath))) {
+            resolvedPath = pkgPath;
+            exists = true;
+        }
+    }
     if (!exists) {
         throw new Error(`Svelte component not found: ${resolvedPath}`);
     }
