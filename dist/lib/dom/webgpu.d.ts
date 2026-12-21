@@ -57,6 +57,13 @@ export declare const createFakeWebGPU: (adapter?: FakeGPUObject | null) => FakeG
  */
 export declare const createFakeGPUCanvasContext: (canvas: HTMLCanvasElement) => FakeGPUObject;
 /**
+ * The globalThis slot holding the shared fake GPU world. Exported so the
+ * isolation snapshot machinery can skip it (see skipProps): deepClone drops
+ * the fakes' methods, and restoring that shell over the live world breaks
+ * every later gpu()/device() user.
+ */
+export declare const FAKE_WEBGPU_KEY: unique symbol;
+/**
  * The single shared fake GPU world installed by initWebGPU — one device,
  * one adapter, one navigator.gpu, so repeated requestAdapter() calls are
  * consistent.

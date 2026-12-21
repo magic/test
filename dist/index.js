@@ -10,11 +10,11 @@ export { ERRORS, createError, curry, env, http, mock, promise, suiteNeedsIsolati
 export { initDOM, getDocument, getWindow } from './lib/dom/index.js';
 export { createFakeWebGL2Context, initWebGL, FAKE_WEBGPU_FEATURES, FAKE_WEBGPU_LIMITS, createFakeGPUQueue, createFakeWebGPUDevice, createFakeWebGPUAdapter, createFakeWebGPU, createFakeGPUCanvasContext, getSharedFakeWebGPU, initWebGPU, initWorkerShim, initMaplibre, } from './lib/dom/index.js';
 export * from './types.js';
-// Auto-arm the DOM for all tests: the first real DOM access triggers the
-// one-time happy-dom build that makes HTMLInputElement, etc. available
-// globally (enabling instanceof checks in plain JS unit tests). Plain
-// non-DOM suites pay zero DOM cost. MAGIC_TEST_EAGER_DOM=1 restores the
-// old immediate build on import.
+// Auto-arm the DOM for all tests: the happy-dom window is built eagerly on
+// import (before any test module runs — see .plans/COMPONENTS.md, P3), so
+// HTMLInputElement, File/Blob brands etc. are consistent from the first
+// access. MAGIC_TEST_LAZY_DOM=1 restores the deferred build (built on first
+// DOM access; plain non-DOM suites then pay zero DOM cost).
 armDomLazy();
 const { NODE_ENV = 'test' } = process.env;
 process.env.NODE_ENV = NODE_ENV;

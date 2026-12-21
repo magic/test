@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import is from '@magic/types';
 // The @napi-rs/canvas native binding is loaded lazily on first data-URL use
 // (same pattern as ./canvas.ts): it is a ~85ms native-module load that every
 // process paying for it (main, every worker, every loader thread) does not
@@ -36,6 +37,18 @@ export const parsePngDimensions = (dataUrl) => {
         return { width: 1, height: 1 };
     }
 };
+// Symbol.for keys: two copies of this module can coexist in one process (see
+// the SHARED_WINDOW_KEY comment in globals.ts), so the per-instance listener
+// registry and the cross-copy identity marker must live in shared slots.
+const LISTENERS_KEY = Symbol.for('@magic/test.image-listeners');
+const POLYFILL_KEY = Symbol.for('@magic/test.image-polyfill');
+// Set on an instance while the NATIVE src setter runs: happy-dom dispatches
+// its own synchronous 'load' for data URLs from inside there; the polyfill
+// fires its notification from the decode promise instead (after
+// width/height/complete and _nodeCanvasImage are in place), so the native
+// dispatch must not double-fire.
+const SUPPRESS_NATIVE_KEY = Symbol.for('@magic/test.image-suppress-native');
+const getListenerMap = (img) => img[LISTENERS_KEY];
 const imagePolyfillCache = new WeakMap();
 export const createImagePolyfill = (win) => {
     const cached = imagePolyfillCache.get(win);
@@ -46,32 +59,148 @@ export const createImagePolyfill = (win) => {
         return cached;
     }
     const OriginalImage = win.Image;
+    // Cross-module-copy identity: if another copy of this module already built
+    // the polyfill for this window (win.Image was replaced with it), reuse that
+    // class instead of wrapping the wrapper.
+    const existing = OriginalImage[POLYFILL_KEY];
+    if (existing) {
+        const reuse = existing;
+        imagePolyfillCache.set(win, reuse);
+        return reuse;
+    }
     const HTMLImageElement = win.HTMLImageElement;
     const srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    /*
+     * Intermediate prototype between PolyfilledImage and the native Image:
+     * `img instanceof win.Image` and `img instanceof win.HTMLImageElement` both
+     * hold, while elements created via document.createElement('img') keep the
+     * untouched native prototype (real event handling, real src setter).
+     *
+     * It must hang off OriginalImage.prototype, NOT off HTMLImageElement.
+     * prototype: happy-dom's WindowContextClassExtender replaces window.Image
+     * with a per-window SUBCLASS whose prototype carries PropertySymbol.window
+     * (the element's window binding — HTMLElement.onSetAttribute reads it on
+     * every attribute change). Skipping that prototype breaks every setAttribute
+     * on the polyfilled instance.
+     */
+    const polyProto = Object.create(OriginalImage.prototype);
     const PolyfilledImage = function () {
         const img = new OriginalImage();
-        Object.setPrototypeOf(img, PolyfilledImage.prototype);
+        Object.setPrototypeOf(img, polyProto);
         return img;
     };
-    PolyfilledImage.prototype = OriginalImage.prototype;
-    PolyfilledImage.prototype.constructor = PolyfilledImage;
-    Object.defineProperty(PolyfilledImage.prototype, '_nodeCanvasImage', {
+    PolyfilledImage.prototype = polyProto;
+    polyProto.constructor = PolyfilledImage;
+    Object.defineProperty(polyProto, '_nodeCanvasImage', {
         value: null,
         writable: true,
         configurable: true,
         enumerable: false,
     });
-    Object.defineProperty(PolyfilledImage.prototype, 'onload', {
+    Object.defineProperty(polyProto, 'onload', {
         value: null,
         writable: true,
         configurable: true,
         enumerable: false,
     });
-    PolyfilledImage.prototype.addEventListener = function () { };
-    PolyfilledImage.prototype.dispatchEvent = function () {
+    Object.defineProperty(polyProto, 'onerror', {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+    });
+    polyProto.addEventListener = function (type, listener, options) {
+        const img = this;
+        let map = getListenerMap(this);
+        if (!map) {
+            map = new Map();
+            Object.defineProperty(img, LISTENERS_KEY, {
+                value: map,
+                enumerable: false,
+                configurable: true,
+                writable: true,
+            });
+        }
+        const once = is.object(options) ? Boolean(options.once) : false;
+        const list = map.get(type) ?? [];
+        list.push({ listener, once });
+        map.set(type, list);
+    };
+    polyProto.removeEventListener = function (type, listener) {
+        const map = getListenerMap(this);
+        if (!map) {
+            return;
+        }
+        const list = map.get(type);
+        if (!list) {
+            return;
+        }
+        const idx = list.findIndex(entry => entry.listener === listener);
+        if (idx !== -1) {
+            list.splice(idx, 1);
+        }
+        if (list.length === 0) {
+            map.delete(type);
+        }
+    };
+    const invokeListener = (entry, img, event) => {
+        const listener = entry.listener;
+        if (is.fn(listener)) {
+            ;
+            listener.call(img, event);
+            return;
+        }
+        if (is.object(listener) && is.fn(listener.handleEvent)) {
+            ;
+            listener.handleEvent.call(listener, event);
+        }
+    };
+    const fireListeners = (img, type, event) => {
+        const map = getListenerMap(img);
+        if (!map) {
+            return;
+        }
+        const list = map.get(type);
+        if (!list || list.length === 0) {
+            return;
+        }
+        for (const entry of [...list]) {
+            if (entry.once) {
+                const current = map.get(type);
+                const idx = current ? current.indexOf(entry) : -1;
+                if (idx !== -1 && current) {
+                    current.splice(idx, 1);
+                }
+            }
+            invokeListener(entry, img, event);
+        }
+    };
+    // Explicit dispatchEvent (user code): browser semantics — invoke the
+    // tracked listeners for the event type. A pass-through while the native
+    // src setter is running (SUPPRESS_NATIVE_KEY), see above.
+    polyProto.dispatchEvent = function (event) {
+        if (this[SUPPRESS_NATIVE_KEY]) {
+            return true;
+        }
+        const type = event?.type;
+        if (is.string(type)) {
+            fireListeners(this, type, event);
+        }
         return true;
     };
-    Object.defineProperty(PolyfilledImage.prototype, 'src', {
+    // Fire one notification (load or error): the `on<type>` property handler
+    // first, then the tracked addEventListener registrations — the same event
+    // object for both, like a real dispatch.
+    const notify = (img, type) => {
+        const event = new win.Event(type);
+        const handler = img[`on${type}`];
+        if (is.fn(handler)) {
+            ;
+            handler.call(img, event);
+        }
+        fireListeners(img, type, event);
+    };
+    Object.defineProperty(polyProto, 'src', {
         get() {
             if (srcDesc?.get) {
                 return srcDesc.get.call(this);
@@ -82,7 +211,17 @@ export const createImagePolyfill = (win) => {
             if (value && value.startsWith('data:image')) {
                 const { width, height } = parsePngDimensions(value);
                 if (srcDesc?.set) {
-                    srcDesc.set.call(this, value);
+                    // happy-dom dispatches its own synchronous 'load' (data URLs) /
+                    // 'error' (invalid URLs) from inside the native setter — suppress
+                    // it; the decode promise below fires the real notification.
+                    const img = this;
+                    img[SUPPRESS_NATIVE_KEY] = true;
+                    try {
+                        srcDesc.set.call(this, value);
+                    }
+                    finally {
+                        img[SUPPRESS_NATIVE_KEY] = false;
+                    }
                 }
                 Object.defineProperty(this, 'width', {
                     value: width,
@@ -106,22 +245,11 @@ export const createImagePolyfill = (win) => {
                 getNativeLoadImage()(value)
                     .then((nodeImg) => {
                     img._nodeCanvasImage = nodeImg;
-                    if (img.onload) {
-                        const event = new win.Event('load');
-                        img.onload.call(img, event);
-                    }
-                    if (img.addEventListener) {
-                        img.dispatchEvent(new win.Event('load'));
-                    }
+                    notify(img, 'load');
                 })
                     .catch(() => {
-                    if (img.onload) {
-                        const event = new win.Event('load');
-                        img.onload.call(img, event);
-                    }
-                    if (img.addEventListener) {
-                        img.dispatchEvent(new win.Event('load'));
-                    }
+                    // Decode failure is an ERROR, not a load (browsers fire `error`).
+                    notify(img, 'error');
                 });
             }
             else {
@@ -130,6 +258,13 @@ export const createImagePolyfill = (win) => {
                 }
             }
         },
+        configurable: true,
+    });
+    // Marker for other module copies (see POLYFILL_KEY above): holds the class
+    // itself, so a copy that finds it can reuse it instead of wrapping it.
+    Object.defineProperty(PolyfilledImage, POLYFILL_KEY, {
+        value: PolyfilledImage,
+        enumerable: false,
         configurable: true,
     });
     imagePolyfillCache.set(win, PolyfilledImage);

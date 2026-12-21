@@ -24,10 +24,11 @@ export const importFileInWorker = async (filePath) => {
         }
         // Ensure DOM globals exist in this worker before importing the test
         // file: files that only type-import @magic/test never trigger the index
-        // module's arm call. armDomLazy is idempotent and cheap — it installs
-        // the tracked timer wrappers + lazy DOM getters so the one-time
-        // happy-dom build happens on first real DOM access instead of eagerly
-        // in every worker.
+        // module's arm call. armDomLazy is idempotent — by default it builds the
+        // happy-dom window eagerly here (before any test module runs), so
+        // Node-owned brands (File, Blob, ...) never race the lazy build
+        // (.plans/COMPONENTS.md, P3). MAGIC_TEST_LAZY_DOM=1 defers the build to
+        // the first real DOM access instead.
         armDomLazy();
         const mod = await import(__rewriteRelativeImportExtension(filePath));
         if (mod && mod.default) {

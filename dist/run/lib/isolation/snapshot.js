@@ -36,8 +36,11 @@ export const reviveKeyFromString = (keyStr) => {
  * Improved deepClone: returns primitives, copies common built-ins.
  * Functions are skipped in collections and on data properties — they cannot
  * be transferred to workers.
+ *
+ * `dropReport`, when given, records whether ANY function was dropped
+ * (buildSnapshot uses it to mark globals whose clone is a broken shell).
  */
-export const deepClone = (value, seen = new WeakMap()) => {
+export const deepClone = (value, seen = new WeakMap(), dropReport) => {
     if (value === null || !is.object(value)) {
         return value;
     }
@@ -48,9 +51,12 @@ export const deepClone = (value, seen = new WeakMap()) => {
         const copy = [];
         seen.set(value, copy);
         for (const v of value) {
-            const cloned = deepClone(v, seen);
+            const cloned = deepClone(v, seen, dropReport);
             if (!is.function(cloned)) {
                 copy.push(cloned);
+            }
+            else if (dropReport) {
+                dropReport.dropped = true;
             }
         }
         return copy;
@@ -65,9 +71,12 @@ export const deepClone = (value, seen = new WeakMap()) => {
         const out = new Set();
         seen.set(value, out);
         for (const v of value) {
-            const cloned = deepClone(v, seen);
+            const cloned = deepClone(v, seen, dropReport);
             if (!is.function(cloned)) {
                 out.add(cloned);
+            }
+            else if (dropReport) {
+                dropReport.dropped = true;
             }
         }
         return out;
@@ -76,10 +85,13 @@ export const deepClone = (value, seen = new WeakMap()) => {
         const out = new Map();
         seen.set(value, out);
         for (const [k, v] of value) {
-            const clonedK = deepClone(k, seen);
-            const clonedV = deepClone(v, seen);
+            const clonedK = deepClone(k, seen, dropReport);
+            const clonedV = deepClone(v, seen, dropReport);
             if (!is.function(clonedK) && !is.function(clonedV)) {
                 out.set(clonedK, clonedV);
+            }
+            else if (dropReport) {
+                dropReport.dropped = true;
             }
         }
         return out;
@@ -122,13 +134,16 @@ export const deepClone = (value, seen = new WeakMap()) => {
         else {
             // Skip function-valued data properties; they cannot be transferred to workers
             if (is.function(desc.value)) {
+                if (dropReport) {
+                    dropReport.dropped = true;
+                }
                 continue;
             }
             Object.defineProperty(copy, key, {
                 configurable: !!desc.configurable,
                 enumerable: !!desc.enumerable,
                 writable: 'writable' in desc ? !!desc.writable : false,
-                value: deepClone(desc.value, seen),
+                value: deepClone(desc.value, seen, dropReport),
             });
         }
     }
@@ -213,6 +228,13 @@ export const shouldCaptureProperty = (prop) => {
     return true;
 };
 /**
+ * Marker stored in place of a global whose deepClone dropped functions:
+ * the clone would be a method-less shell, and installing it over the live
+ * value (or deleting the live value because the snapshot "has" it) is worse
+ * than leaving the worker's own value alone. restoreProperties skips these.
+ */
+const UNCLONABLE_MARKER = '__unclonableFunctions';
+/**
  * Build a snapshot: store descriptors, values (deep-cloned), and symbol keys.
  */
 export const buildSnapshot = () => {
@@ -247,9 +269,22 @@ export const buildSnapshot = () => {
         };
         if ('value' in desc) {
             try {
-                stored.value = isStorageLike(desc.value)
-                    ? captureStorage(desc.value)
-                    : deepClone(desc.value);
+                if (isStorageLike(desc.value)) {
+                    stored.value = captureStorage(desc.value);
+                }
+                else {
+                    const dropReport = { dropped: false };
+                    stored.value = deepClone(desc.value, new WeakMap(), dropReport);
+                    if (dropReport.dropped) {
+                        // The clone lost functions — it is a broken shell (the exact
+                        // corruption the skipProps entries for WebAssembly/Intl/the
+                        // shared window/timer state/the fake-WebGPU world exist to
+                        // prevent). Store a marker: the property counts as "seen" (so
+                        // restore does not DELETE the worker's live value) but is never
+                        // installed over it.
+                        stored.value = { [UNCLONABLE_MARKER]: true };
+                    }
+                }
             }
             catch (e) {
                 // Uncloneable value: omit the property entirely. Storing the raw
@@ -310,6 +345,11 @@ export const restoreProperties = (snapshot) => {
                 if (isStorageLike(live)) {
                     restoreStorage(live, v.entries ?? []);
                 }
+                continue;
+            }
+            // Same for globals whose clone dropped functions: keep the worker's
+            // own value, install nothing.
+            if (v && v.__unclonableFunctions === true) {
                 continue;
             }
         }

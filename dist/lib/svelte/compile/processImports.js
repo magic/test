@@ -17,6 +17,10 @@ export const processImports = async (code, sourceFilePath, importChain = [],
  *  artifact was deleted) — the cached rewrite would still point at the
  *  stale artifacts even though the source code is unchanged. */
 force = false) => {
+    const { code: result } = await processImportsWithEdits(code, sourceFilePath, importChain, force);
+    return result;
+};
+export const processImportsWithEdits = async (code, sourceFilePath, importChain = [], force = false) => {
     // Skip caching if importChain is non-empty (might depend on circular deps)
     if (importChain.length === 0 && !force) {
         const cacheKey = `${sourceFilePath}:${crypto.createHash('md5').update(code).digest('hex')}`;
@@ -24,20 +28,27 @@ force = false) => {
         if (cached && cached.code === code) {
             return cached.result;
         }
-        const result = await processImportsImpl(code, sourceFilePath, importChain);
+        const result = await processImportsImplWithEdits(code, sourceFilePath, importChain);
         processImportsCache.set(cacheKey, { code, result });
         return result;
     }
     const id = traceStart(`processImports ${path.basename(sourceFilePath)}`);
     try {
-        return await processImportsImpl(code, sourceFilePath, importChain);
+        return await processImportsImplWithEdits(code, sourceFilePath, importChain);
     }
     finally {
         traceEnd(id);
     }
 };
-const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
+const processImportsImplWithEdits = async (code, sourceFilePath, importChain = []) => {
     let processedCode = code;
+    const edits = [];
+    /** Record a rewrite (input coordinates) when it changes anything. */
+    const recordEdit = (start, end, text) => {
+        if (text !== code.slice(start, end)) {
+            edits.push({ start, end, text });
+        }
+    };
     const sourceDir = path.dirname(sourceFilePath);
     // Use AST-based import extraction (handles comments automatically)
     const astImports = extractImportsSync(code);
@@ -125,13 +136,16 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
                 // declarator list matching every local binding (default + named +
                 // namespace), so all import shapes produce a valid statement.
                 // The range includes the original semicolon, so add our own.
-                processedCode = processedCode.slice(0, start) + `const ${stub};` + processedCode.slice(end);
+                const stubText = `const ${stub};`;
+                processedCode = processedCode.slice(0, start) + stubText + processedCode.slice(end);
+                recordEdit(start, end, stubText);
             }
             continue;
         }
         // Side-effect asset imports (CSS and friends) — drop the statement
         if ('removeImport' in result && result.removeImport) {
             processedCode = processedCode.slice(0, start) + processedCode.slice(end);
+            recordEdit(start, end, '');
             continue;
         }
         // Asset imports (svg/png/fonts/…): the module form of a binary asset
@@ -147,6 +161,7 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
                 .join(', ');
             const replacement = decls ? `const ${decls};` : '';
             processedCode = processedCode.slice(0, start) + replacement + processedCode.slice(end);
+            recordEdit(start, end, replacement);
             continue;
         }
         const url = 'url' in result && result.url;
@@ -157,7 +172,8 @@ const processImportsImpl = async (code, sourceFilePath, importChain = []) => {
         // The range includes the original semicolon, so add our own.
         const newImportStatement = `import ${imported} from '${url}';`;
         processedCode = processedCode.slice(0, start) + newImportStatement + processedCode.slice(end);
+        recordEdit(start, end, newImportStatement);
     }
-    return processedCode;
+    return { code: processedCode, edits };
 };
 //# sourceMappingURL=processImports.js.map

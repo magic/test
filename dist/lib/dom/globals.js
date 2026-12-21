@@ -175,15 +175,27 @@ export const trackedDomTimerCount = () => getTimerState().registry.size;
  * (measured 0.1–10.5s each under run load), and every ESM loader thread.
  * Most isolated test files never touch the DOM at all.
  *
- * `armDomLazy()` (cheap, no happy-dom) installs:
+ * `armDomLazy()` used to install, cheaply (no happy-dom):
  *   - the tracked timer wrappers (delegating to Node's native timers until a
  *     window exists), and
  *   - getters for every DOM global that trigger the one-time happy-dom build
  *     on first read (or record the write for after the build, so a
  *     pre-build `globalThis.localStorage = mock` still wins).
- * The first real DOM access pays exactly what an eager initDOM() would have
- * paid — nothing more, nothing less. MAGIC_TEST_EAGER_DOM=1 restores the
- * old immediate-build behavior.
+ *
+ * The EAGER build is now the DEFAULT again (see .plans/COMPONENTS.md, P3):
+ * NODE_OWNED_DOM_KEYS (File, Blob, FormData, URL, ...) cannot carry lazy
+ * getters — arming them trips Node's lazy-builtin machinery / V8 internal
+ * checks — so they keep NODE's classes until the build runs. A test that
+ * constructs `new File(...)` before touching any lazy-armed key then gets a
+ * File that happy-dom's FileReader rejects (brand race:
+ * "parameter 1 is not of type 'Blob'"), deterministically in single-file
+ * runs and intermittently under mixed access. Running the build before the
+ * first test module is imported removes the race; the cost already existed
+ * (it just landed inside a test's import phase instead of at runner start).
+ *
+ * MAGIC_TEST_LAZY_DOM=1 opts back into the lazy getters (the old default).
+ * MAGIC_TEST_EAGER_DOM=1 is still accepted as a no-op (it asks for the
+ * default).
  * -------------------------------------------------------------------------- */
 /**
  * Native timer capture for the lazy-DOM fallback. The first copy of this
@@ -713,6 +725,18 @@ const installDomGlobals = (win) => {
     installValue('FileReader', win.FileReader);
     const PolyfilledImage = createImagePolyfill(win);
     installValue('Image', PolyfilledImage);
+    // Unify identity: `window.Image === globalThis.Image` (see
+    // .plans/COMPONENTS.md, P2). Components that use `new window.Image()` and
+    // components using a bare `Image` must get the SAME class — with the split
+    // the window kept happy-dom's native class (addEventListener on its
+    // instances behaved differently from the polyfilled ones).
+    try {
+        ;
+        win.Image = PolyfilledImage;
+    }
+    catch {
+        // exotic window — the globalThis install above still holds
+    }
     installValue('HTMLImageElement', win.HTMLImageElement);
     installValue('HTMLCanvasElement', win.HTMLCanvasElement);
     createCanvasPolyfill(win);
@@ -830,20 +854,23 @@ const installDomGlobals = (win) => {
     installTimerWrappers();
 };
 /**
- * Arm the lazy DOM (see file header): tracked timer wrappers + getters for
- * every DOM global, so the one-time happy-dom build happens on first real
- * DOM access instead of eagerly. Idempotent; cheap (no happy-dom require,
- * no Window). Called by the import paths (index.ts, importFileInWorker.ts,
- * readRecursive.ts, tsLoader.ts) in place of the old eager initDOM().
+ * Set up the DOM globals for this process (see file header): EAGER build by
+ * default (the happy-dom window exists before any test module is imported —
+ * no File/Blob brand race), tracked timer wrappers + lazy getters when
+ * MAGIC_TEST_LAZY_DOM=1 opts into the deferred build. Idempotent. Called by
+ * the import paths (index.ts, importFileInWorker.ts, readRecursive.ts,
+ * tsLoader.ts, node-test-runner.ts).
  *
- * MAGIC_TEST_EAGER_DOM=1 → build immediately (pre-lazy behavior).
+ * MAGIC_TEST_LAZY_DOM=1 → arm lazy getters, build on first DOM access.
+ * MAGIC_TEST_EAGER_DOM=1 → no-op (eager is the default now).
  */
 export const armDomLazy = () => {
     if (lazyArmed) {
         return;
     }
     lazyArmed = true;
-    if (process.env.MAGIC_TEST_EAGER_DOM === '1') {
+    const wantLazy = process.env.MAGIC_TEST_LAZY_DOM === '1' && process.env.MAGIC_TEST_EAGER_DOM !== '1';
+    if (!wantLazy) {
         initGlobals();
         return;
     }

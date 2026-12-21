@@ -5,6 +5,7 @@ import { getCwd } from '../../../constants.js';
 import { barrelCache, pendingPromises } from '../../caches/cache.js';
 import { recordCompile } from '../../caches/persistentCache.js';
 import { traceStart, traceEnd } from '../../trace/timing.js';
+import { adjustSourceMap } from './adjustSourceMap.js';
 import { compileSvelte } from './compileSvelte.js';
 import { computeRelativePath } from './computeRelativePath.js';
 import { ddl, ddlHold, ddlRelease } from './ddl.js';
@@ -12,7 +13,7 @@ import { sourceMapCommentFor, writeMapSidecar } from './fileWriter.js';
 import { getSvelteExports } from './getSvelteExports.js';
 import { getTempFilePath } from './getTempFilePath.js';
 import { parallelMap, MAX_CONCURRENT } from './parallelMap.js';
-import { processImports } from './processImports.js';
+import { processImportsWithEdits } from './processImports.js';
 import { writeQueue } from './writeQueue.js';
 export const compileBarrel = async (filePath, importChain = [], knownExports) => {
     const id = traceStart(`compileBarrel ${path.basename(filePath)}`);
@@ -103,7 +104,7 @@ const compileBarrelImpl = async (filePath, currentChain, knownExports) => {
         const compileId = traceStart(`compileBarrel.export[${i + 1}/${validExports.length}] ${name}`);
         const { js, map, sourceVersion } = await compileSvelte(sveltePath);
         const processId = traceStart('processImports');
-        const processed = await processImports(js, sveltePath, currentChain);
+        const { code: processed, edits } = await processImportsWithEdits(js, sveltePath, currentChain);
         traceEnd(processId);
         traceEnd(compileId);
         const tmpFile = getTempFilePath(sveltePath);
@@ -111,16 +112,19 @@ const compileBarrelImpl = async (filePath, currentChain, knownExports) => {
         // Canonical content for coverage remapping (single owner: fileWriter.ts):
         // the trailing sourceMappingURL comment + .map sidecar, so exports
         // compiled only through the barrel remap to source like mount-path
-        // compiles do.
-        const canonical = map ? processed + sourceMapCommentFor(tmpFileAbs) : processed;
+        // compiles do. The map is translated through the import rewrites so its
+        // generated positions describe the file on disk (.plans/COMPONENTS.md,
+        // P5).
+        const adjustedMap = adjustSourceMap(map, js, processed, edits);
+        const canonical = adjustedMap ? processed + sourceMapCommentFor(tmpFileAbs) : processed;
         // Record each export in the persistent cache: the wrapper references
         // these temp files, and without manifest entries every worker would
         // recompile the whole barrel's svelte exports from source. The version
         // comes from the compile above, so the entry can never describe a
         // different version than this artifact (see SourceVersion).
         await recordCompile(sveltePath, canonical, sourceVersion);
-        if (map) {
-            await writeMapSidecar(tmpFileAbs, map, sveltePath);
+        if (adjustedMap) {
+            await writeMapSidecar(tmpFileAbs, adjustedMap, sveltePath);
         }
         return {
             name,

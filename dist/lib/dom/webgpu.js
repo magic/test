@@ -466,19 +466,26 @@ export const createFakeGPUCanvasContext = (canvas) => {
 };
 let installed = false;
 /**
+ * The globalThis slot holding the shared fake GPU world. Exported so the
+ * isolation snapshot machinery can skip it (see skipProps): deepClone drops
+ * the fakes' methods, and restoring that shell over the live world breaks
+ * every later gpu()/device() user.
+ */
+export const FAKE_WEBGPU_KEY = Symbol.for('@magic/test.fake-webgpu');
+/**
  * The single shared fake GPU world installed by initWebGPU — one device,
  * one adapter, one navigator.gpu, so repeated requestAdapter() calls are
  * consistent.
  */
 export const getSharedFakeWebGPU = () => {
-    const shared = globalThis[Symbol.for('@magic/test.fake-webgpu')];
+    const shared = globalThis[FAKE_WEBGPU_KEY];
     if (shared) {
         return shared;
     }
     const device = createFakeWebGPUDevice();
     const adapter = createFakeWebGPUAdapter(device);
     const value = { gpu: createFakeWebGPU(adapter), adapter, device };
-    globalThis[Symbol.for('@magic/test.fake-webgpu')] = value;
+    globalThis[FAKE_WEBGPU_KEY] = value;
     return value;
 };
 /**

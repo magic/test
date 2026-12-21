@@ -38,13 +38,15 @@ export declare const releaseDomHandles: () => number;
 /** @internal test helper — how many DOM timers are currently tracked */
 export declare const trackedDomTimerCount: () => number;
 /**
- * Arm the lazy DOM (see file header): tracked timer wrappers + getters for
- * every DOM global, so the one-time happy-dom build happens on first real
- * DOM access instead of eagerly. Idempotent; cheap (no happy-dom require,
- * no Window). Called by the import paths (index.ts, importFileInWorker.ts,
- * readRecursive.ts, tsLoader.ts) in place of the old eager initDOM().
+ * Set up the DOM globals for this process (see file header): EAGER build by
+ * default (the happy-dom window exists before any test module is imported —
+ * no File/Blob brand race), tracked timer wrappers + lazy getters when
+ * MAGIC_TEST_LAZY_DOM=1 opts into the deferred build. Idempotent. Called by
+ * the import paths (index.ts, importFileInWorker.ts, readRecursive.ts,
+ * tsLoader.ts, node-test-runner.ts).
  *
- * MAGIC_TEST_EAGER_DOM=1 → build immediately (pre-lazy behavior).
+ * MAGIC_TEST_LAZY_DOM=1 → arm lazy getters, build on first DOM access.
+ * MAGIC_TEST_EAGER_DOM=1 → no-op (eager is the default now).
  */
 export declare const armDomLazy: () => void;
 export declare const initGlobals: () => {

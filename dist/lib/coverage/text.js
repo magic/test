@@ -269,13 +269,17 @@ const nodeMissing = (n) => {
         }
         return acum;
     }, []);
-    return ranges
+    const missing = ranges
         .map(range => {
         if (range.length === 1)
             return range[0];
         return `${range[0]}-${range[1]}`;
     })
         .join(',');
+    // Generated-code line numbers (no source map bridged executed content that
+    // differs from the file on disk): mark them instead of presenting them as
+    // source lines (.plans/COMPONENTS.md, P5).
+    return fc.unmapped && missing ? `${missing}?` : missing;
 };
 // ---------------------------------------------------------------------------
 // rendering

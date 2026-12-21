@@ -646,10 +646,12 @@ const main = async () => {
         console.error(e);
         process.exit(1);
     }
-    // Install the tracked timer wrappers + lazy DOM getters before any test
-    // file imports (parity with the unit runner's importFileInWorker): the
+    // Install the tracked timer wrappers + DOM globals before any test file
+    // imports (parity with the unit runner's importFileInWorker): the
     // per-test timer scopes below can then sweep leaked timers, and the
     // svelte mount path keeps the tracked globals (hasTrackedTimerGlobals).
+    // By default this builds the happy-dom window eagerly (.plans/COMPONENTS.md,
+    // P3); MAGIC_TEST_LAZY_DOM=1 defers the build to first DOM access.
     const { armDomLazy } = await import('../lib/dom/index.js');
     armDomLazy();
     await scanDir(testDir);
