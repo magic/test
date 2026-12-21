@@ -49,10 +49,13 @@ export const createCanvasPolyfill = (win?: Window): void => {
     HTMLCanvasElement: {
       prototype: {
         getContext: (type: string, ...args: unknown[]) => unknown
+        toDataURL: (mimeType?: string, quality?: number) => string
+        toBlob: (callback: (blob: unknown) => void, mimeType?: string, quality?: number) => void
         width: number
         height: number
       }
     }
+    Blob?: new (parts: unknown[], options?: { type?: string }) => unknown
   }
   const HTMLCanvasElement = w.HTMLCanvasElement
 
@@ -61,6 +64,20 @@ export const createCanvasPolyfill = (win?: Window): void => {
   }
 
   origGetContext = HTMLCanvasElement.prototype.getContext
+
+  // The native canvas backing an element — created on first real use, which
+  // is also where the native module loads (getCanvasModule).
+  const ensureNodeCanvas = (el: {
+    width: number
+    height: number
+    _nodeCanvas?: Canvas
+  }): Canvas => {
+    if (!el._nodeCanvas) {
+      const { createCanvas } = getCanvasModule()
+      el._nodeCanvas = createCanvas(el.width || 300, el.height || 150)
+    }
+    return el._nodeCanvas
+  }
 
   HTMLCanvasElement.prototype.getContext = function (
     this: { width: number; height: number; _nodeCanvas?: Canvas },
@@ -74,13 +91,11 @@ export const createCanvasPolyfill = (win?: Window): void => {
     // First real canvas use: load the native module here. A broken native
     // module throws a catchable Error that fails this test (and the suite),
     // instead of aborting the whole process at startup.
-    const { createCanvas, Image: NativeImage, loadImage, Canvas: NativeCanvas } = getCanvasModule()
+    const { Image: NativeImage, loadImage, Canvas: NativeCanvas } = getCanvasModule()
 
-    if (!this._nodeCanvas) {
-      this._nodeCanvas = createCanvas(this.width || 300, this.height || 150)
-    }
+    const nodeCanvas = ensureNodeCanvas(this)
 
-    const ctx = this._nodeCanvas.getContext('2d')
+    const ctx = nodeCanvas.getContext('2d')
 
     // The runtime napi-rs 2d context speaks the node-canvas API (variable
     // drawImage args, toDataURL on the context) which does not match the DOM
@@ -92,7 +107,7 @@ export const createCanvasPolyfill = (win?: Window): void => {
     }
     const originalDrawImage = shim.drawImage.bind(shim)
     // napi-rs keeps encoding on the canvas object, not the 2d context
-    const originalToDataURL = this._nodeCanvas.toDataURL.bind(this._nodeCanvas) as (
+    const originalToDataURL = nodeCanvas.toDataURL.bind(nodeCanvas) as (
       mimeType?: string,
       quality?: number,
     ) => string
@@ -135,5 +150,46 @@ export const createCanvasPolyfill = (win?: Window): void => {
     shim.toDataURL = toDataURLFn
 
     return ctx
+  }
+
+  /*
+   * happy-dom's canvas cannot rasterize: its toBlob hands back an empty
+   * Blob (and toDataURL is equally useless). Delegate both element-level
+   * methods to the node-canvas backing the getContext patch — downstream
+   * tests needed exactly this instead of a test-side `_nodeCanvas`
+   * workaround (see .plans/ARQR_improvements.md). The same lazy native
+   * module load applies: toBlob/toDataURL on a canvas that never had a
+   * context still rasterizes (an empty canvas is a valid raster).
+   */
+  HTMLCanvasElement.prototype.toDataURL = function (
+    this: { width: number; height: number; _nodeCanvas?: Canvas },
+    mimeType?: string,
+    quality?: number,
+  ): string {
+    // napi-rs types toDataURL/toBuffer with literal-mime overloads; the DOM
+    // API passes any mime string plus a numeric quality. Same runtime
+    // acceptance the existing context-level shims rely on — go through a
+    // locally-typed view (defaults: undefined mime → image/png).
+    const encode = ensureNodeCanvas(this) as unknown as {
+      toDataURL: (mimeType?: string, quality?: number) => string
+    }
+    return encode.toDataURL(mimeType, quality)
+  }
+
+  HTMLCanvasElement.prototype.toBlob = function (
+    this: { width: number; height: number; _nodeCanvas?: Canvas },
+    callback: (blob: unknown) => void,
+    mimeType: string = 'image/png',
+    quality?: number,
+  ): void {
+    const encode = ensureNodeCanvas(this) as unknown as {
+      toBuffer: (mimeType?: string, quality?: number) => Buffer
+    }
+    const buffer = encode.toBuffer(mimeType, quality)
+    // The window's Blob is the one the DOM globals install (globalThis.Blob
+    // === win.Blob), so `blob instanceof Blob` holds in tests either way.
+    const BlobCtor: new (parts: unknown[], options?: { type?: string }) => unknown =
+      w.Blob ?? (globalThis.Blob as new (parts: unknown[], options?: { type?: string }) => unknown)
+    callback(new BlobCtor([buffer], { type: mimeType }))
   }
 }

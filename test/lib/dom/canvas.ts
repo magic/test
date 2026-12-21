@@ -120,4 +120,57 @@ export default [
       v.ctx1 !== null && v.ctx2 !== null && v.ctx1 !== v.ctx2,
     info: 'different canvases get different contexts',
   },
+  // element-level toDataURL rasterizes via the node canvas (happy-dom's does not)
+  {
+    fn: () => {
+      createCanvasPolyfill()
+      const canvas = document.createElement('canvas')
+      canvas.width = 10
+      canvas.height = 10
+      const ctx = canvas.getContext('2d') as { fillRect?: (...args: unknown[]) => void } | null
+      ctx?.fillRect?.(0, 0, 10, 10)
+      return (canvas as unknown as { toDataURL: (mime?: string) => string }).toDataURL('image/png')
+    },
+    expect: (v: string) => v.startsWith('data:image/png') && v.length > 50,
+    info: 'element toDataURL returns a real rasterized data url',
+  },
+  // element-level toBlob delivers a non-empty blob (happy-dom's is empty)
+  {
+    fn: () =>
+      new Promise(resolve => {
+        createCanvasPolyfill()
+        const canvas = document.createElement('canvas')
+        canvas.width = 10
+        canvas.height = 10
+        const ctx = canvas.getContext('2d')
+        ctx?.fillRect(0, 0, 10, 10)
+        ;(
+          canvas as unknown as {
+            toBlob: (
+              cb: (blob: { size: number; type: string } | null) => void,
+              mime?: string,
+            ) => void
+          }
+        ).toBlob(blob => resolve({ size: blob?.size ?? -1, type: blob?.type ?? '' }), 'image/png')
+      }),
+    expect: (v: { size: number; type: string }) => v.size > 0 && v.type === 'image/png',
+    info: 'element toBlob delivers a non-empty blob (happy-dom returns an empty one)',
+  },
+  // toBlob without a prior getContext still rasterizes
+  {
+    fn: () =>
+      new Promise(resolve => {
+        createCanvasPolyfill()
+        const canvas = document.createElement('canvas')
+        canvas.width = 5
+        canvas.height = 5
+        ;(
+          canvas as unknown as {
+            toBlob: (cb: (blob: { size: number } | null) => void, mime?: string) => void
+          }
+        ).toBlob(blob => resolve(blob?.size ?? -1), 'image/jpeg')
+      }),
+    expect: (v: number) => v > 0,
+    info: 'toBlob works on a canvas that never had a 2d context',
+  },
 ] satisfies Test[]
