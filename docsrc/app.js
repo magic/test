@@ -19,6 +19,7 @@ export const state = {
         { to: '/writing-tests/#tests', text: 'Single Test' },
         { to: '/writing-tests/#tests-multiple', text: 'Multiple Tests' },
         { to: '/writing-tests/#tests-runs', text: 'Running Multiple Times' },
+        { to: '/writing-tests/#tests-timeout', text: 'Per-Test Timeout' },
         { to: '/writing-tests/#tests-types', text: 'Testing Types' },
         { to: '/writing-tests/#tests-promises', text: 'Promises' },
         { to: '/writing-tests/#tests-cb', text: 'Callbacks' },

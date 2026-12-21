@@ -58,6 +58,10 @@ export default {
 }
 `),
 
+  p(
+    'Export the tests (or a promise of them) — never a function: a function export is not expanded, the runner warns and runs 0 tests. Generate at the top level of the module instead (const tests = await gen(); export default tests) — it runs at import in every runner, and a generation failure surfaces as a named collection error.',
+  ),
+
   h2({ id: 'tests-runs' }, 'Running Tests Multiple Times'),
 
   p('The runs property runs a test multiple times (each run re-invokes fn when it is a function):'),
@@ -71,6 +75,23 @@ export default [
     expect: is.number,
     runs: 5,
     info: 'runs the test 5 times and expects all returns to be numbers',
+  },
+]
+`),
+
+  h2({ id: 'tests-timeout' }, 'Per-Test Timeout'),
+
+  p(
+    'The timeout property overrides the timeout for a single test (ms) — resolution: the test, then --timeout / MAGIC_TEST_TIMEOUT, then the default.',
+  ),
+
+  Pre(`
+export default [
+  {
+    fn: () => slowOperation(),
+    expect: 'done',
+    timeout: 10000,
+    info: 'this test gets 10s instead of the run default',
   },
 ]
 `),

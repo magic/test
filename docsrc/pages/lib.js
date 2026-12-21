@@ -241,7 +241,7 @@ export default [
     li('MAGIC_TEST_CGROUP_ROOT — read cgroup limits from this directory instead of /sys/fs/cgroup'),
     li('MAGIC_TEST_ENV_INFO — 1 = print the one-line environment banner (also printed by -l / -s)'),
     li(
-      'MAGIC_TEST_DDL — trace shared-compile waits: [DDL] lines go to stderr via _rawDebug, and a watchdog dumps unresolved waits so a deadlock names the promise pair that never resolves',
+      'MAGIC_TEST_DDL — trace shared-compile waits: [DDL] hold/release lines go to stderr via _rawDebug; the hold/release tracking stays for diagnostics but the watchdog itself writes nothing — the old [DDL-waiting] dump polluted the stderr captures the DDL tests rely on',
     ),
     li('MAGIC_TEST_DEBUG — print import-resolution debug lines (e.g. $app shim resolution)'),
     li('MAGIC_TEST_WORKER_TIMEOUT_MS — worker round-trip backstop in ms'),
@@ -719,7 +719,10 @@ initDOM()
   ul([
     li('new Image() - Parses PNG data URLs to extract dimensions'),
     li('canvas.getContext("2d") - Returns node-canvas context'),
-    li('canvas.toDataURL() - Serializes canvas to data URL'),
+    li('canvas.toDataURL() - Serializes canvas to data URL (via node-canvas)'),
+    li(
+      'canvas.toBlob(cb, [mime], [quality]) - Rasterizes via node-canvas and delivers a real Blob (happy-dom hands back an empty one); works on a canvas that never had a context',
+    ),
   ]),
 
   h3({}, 'MapLibre / WebGL + Worker Shims'),

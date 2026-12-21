@@ -27,6 +27,15 @@ export default [
 ]
 `),
 
+  p([
+    'components are compiled by the test pipeline, which resolves their imports ',
+    'bundler-style: a value import of a binary asset (svg, png, jpg, gif, webp, avif, ',
+    'ico, fonts, audio, video, pdf) binds the asset url string (namespace imports get the ',
+    '{ default: url } form), and side-effect imports of assets and css are dropped. .wasm ',
+    'and .json are deliberately not treated as assets — they need instantiation or a ',
+    'parsed object, not a url.',
+  ]),
+
   h3({}, 'Exported Functions'),
 
   ul([

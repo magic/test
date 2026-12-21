@@ -40,6 +40,7 @@ agents how to write and debug tests for your project with this runner
   - [typescript](#tests-typescript)
   - [multiple tests in one file](#tests-multiple)
   - [running tests multiple times](#tests-runs)
+  - [per-test timeout](#tests-timeout)
   - [promises](#tests-promises)
   - [callback functions](#tests-cb)
   - [run function before / after individual tests](#tests-hooks)
@@ -391,6 +392,8 @@ export default {
 }
 ```
 
+export the tests (or a promise of them) — never a function. a function export is not expanded: the runner warns and runs 0 tests. generate at the top level of the module instead (`const tests = await gen(); export default tests`) — it runs at import in every runner, and a generation failure surfaces as a named collection error.
+
 ##### <a name="tests-promises"></a>promises
 
 ```javascript
@@ -430,6 +433,21 @@ export default [
     expect: is.number,
     runs: 5,
     info: 'runs the test 5 times and expects all returns to be numbers',
+  },
+]
+```
+
+##### <a name="tests-timeout"></a>per-test timeout
+
+Set `timeout` on a test object to override the timeout for that test alone (ms). Resolution: the test's `timeout`, then `--timeout` / `MAGIC_TEST_TIMEOUT`, then the default (30000 ms):
+
+```javascript
+export default [
+  {
+    fn: () => slowOperation(),
+    expect: 'done',
+    timeout: 10000,
+    info: 'this test gets 10s instead of the run default',
   },
 ]
 ```
@@ -748,7 +766,7 @@ environment variables read by @magic/test:
 | `MAGIC_TEST_THREADPOOL_SIZE`          | sets `UV_THREADPOOL_SIZE` for the child (deliberately not auto-derived)                                                                                                                                                                                                                                    |
 | `MAGIC_TEST_CGROUP_ROOT`              | read cgroup limits from this directory instead of `/sys/fs/cgroup` (tests, sandboxes)                                                                                                                                                                                                                      |
 | `MAGIC_TEST_ENV_INFO`                 | set to `1` to print the one-line environment banner (also printed by `-l` / `-s`)                                                                                                                                                                                                                          |
-| `MAGIC_TEST_DDL`                      | set to trace shared-compile waits: `[DDL]` lines go to stderr via `_rawDebug`, and a watchdog dumps unresolved waits so a deadlock names the promise pair that never resolves                                                                                                                              |
+| `MAGIC_TEST_DDL`                      | set to trace shared-compile waits: `[DDL]` hold/release lines go to stderr via `_rawDebug`; the hold/release tracking stays for diagnostics but the watchdog itself writes nothing — the old `[DDL-waiting]` dump polluted the stderr captures the DDL tests rely on                                       |
 | `MAGIC_TEST_DEBUG`                    | set to print import-resolution debug lines (e.g. `$app` shim resolution)                                                                                                                                                                                                                                   |
 | `MAGIC_TEST_WORKER_TIMEOUT_MS`        | worker round-trip backstop in ms (default 120000, 600000 on a busy machine)                                                                                                                                                                                                                                |
 | `MAGIC_TEST_NICE`                     | CPU nice value 0-19 for the test process (same as `--nice`, default 10)                                                                                                                                                                                                                                    |
@@ -1318,7 +1336,8 @@ initDOM()
 
 - `new Image()` - Parses PNG data URLs to extract dimensions
 - `canvas.getContext('2d')` - Returns node-canvas context
-- `canvas.toDataURL()` - Serializes canvas to data URL
+- `canvas.toDataURL()` - Serializes canvas to data URL (via node-canvas)
+- `canvas.toBlob(cb, [mime], [quality])` - Rasterizes via node-canvas and delivers a real Blob — happy-dom's `toBlob` hands back an empty one; works on a canvas that never had a context
 
 **MapLibre / WebGL + Worker Shims:**
 
@@ -1408,6 +1427,8 @@ export default [
 ```
 
 works for every `$state` and `$derived` rune in your component.
+
+components are compiled by the test pipeline, which resolves their imports bundler-style: a value import of a binary asset (`svg`, `png`, `jpg`, `gif`, `webp`, `avif`, `ico`, fonts, audio, video, `pdf`) binds the asset's url — `import favicon from './icon.svg'` becomes `const favicon = 'file:///…/icon.svg'` (namespace imports get the `{ default: url }` form) — and side-effect imports of assets and css are dropped. `.wasm` and `.json` are deliberately not treated as assets: wasm needs instantiation, json a parsed object, not a url.
 
 **Exported Functions:**
 
