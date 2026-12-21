@@ -50,6 +50,13 @@ export declare const buildProbe: (analysis: DtsAnalysis, file: string) => BuiltP
  * first error in full, the rest counted.
  */
 export declare const summarizeErrors: (errors: FormattedError[]) => string;
+/**
+ * The check itself: analysis + probe build + TypeScript program + diagnostics.
+ * Exported for the worker entry (typeCheckWorker.ts) — the program build is a
+ * synchronous multi-second block and must never run on the caller's thread
+ * (see checkDtsFile below).
+ */
+export declare const checkDtsFileImpl: (file: string, root: string) => Promise<DtsCheckResult>;
 export declare const checkDtsFile: (file: string, root: string) => Promise<DtsCheckResult>;
 /** Drop cached results (used by tests). */
 export declare const clearDtsCheckCache: () => void;

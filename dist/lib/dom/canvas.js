@@ -41,6 +41,15 @@ export const createCanvasPolyfill = (win) => {
         return;
     }
     origGetContext = HTMLCanvasElement.prototype.getContext;
+    // The native canvas backing an element — created on first real use, which
+    // is also where the native module loads (getCanvasModule).
+    const ensureNodeCanvas = (el) => {
+        if (!el._nodeCanvas) {
+            const { createCanvas } = getCanvasModule();
+            el._nodeCanvas = createCanvas(el.width || 300, el.height || 150);
+        }
+        return el._nodeCanvas;
+    };
     HTMLCanvasElement.prototype.getContext = function (type, ...args) {
         if (type !== '2d') {
             return origGetContext.call(this, type, ...args);
@@ -48,11 +57,9 @@ export const createCanvasPolyfill = (win) => {
         // First real canvas use: load the native module here. A broken native
         // module throws a catchable Error that fails this test (and the suite),
         // instead of aborting the whole process at startup.
-        const { createCanvas, Image: NativeImage, loadImage, Canvas: NativeCanvas } = getCanvasModule();
-        if (!this._nodeCanvas) {
-            this._nodeCanvas = createCanvas(this.width || 300, this.height || 150);
-        }
-        const ctx = this._nodeCanvas.getContext('2d');
+        const { Image: NativeImage, loadImage, Canvas: NativeCanvas } = getCanvasModule();
+        const nodeCanvas = ensureNodeCanvas(this);
+        const ctx = nodeCanvas.getContext('2d');
         // The runtime napi-rs 2d context speaks the node-canvas API (variable
         // drawImage args, toDataURL on the context) which does not match the DOM
         // lib types for SKRSContext2D, so the polyfill installs its shims through
@@ -60,7 +67,7 @@ export const createCanvasPolyfill = (win) => {
         const shim = ctx;
         const originalDrawImage = shim.drawImage.bind(shim);
         // napi-rs keeps encoding on the canvas object, not the 2d context
-        const originalToDataURL = this._nodeCanvas.toDataURL.bind(this._nodeCanvas);
+        const originalToDataURL = nodeCanvas.toDataURL.bind(nodeCanvas);
         const drawImageFn = (img, ...drawArgs) => {
             if (!is.object(img)) {
                 originalDrawImage(img, ...drawArgs);
@@ -91,6 +98,31 @@ export const createCanvasPolyfill = (win) => {
         shim.drawImage = drawImageFn;
         shim.toDataURL = toDataURLFn;
         return ctx;
+    };
+    /*
+     * happy-dom's canvas cannot rasterize: its toBlob hands back an empty
+     * Blob (and toDataURL is equally useless). Delegate both element-level
+     * methods to the node-canvas backing the getContext patch — downstream
+     * tests needed exactly this instead of a test-side `_nodeCanvas`
+     * workaround (see .plans/ARQR_improvements.md). The same lazy native
+     * module load applies: toBlob/toDataURL on a canvas that never had a
+     * context still rasterizes (an empty canvas is a valid raster).
+     */
+    HTMLCanvasElement.prototype.toDataURL = function (mimeType, quality) {
+        // napi-rs types toDataURL/toBuffer with literal-mime overloads; the DOM
+        // API passes any mime string plus a numeric quality. Same runtime
+        // acceptance the existing context-level shims rely on — go through a
+        // locally-typed view (defaults: undefined mime → image/png).
+        const encode = ensureNodeCanvas(this);
+        return encode.toDataURL(mimeType, quality);
+    };
+    HTMLCanvasElement.prototype.toBlob = function (callback, mimeType = 'image/png', quality) {
+        const encode = ensureNodeCanvas(this);
+        const buffer = encode.toBuffer(mimeType, quality);
+        // The window's Blob is the one the DOM globals install (globalThis.Blob
+        // === win.Blob), so `blob instanceof Blob` holds in tests either way.
+        const BlobCtor = w.Blob ?? globalThis.Blob;
+        callback(new BlobCtor([buffer], { type: mimeType }));
     };
 };
 //# sourceMappingURL=canvas.js.map

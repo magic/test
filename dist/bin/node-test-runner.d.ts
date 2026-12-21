@@ -1,11 +1,27 @@
 #!/usr/bin/env node
-import type { WrappedTest, TestHooks, TestItem } from '../types.js';
+import type { WrappedTest, TestHooks, TestItem, TestObject } from '../types.js';
+/**
+ * A nested suite entry: an object with `tests` and no `fn` — the unit
+ * runner's runTest delegates these to runSuite. The native runner registers
+ * them as nested describe() blocks with their own hooks.
+ */
+export interface NestedSuite {
+    tests: TestItem[];
+    hooks: TestObject;
+}
+/**
+ * A converted test entry. `suite` is set instead of a runnable `fn` when the
+ * source entry was a nested suite object (see NestedSuite).
+ */
+export interface RunnerTestItem extends TestItem {
+    suite?: NestedSuite;
+}
 /**
  * Internal suite type for node-test-runner
  */
 export interface RunnerSuite {
     name: string;
-    tests: TestItem[];
+    tests: RunnerTestItem[];
     hooks: TestHooks | Record<string, unknown>;
 }
 declare const discoveredFiles: string[];
@@ -35,7 +51,17 @@ export declare const resetCollectionErrorsForTests: () => void;
 export declare const registerCollectionErrors: () => void;
 export declare const getTestName: (testObj: WrappedTest, filePath: string, index: number) => string;
 export declare const convertTest: (testObj: WrappedTest, filePath: string, index: number) => Promise<TestItem>;
-export declare const convertSuite: (tests: unknown, filePath: string) => Promise<TestItem[]>;
+/**
+ * `suiteKey` is the name the unit runner knows this suite under (the file's
+ * record key) — it is what the single-test FN filter matches against. Omit
+ * it for suites the unit runner never runs under any name (named exports).
+ *
+ * `lazyWarnings` optionally collects the labels of function values found
+ * where tests are expected (they are skipped, not expanded — the caller
+ * warns from the collected labels; see processFile). Direct callers that
+ * omit it get the silent skip.
+ */
+export declare const convertSuite: (tests: unknown, filePath: string, suiteKey?: string, lazyWarnings?: string[]) => Promise<RunnerTestItem[]>;
 export declare const processFile: (filePath: string) => Promise<RunnerSuite[]>;
 declare const main: () => Promise<void>;
 export { discoveredFiles };

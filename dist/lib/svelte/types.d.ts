@@ -29,6 +29,17 @@ export type ResolveAndCompileResult = {
      * as `import './app.css'`) — drop the statement from the compiled code.
      */
     removeImport: true;
+} | {
+    filePath: string;
+    js: string;
+    url: null;
+    /**
+     * Binary asset import (`import favicon from './x.svg'`): the module
+     * form of an asset is a url string (bundler semantics) — the import
+     * becomes `const favicon = '<file url>'`. Node's ESM loader cannot
+     * import the file itself (ERR_UNKNOWN_FILE_EXTENSION).
+     */
+    assetUrl: string;
 };
 import type { SourceMap } from 'magic-string';
 export interface CssObjectInternal extends CssObject {

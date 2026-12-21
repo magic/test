@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import fs from '@magic/fs';
 import is from '@magic/types';
 import ts from 'typescript';
@@ -155,7 +156,13 @@ export const summarizeErrors = (errors) => {
     const rest = errors.length - 1;
     return rest > 0 ? `${first.line} (+${rest} more error${rest > 1 ? 's' : ''})` : first.line;
 };
-const checkImpl = async (file, root) => {
+/**
+ * The check itself: analysis + probe build + TypeScript program + diagnostics.
+ * Exported for the worker entry (typeCheckWorker.ts) — the program build is a
+ * synchronous multi-second block and must never run on the caller's thread
+ * (see checkDtsFile below).
+ */
+export const checkDtsFileImpl = async (file, root) => {
     const source = await fs.readFile(file, 'utf-8');
     const analysis = analyzeDts(source, file);
     const probe = buildProbe(analysis, file);
@@ -244,6 +251,112 @@ const mtimeOf = (p) => {
  * changing).
  */
 const cache = new Map();
+let dtsWorker = null;
+let dtsWorkerIdleTimer;
+let nextCheckId = 1;
+const pendingChecks = new Map();
+/**
+ * The worker's message channel keeps the parent's event loop referenced even
+ * after worker.unref() — message traffic activates the channel's async
+ * handles and the Worker object exposes no way to unref them (Node 24 removed
+ * worker.port1/port2). The worker is therefore torn down after a quiet
+ * period: the unref'd timer fires while the channel keeps the loop turning,
+ * terminate() drops the channel, and the process exits. 5s outlasts the gap
+ * between consecutive checks within a phase (collection, execution), so the
+ * compiler stays loaded across a phase; a respawn between phases costs one
+ * compiler load on the worker thread — off the main event loop either way.
+ */
+const DTS_WORKER_IDLE_MS = 5_000;
+const clearDtsWorkerIdleTimer = () => {
+    if (dtsWorkerIdleTimer) {
+        clearTimeout(dtsWorkerIdleTimer);
+        dtsWorkerIdleTimer = undefined;
+    }
+};
+const terminateDtsWorker = () => {
+    clearDtsWorkerIdleTimer();
+    if (dtsWorker) {
+        const worker = dtsWorker;
+        dtsWorker = null;
+        worker.terminate().catch(() => undefined);
+    }
+};
+const scheduleDtsWorkerTeardown = () => {
+    clearDtsWorkerIdleTimer();
+    dtsWorkerIdleTimer = setTimeout(terminateDtsWorker, DTS_WORKER_IDLE_MS);
+    dtsWorkerIdleTimer.unref();
+};
+const failPendingChecks = (error) => {
+    terminateDtsWorker();
+    const entries = [...pendingChecks.values()];
+    pendingChecks.clear();
+    for (const entry of entries) {
+        entry.reject(error);
+    }
+};
+/**
+ * One worker per process, reused for every check: loading the TypeScript
+ * compiler inside the worker costs seconds, so a fresh worker per check
+ * would multiply that cost by the number of declaration files. Unref'd — it
+ * never keeps the run alive — and transparently recreated if it dies.
+ *
+ * The entry is bootstrapped through an eval worker instead of being passed
+ * as the worker URL directly: a worker thread has no loader hooks before its
+ * entry loads, and the entry is a .ts file in source runs. The bootstrap
+ * registers the compiled loader first (same relative position from the src/
+ * and dist/ layouts — three levels below the package root) and then imports
+ * the real entry through it.
+ */
+const getDtsWorker = () => {
+    if (dtsWorker) {
+        // A job is arriving: cancel any pending teardown.
+        clearDtsWorkerIdleTimer();
+        return dtsWorker;
+    }
+    const loaderUrl = new URL('../../../dist/bin/lib/loader.js', import.meta.url).href;
+    const entryUrl = new URL('./typeCheckWorker.js', import.meta.url).href;
+    const bootstrap = [
+        "const { register } = require('node:module')",
+        `register(${JSON.stringify(loaderUrl)})`,
+        `import(${JSON.stringify(entryUrl)})`,
+    ].join('\n');
+    const worker = new Worker(bootstrap, { eval: true });
+    // Never keeps the run alive on its own.
+    worker.unref();
+    worker.on('message', (msg) => {
+        const entry = pendingChecks.get(msg?.id);
+        if (!entry) {
+            return;
+        }
+        pendingChecks.delete(msg.id);
+        if (msg.ok) {
+            entry.resolve(msg.result);
+        }
+        else {
+            // Rebuild a real Error (the clone loses the class): callers branch
+            // on instance/error.message.
+            const e = msg.error;
+            const error = new Error(e?.message ?? 'dts type-check failed');
+            if (e?.name) {
+                error.name = e.name;
+            }
+            if (e?.stack) {
+                error.stack = e.stack;
+            }
+            entry.reject(error);
+        }
+        scheduleDtsWorkerTeardown();
+    });
+    worker.on('error', (error) => failPendingChecks(error));
+    worker.on('exit', (code) => {
+        terminateDtsWorker();
+        if (code !== 0) {
+            failPendingChecks(new Error(`dts type-check worker exited with code ${code}`));
+        }
+    });
+    dtsWorker = worker;
+    return worker;
+};
 export const checkDtsFile = (file, root) => {
     const mtimeMs = mtimeOf(file);
     const tsconfigMtimeMs = mtimeOf(path.join(root, 'tsconfig.json'));
@@ -251,7 +364,17 @@ export const checkDtsFile = (file, root) => {
     if (existing && existing.mtimeMs === mtimeMs && existing.tsconfigMtimeMs === tsconfigMtimeMs) {
         return existing.promise;
     }
-    const promise = checkImpl(file, root);
+    const promise = new Promise((resolve, reject) => {
+        const id = nextCheckId++;
+        pendingChecks.set(id, { resolve, reject });
+        try {
+            getDtsWorker().postMessage({ id, file, root });
+        }
+        catch (e) {
+            pendingChecks.delete(id);
+            reject(e);
+        }
+    });
     cache.set(file, { mtimeMs, tsconfigMtimeMs, promise });
     promise.catch(() => cache.delete(file));
     return promise;

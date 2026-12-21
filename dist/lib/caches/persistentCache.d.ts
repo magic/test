@@ -57,12 +57,26 @@ type StatsLike = {
     size: number;
 };
 /**
- * The version identity of a file on disk. Shared by every layer that decides
- * "has this source changed since we last looked?" — the hash memo here and the
- * compile hit memo in compileSvelteWithWrite — so a rewrite can never slip
- * through one layer because the other one trusts a weaker pair.
+ * The version identity of a file on disk.
+ *
+ * NOTE: identity alone can never decide "unchanged": filesystems with coarse
+ * timestamp granularity (ext4 updates ctime on a ~4ms tick) report an
+ * identical identity across an mtime- and size-preserving rewrite (`cp -p`,
+ * `rsync -a`, `touch -r`) that lands within one tick. Identity is a cheap
+ * hint, never a verdict — only a content read settles it (see hashFile).
  */
 export declare const fileIdentity: (stats: StatsLike) => string;
+/**
+ * SHA-256 of a source file's current bytes — recomputed on EVERY call.
+ *
+ * There is deliberately no (mtime, size, ctime, ino) memo: that pair is
+ * exactly what an mtime-preserving rewrite reproduces, and on coarse-tick
+ * filesystems even the ctime/ino pair can be identical across a rewrite
+ * within one tick. A stale memo here would silently defeat the hash check in
+ * getCachedCompile — the very check it exists to feed. The read is the cost
+ * of soundness.
+ */
+export declare const hashFile: (filePath: string) => Promise<string>;
 export declare const writeAtomic: (filePath: string, content: string) => Promise<void>;
 /** The svelte version this process compiles with ('unknown' when unreadable). */
 export declare const getInstalledSvelteVersion: () => Promise<string>;
@@ -106,6 +120,7 @@ export declare const saveManifest: (manifest?: CacheManifest) => Promise<void>;
 export declare const getCachedCompile: (sourcePath: string) => Promise<{
     js: string;
     css: unknown;
+    hash: string;
 } | null>;
 /**
  * Record a compiled artifact for `sourcePath`.

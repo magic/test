@@ -233,6 +233,9 @@ export interface TestItem {
     fn: () => Promise<void>;
     before?: TestBeforeHook;
     after?: TestAfterHook;
+    /** Per-test timeout in ms (node:test option) — resolved like the unit
+     *  runner's getTestTimeout (per-test, then MAGIC_TEST_TIMEOUT, default). */
+    timeout?: number;
 }
 export type JsonSafe = string | number | boolean | null | undefined | object;
 export type JsonSafeArg = JsonSafe | (() => unknown);

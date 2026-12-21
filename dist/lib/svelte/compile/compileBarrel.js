@@ -38,7 +38,11 @@ export const compileBarrel = async (filePath, importChain = [], knownExports) =>
                 return { filePath, js, wrapperAbsPath: cached.wrapperAbsPath };
             }
             catch {
-                // File was deleted, continue to recompile
+                // File was deleted, continue to recompile. Drop the stale entry
+                // FIRST: getSvelteExports serves barrelCache.exports when present,
+                // so the recompile below would otherwise trust the deleted wrapper's
+                // export list (possibly empty) instead of re-parsing the barrel.
+                barrelCache.delete(filePath);
             }
         }
         const pending = pendingPromises.get(`barrel:${filePath}`);
