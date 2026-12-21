@@ -213,6 +213,17 @@ const hasExportStarToSvelte = async (
   return false
 }
 
+/*
+ * NOTE: the condition lists in THIS module are deliberately different from
+ * the svelte-only gate in bin/lib/tsLoader.ts (SERVER_SIDE_CONDITIONS).
+ * This resolver picks a JS entry for re-export analysis ("which entry do the
+ * bundled re-exports come from?"), so bundler conditions (module, browser)
+ * name real JS entries and count as server-safe here. The tsLoader gate
+ * answers the RESOLUTION verdict ("can Node load this package at all?"),
+ * where only Node's own conditions (import/node/require/default) disqualify
+ * the svelte hijack. Do not "unify" the two lists without re-reading both
+ * call sites — they answer different questions.
+ */
 const hasOnlySvelteCondition = (conditions: Record<string, unknown>): boolean => {
   const allKeys = Object.keys(conditions)
   const nonSvelteKeys = allKeys.filter(k => k !== 'svelte' && k !== 'types' && k !== 'default')

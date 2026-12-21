@@ -492,6 +492,33 @@ const resolveSvelteBrowserTarget = async (specifier: string): Promise<string | n
   return null
 }
 
+/*
+ * The shared "is this exports entry svelte-only?" gate, used by BOTH
+ * resolveRealPackageEntry's guard and the unscoped svelte-only mirror below —
+ * they must never drift (one answers the resolution verdict for the cache
+ * path, the other performs the hijack for the Node-failure path).
+ *
+ * Only NODE's conditions disqualify the hijack (import/node/require/default):
+ * a package declaring one of them resolves fine under Node and must keep its
+ * normal resolution. `browser` and `module` are bundler-only conditions —
+ * Node ignores them, so a {svelte, browser} or {svelte, module} package still
+ * fails under Node and IS hijacked (compiling its svelte entry is the only
+ * way it can load at all).
+ *
+ * NOTE: the collector-side resolvePackageExport uses a deliberately DIFFERENT
+ * list (it includes module/browser as server-safe) — it picks a JS entry for
+ * re-export analysis, not a resolution verdict. See the comment there.
+ */
+const SERVER_SIDE_CONDITIONS = ['import', 'node', 'require', 'default'] as const
+
+const isSvelteOnlyConditions = (root: unknown): root is Record<string, unknown> => {
+  if (!is.objectNative(root)) {
+    return false
+  }
+  const obj = root as Record<string, unknown>
+  return is.str(obj.svelte) && !SERVER_SIDE_CONDITIONS.some(cond => cond in obj)
+}
+
 // Resolve a bare package specifier to an entry file of the REAL node_modules
 // package (not the cache's partial mirror). Handles the exports map (import /
 // module / browser / default conditions) with main/module fallbacks. Returns
@@ -532,33 +559,19 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
     }
     return null
   }
-  // A svelte-only exports entry (a `svelte` condition and NO server-safe
-  // condition) is not resolvable by Node — Node rejects such exports maps
-  // (ERR_PACKAGE_PATH_NOT_EXPORTED). It must not be silently resolved
-  // through the main/module fallback here either: the resolve hook's
-  // svelte-only mirror (below) compiles the svelte entry instead, and both
-  // paths have to agree on what is "svelte-only" (.plans/COMPONENTS.md, P1).
-  const isSvelteOnlyEntry = (value: unknown): boolean => {
-    if (!is.objectNative(value)) {
-      return false
-    }
-    const obj = value as Record<string, unknown>
-    return (
-      is.str(obj.svelte) &&
-      !('import' in obj) &&
-      !('browser' in obj) &&
-      !('default' in obj) &&
-      !('node' in obj) &&
-      !('require' in obj)
-    )
-  }
+  // A svelte-only exports entry is not resolvable by Node — Node rejects
+  // such exports maps (ERR_PACKAGE_PATH_NOT_EXPORTED). It must not be
+  // silently resolved through the main/module fallback here either: the
+  // resolve hook's svelte-only mirror (below) compiles the svelte entry
+  // instead, and both paths share the isSvelteOnlyConditions gate so they
+  // can never disagree on what is "svelte-only" (.plans/COMPONENTS.md, P1).
   let rel: string | null = null
   const exportsMap = pkg.exports
   if (is.objectNative(exportsMap)) {
     const obj = exportsMap as Record<string, unknown>
     const key = subpath ? `./${subpath}` : '.'
     if (key in obj) {
-      if (!subpath && isSvelteOnlyEntry(obj[key])) {
+      if (!subpath && isSvelteOnlyConditions(obj[key])) {
         return null
       }
       rel = pick(obj[key])
@@ -662,20 +675,8 @@ const resolveSvelteOnlyUnscopedPackage = async (specifier: string): Promise<stri
     if (await fs.exists(pkgPath)) {
       const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf-8'))
       const root = pkg.exports?.['.']
-      if (
-        root &&
-        is.objectNative(root) &&
-        is.str((root as Record<string, unknown>).svelte) &&
-        !('import' in root) &&
-        !('browser' in root) &&
-        !('default' in root) &&
-        !('node' in root) &&
-        !('require' in root)
-      ) {
-        const sveltePath = path.join(
-          nodeModulesPath,
-          (root as Record<string, unknown>).svelte as string,
-        )
+      if (isSvelteOnlyConditions(root)) {
+        const sveltePath = path.join(nodeModulesPath, root.svelte as string)
         if (await fs.exists(sveltePath)) {
           entry = sveltePath
         }
