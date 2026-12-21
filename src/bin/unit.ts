@@ -2,7 +2,7 @@
 
 // Register TypeScript loader before other imports
 import './lib/registerLoader.js'
-import type { TestSuites } from '../types.js'
+import type { TestSuites, TestObject } from '../types.js'
 import type { LoadError } from './lib/readRecursive.js'
 
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,7 @@ import is from '@magic/types'
 import { sweepStaleManifest } from '../lib/caches/persistentCache.js'
 import { releaseDomHandles } from '../lib/dom/globals.js'
 import { buildDtsTestSuites } from '../lib/dts/index.js'
+import { getFNS } from '../lib/getFNS.js'
 import { describeSystem, shouldDescribeSystem } from '../lib/system/index.js'
 import { run, abort } from '../run.js'
 import { collectRecursive, maybeInjectMagic, readTestPaths, resetVisitedDirs } from './lib/index.js'
@@ -209,13 +210,65 @@ const init = async () => {
     }
 
     if (tests) {
-      // Count total tests
-      const countTests = (obj: unknown): number => {
+      // Count total tests. Mirrors how the runner expands suites so the
+      // annotation matches what will actually run: nested suite objects (no
+      // own fn, with a tests array) recurse into their tests, lazy function
+      // suite values are awaited, single-test objects count as one — and test
+      // fns are never invoked (counting stays side-effect free).
+      // `key` is the object-entry key the suite sits under — the name the
+      // runner's single-test FN filter matches against.
+      const countTests = (obj: unknown, key?: string): number => {
+        if (!obj) {
+          // null/missing suite: the runner reports E_EMPTY_SUITE, no tests.
+          return 0
+        }
+        if (is.function(obj)) {
+          // Function-valued suite: runSuite runs nothing for it (neither
+          // array nor objectNative) — counting it would overcount.
+          return 0
+        }
         if (is.array(obj)) {
-          return obj.length
+          let sum = 0
+          for (const entry of obj) {
+            if (entry && is.object(entry)) {
+              if ('fn' in entry) {
+                // Plain test (fn may be a literal value).
+                sum += 1
+              } else if (is.object((entry as TestObject).tests)) {
+                // Nested suite object: runTest delegates it to runSuite.
+                sum += countTests((entry as TestObject).tests)
+              }
+              // Entries without fn/tests: runTest skips them (E_TEST_NO_FN).
+            }
+          }
+          return sum
         }
         if (is.objectNative(obj)) {
-          return Object.values(obj).reduce((sum: number, val) => sum + countTests(val), 0)
+          // Single-test object suite: runs only when the FN env names it.
+          if ('fn' in obj && is.function((obj as TestObject).fn)) {
+            return key !== undefined && getFNS().includes(key) ? 1 : 0
+          }
+          // Object suite with a tests array: runTestObject runs that array
+          // and nothing else.
+          if (is.array((obj as TestObject).tests)) {
+            return countTests((obj as TestObject).tests)
+          }
+          // Suite object / file record: every non-hook key is a nested suite.
+          let sum = 0
+          for (const [entryKey, value] of Object.entries(obj)) {
+            if (
+              entryKey === 'beforeAll' ||
+              entryKey === 'afterAll' ||
+              entryKey === 'beforeEach' ||
+              entryKey === 'afterEach' ||
+              entryKey === 'fn' ||
+              entryKey === 'tests'
+            ) {
+              continue
+            }
+            sum += countTests(value, entryKey)
+          }
+          return sum
         }
         return 0
       }
