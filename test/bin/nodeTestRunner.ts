@@ -121,8 +121,8 @@ export default [
   },
   {
     fn: () => convertSuite(async () => [{ fn: () => 1, expect: 1 }], 'x.ts'),
-    expect: is.len.eq(1),
-    info: 'convertSuite converts array returned by function',
+    expect: is.len.eq(0),
+    info: 'convertSuite does not expand function suites — generate at the top level instead',
   },
   {
     fn: () => convertSuite([42, 'str', { fn: () => 1, expect: 1 }], 'x.ts'),
@@ -144,8 +144,81 @@ export default [
   },
   {
     fn: () => convertSuite({ lazy: async () => [{ fn: () => 1, expect: 1 }] }, 'x.ts'),
+    expect: is.len.eq(0),
+    info: 'convertSuite skips function-valued suite entries',
+  },
+  // ---- nested suites and single-test objects (native runner semantics) ----
+  {
+    fn: () =>
+      convertSuite(
+        [
+          { fn: () => 1, expect: 1 },
+          { beforeAll: () => undefined, tests: [{ fn: () => 2, expect: 2 }] },
+        ],
+        'x.ts',
+      ),
+    expect: (v: unknown[]) => {
+      const nested = v[1] as {
+        name?: string
+        suite?: { tests: unknown[]; hooks: Record<string, unknown> }
+      }
+      return (
+        v.length === 2 &&
+        nested?.suite !== undefined &&
+        nested.suite.tests.length === 1 &&
+        nested.name === 'x nested 2' &&
+        typeof nested.suite.hooks.beforeAll === 'function'
+      )
+    },
+    info: 'convertSuite marks nested suite objects in arrays as suites, not junk tests',
+  },
+  {
+    fn: async () => {
+      let invoked = false
+      const items = await convertSuite(
+        { single: { fn: () => 1, expect: 1, before: () => void (invoked = true) } },
+        'x.ts',
+      )
+      return { invoked, count: items.length }
+    },
+    expect: (v: { invoked: boolean; count: number }) => v.count === 0 && !v.invoked,
+    info: 'convertSuite skips single-test objects unless the FN env names them',
+  },
+  {
+    fn: () => {
+      process.env.FN = 'single'
+      try {
+        return convertSuite({ single: { fn: () => 1, expect: 1 } }, 'x.ts')
+      } finally {
+        delete process.env.FN
+      }
+    },
+    expect: (v: unknown[]) => v.length === 1 && (v[0] as { name?: string }).name === 'fn',
+    info: 'convertSuite converts a single-test object when the FN env names its key',
+  },
+  {
+    fn: async () => {
+      let invoked = false
+      const items = await convertSuite(
+        { fn: () => 1, expect: 1, before: () => void (invoked = true) },
+        'x.ts',
+      )
+      return { invoked, count: items.length }
+    },
+    expect: (v: { invoked: boolean; count: number }) => v.count === 0 && !v.invoked,
+    info: 'convertSuite does not invoke a bare single-test object without a suite key',
+  },
+  {
+    fn: () => {
+      process.env.FN = 'file.ts'
+      try {
+        return convertSuite({ fn: () => 1, expect: 1 }, 'x.ts', 'file.ts')
+      } finally {
+        delete process.env.FN
+      }
+    },
     expect: is.len.eq(1),
-    info: 'convertSuite awaits lazy function suite values',
+    info: 'convertSuite converts a bare single-test object when the suite key is FN-named',
   },
 
   // extractExport
@@ -166,6 +239,55 @@ export default [
     fn: () => extractExport('/nonexistent/magic-ntr-never-exists.mjs'),
     expect: null,
     info: 'extractExport returns null for missing files',
+  },
+  // ---- runs: and timeout: parity with the unit runner (runTestCore) ----
+  {
+    fn: async () => {
+      let calls = 0
+      const converted = await convertTest(
+        { fn: () => (calls++, 1), expect: 1, runs: 3 } as never,
+        'spec.ts',
+        0,
+      )
+      await converted.fn()
+      return calls
+    },
+    expect: 3,
+    info: 'runs: 3 executes fn 3 times and passes when every run passes',
+  },
+  {
+    fn: async () => {
+      let calls = 0
+      const converted = await convertTest(
+        { fn: () => (calls++, calls), expect: 1, runs: 3 } as never,
+        'spec.ts',
+        0,
+      )
+      try {
+        await converted.fn()
+        return { pass: true, calls }
+      } catch (e) {
+        return { pass: false, calls, error: (e as Error).message }
+      }
+    },
+    expect: (v: { pass: boolean; calls: number; error?: string }) =>
+      v.pass === false &&
+      v.calls === 3 &&
+      v.error?.includes('Expected: 1') &&
+      v.error?.includes('Got: 3'),
+    info: 'runs: executes every run and reports the last failing one (unit last-wins)',
+  },
+  {
+    fn: async () => {
+      const converted = await convertTest(
+        { fn: () => 1, expect: 1, timeout: 5000 } as never,
+        'spec.ts',
+        0,
+      )
+      return converted.timeout
+    },
+    expect: 5000,
+    info: 'timeout: passes through to the node:test per-test timeout',
   },
 
   // processFile

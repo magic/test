@@ -16,9 +16,10 @@ import type {
   SuiteHookWithArg,
   ComponentProps,
   TestContext,
+  TestObject,
 } from '../types.js'
 
-import { describe, before, after, it } from 'node:test'
+import { describe, before, after, beforeEach, afterEach, it } from 'node:test'
 
 import cli from '@magic/cli'
 import fs from '@magic/fs'
@@ -26,22 +27,44 @@ import log from '@magic/log'
 import is from '@magic/types'
 
 import { CACHE_DIR } from '../constants.js'
+import { beginTimerScope } from '../lib/dom/globals.js'
+import { buildDtsTestSuites } from '../lib/dts/index.js'
+import { getFNS } from '../lib/getFNS.js'
 import {
   isBeforeAllFile,
   isAfterAllFile,
   beforeAllFileNames,
   afterAllFileNames,
 } from '../lib/hookFiles.js'
-import { stats } from '../lib/index.js'
-import { evaluateTestResult } from '../run/lib/index.js'
+import { stats, warnLazySuite, lazySuiteWarning } from '../lib/index.js'
+import { evaluateTestResult, getTestTimeout } from '../run/lib/index.js'
 import { maybeInjectMagic } from './lib/index.js'
+import { getDtsExcludes } from './unit.js'
+
+/**
+ * A nested suite entry: an object with `tests` and no `fn` — the unit
+ * runner's runTest delegates these to runSuite. The native runner registers
+ * them as nested describe() blocks with their own hooks.
+ */
+export interface NestedSuite {
+  tests: TestItem[]
+  hooks: TestObject
+}
+
+/**
+ * A converted test entry. `suite` is set instead of a runnable `fn` when the
+ * source entry was a nested suite object (see NestedSuite).
+ */
+export interface RunnerTestItem extends TestItem {
+  suite?: NestedSuite
+}
 
 /**
  * Internal suite type for node-test-runner
  */
 export interface RunnerSuite {
   name: string
-  tests: TestItem[]
+  tests: RunnerTestItem[]
   hooks: TestHooks | Record<string, unknown>
 }
 
@@ -193,6 +216,18 @@ export const getTestName = (testObj: WrappedTest, filePath: string, index: numbe
   return `${baseName} ${index + 1}`
 }
 
+/** Display name for a nested suite entry (no name/info of its own). */
+const nestedSuiteName = (testObj: TestObject, filePath: string, index: number): string => {
+  if (testObj.name) {
+    return String(testObj.name)
+  }
+  if (testObj.info) {
+    return String(testObj.info)
+  }
+  const baseName = path.basename(filePath, path.extname(filePath))
+  return `${baseName} nested ${index + 1}`
+}
+
 export const convertTest = async (
   testObj: WrappedTest,
   filePath: string,
@@ -200,7 +235,11 @@ export const convertTest = async (
 ): Promise<TestItem> => {
   const testName = getTestName(testObj, filePath, index)
 
-  const testFn = async () => {
+  // One invocation of the test — the unit runner's executeTest equivalent:
+  // a component test mounts per run (inside the $app context), a promise fn
+  // is awaited, a function fn is called with an empty context, anything else
+  // is a literal result.
+  const invoke = async (): Promise<unknown> => {
     let fn = testObj.fn
 
     const fnExists = 'fn' in testObj && !is.undefined(testObj.fn)
@@ -208,12 +247,18 @@ export const convertTest = async (
       fn = () => testObj.is
     }
 
-    let result
-
     if (!fnExists) {
-      result = undefined
-    } else if (testObj.component) {
+      return undefined
+    }
+
+    if (testObj.component) {
       const { mount } = await import(path.join(__dirname, '..', 'lib', 'svelte', 'mount.js'))
+      // Same shim instance the mount (and the compiled components' baked-in
+      // $app/state imports) use — the AsyncLocalStorage context must be
+      // entered from this exact module or the re-render sees the default.
+      const { runWithContext } = await import(
+        path.join(__dirname, '..', 'lib', 'svelte', 'shims', '$app', 'state.js')
+      )
       let componentFile, componentProps
 
       if (is.string(testObj.component)) {
@@ -224,31 +269,60 @@ export const convertTest = async (
         componentProps = (testObj.component[1] as ComponentProps) || {}
       }
 
-      const { target, component, unmount, css } = await mount(componentFile, {
+      const { target, component, unmount, css, ctx } = await mount(componentFile, {
         props: componentProps,
       })
       try {
         if (is.function(fn)) {
-          result = await fn({ target, component, unmount, css })
+          // Run the test fn inside the mounted component's $app context,
+          // mirroring executeTest: interactions (clicks, form submits) that
+          // re-read $app/state must see the url/data/routeId the test set via
+          // props — not the default context.
+          return await runWithContext(ctx, async () => fn({ target, component, unmount, css }))
         }
+        return undefined
       } finally {
         await unmount()
+        target.remove()
       }
-    } else if (is.promise(fn)) {
-      result = await fn
-    } else if (is.function(fn)) {
-      result = await fn({} as TestContext)
-    } else {
-      result = fn
     }
 
+    if (is.promise(fn)) {
+      return await fn
+    }
+    if (is.function(fn)) {
+      return await fn({} as TestContext)
+    }
+    return fn
+  }
+
+  const testFn = async () => {
+    /*
+     * `runs` mirrors the unit runner (runTestCore): the test executes N
+     * times, EVERY run must pass, and the reported failure is the last one
+     * (unit's last-wins). A run that throws ends the test with that error —
+     * the same as a single-run failure. The test still counts as ONE test in
+     * the run summary, in both runners.
+     */
+    const runs = testObj.runs ?? 1
     const hasExpect = 'expect' in testObj
     const expect = hasExpect ? testObj.expect : true
-    // Use the shared evaluator so semantics stay in sync with the main runner
-    const evalResult = await evaluateTestResult(result, expect)
 
-    if (!evalResult.pass) {
-      throw new Error(`Expected: ${JSON.stringify(expect)}\nGot: ${JSON.stringify(result)}`)
+    let failure: { result: unknown; expect: unknown } | null = null
+
+    for (let i = 0; i < runs; i++) {
+      const result = await invoke()
+      // Use the shared evaluator so semantics stay in sync with the main runner
+      const evalResult = await evaluateTestResult(result, expect)
+      if (!evalResult.pass) {
+        failure = { result, expect }
+      }
+    }
+
+    if (failure) {
+      throw new Error(
+        `Expected: ${JSON.stringify(failure.expect)}\nGot: ${JSON.stringify(failure.result)}`,
+      )
     }
   }
 
@@ -257,27 +331,72 @@ export const convertTest = async (
     fn: testFn,
     before: testObj.before,
     after: testObj.after,
+    // Same resolution as the unit runner (per-test option, then
+    // MAGIC_TEST_TIMEOUT, then the default) — t --native is a consumer path,
+    // so a hung test fails there too instead of running forever.
+    timeout: getTestTimeout(testObj.timeout),
   }
 }
 
-export const convertSuite = async (tests: unknown, filePath: string): Promise<TestItem[]> => {
+/**
+ * `suiteKey` is the name the unit runner knows this suite under (the file's
+ * record key) — it is what the single-test FN filter matches against. Omit
+ * it for suites the unit runner never runs under any name (named exports).
+ *
+ * `lazyWarnings` optionally collects the labels of function values found
+ * where tests are expected (they are skipped, not expanded — the caller
+ * warns from the collected labels; see processFile). Direct callers that
+ * omit it get the silent skip.
+ */
+export const convertSuite = async (
+  tests: unknown,
+  filePath: string,
+  suiteKey?: string,
+  lazyWarnings?: string[],
+): Promise<RunnerTestItem[]> => {
   if (!tests) {
     return []
   }
 
+  if (is.promise(tests)) {
+    // An unawaited async factory: `export default gen()` exports a promise.
+    // The unit runner's async importFile unwraps it implicitly; unwrap here
+    // too so both runners execute the generated tests instead of one running
+    // them and the other silently skipping.
+    return convertSuite(await tests, filePath, suiteKey, lazyWarnings)
+  }
+
   if (is.function(tests)) {
-    const result = await tests({})
-    if (result) {
-      return convertSuite(result, filePath)
-    }
+    // Function-valued suites are NOT expanded: dynamic test generation
+    // belongs at the top level of the module (`const tests = await gen();
+    // export default tests`) — it runs at import, works in every runner,
+    // and turns a generation failure into a named collection error instead
+    // of a throw mid-conversion. The unit runner never ran function suites
+    // either; expanding here would run tests in one runner and silently
+    // skip them in the other.
+    lazyWarnings?.push(suiteKey ?? path.basename(filePath))
     return []
   }
 
   if (is.array(tests)) {
-    const converted: TestItem[] = []
+    const converted: RunnerTestItem[] = []
     for (let i = 0; i < tests.length; i++) {
       const testObj = tests[i]
       if (testObj && is.object(testObj)) {
+        const obj = testObj as TestObject
+        // Nested suite: an object with `tests` and no own `fn` — the same
+        // detection the unit runner uses (runTest delegates to runSuite when
+        // there is no fn). Converting it as a plain test would register a
+        // junk case (no fn → result undefined) and never run its tests.
+        if (!('fn' in obj) && is.array(obj.tests)) {
+          const nestedTests = await convertSuite(obj.tests, filePath, undefined, lazyWarnings)
+          converted.push({
+            name: nestedSuiteName(obj, filePath, i),
+            fn: async () => {},
+            suite: { tests: nestedTests, hooks: obj },
+          })
+          continue
+        }
         const convertedTest = await convertTest(testObj as WrappedTest, filePath, i)
         if (convertedTest) {
           converted.push(convertedTest)
@@ -288,9 +407,24 @@ export const convertSuite = async (tests: unknown, filePath: string): Promise<Te
   }
 
   if (is.objectNative(tests)) {
+    const obj = tests as TestObject
+
+    // A bare single-test object (own fn) IS the suite, not a container of
+    // suites: the unit runner runs it only when the FN env names it
+    // (runTestObject's getFNS filter). Recursing into it instead would
+    // invoke the fn/before hooks at conversion time — side effects with no
+    // cleanup (a before hook's env write would leak).
+    if ('fn' in obj) {
+      if (suiteKey !== undefined && getFNS().includes(suiteKey)) {
+        const convertedTest = await convertTest(obj as unknown as WrappedTest, filePath, 0)
+        return convertedTest ? [convertedTest] : []
+      }
+      return []
+    }
+
     const entries = Object.entries(tests)
 
-    const converted: TestItem[] = []
+    const converted: RunnerTestItem[] = []
 
     for (const [key, value] of entries) {
       if (
@@ -303,16 +437,38 @@ export const convertSuite = async (tests: unknown, filePath: string): Promise<Te
       }
 
       if (is.function(value)) {
-        const result = await value()
-        if (is.array(result)) {
-          const arrTests = await convertSuite(result, filePath)
-          converted.push(...arrTests)
-        }
+        // Not a lazy-suite factory — generate at the top level instead
+        // (see the function branch above). Collected so the caller warns.
+        lazyWarnings?.push(`${path.basename(filePath)}:${key}`)
+        continue
       } else if (is.array(value)) {
-        const arrTests = await convertSuite(value, filePath)
+        const arrTests = await convertSuite(value, filePath, undefined, lazyWarnings)
         converted.push(...arrTests)
       } else if (is.objectNative(value)) {
-        const objTests = await convertSuite(value, filePath)
+        const v = value as TestObject
+        if (!('fn' in v) && is.array(v.tests)) {
+          // Nested suite under a key (e.g. `forms: { beforeAll, tests }`)
+          const nestedTests = await convertSuite(v.tests, filePath, undefined, lazyWarnings)
+          converted.push({
+            name: key,
+            fn: async () => {},
+            suite: { tests: nestedTests, hooks: v },
+          })
+          continue
+        }
+        if ('fn' in v) {
+          // Single-test object suite under a key: same rule as a bare one —
+          // runs only when the FN env names it, and never recursed into
+          // (recursion would invoke fn/before hooks at conversion time).
+          if (is.function(v.fn) && getFNS().includes(key)) {
+            const convertedTest = await convertTest(v as unknown as WrappedTest, filePath, 0)
+            if (convertedTest) {
+              converted.push(convertedTest)
+            }
+          }
+          continue
+        }
+        const objTests = await convertSuite(value, filePath, undefined, lazyWarnings)
         converted.push(...objTests)
       }
     }
@@ -338,9 +494,17 @@ export const processFile = async (filePath: string): Promise<RunnerSuite[]> => {
 
   const suites: RunnerSuite[] = []
 
-  if (mod.default) {
+  if (mod.default && !warnLazySuite(mod.default, fileName)) {
     const suiteName = fileName.replace(/\.(js|ts|mjs)$/, '')
-    const tests = await convertSuite(mod.default, filePath)
+    // The unit runner keys file suites by their path under test/ (see
+    // readRecursive) and matches that name against the FN env filter for
+    // single-test object exports — pass the same key.
+    const recordKey = filePath.replace(testDir, '')
+    const lazyWarnings: string[] = []
+    const tests = await convertSuite(mod.default, filePath, recordKey, lazyWarnings)
+    for (const label of lazyWarnings) {
+      log.warn(lazySuiteWarning(label))
+    }
 
     if (tests.length > 0) {
       suites.push({ name: suiteName, tests, hooks: mod.default as Record<string, unknown> })
@@ -350,7 +514,16 @@ export const processFile = async (filePath: string): Promise<RunnerSuite[]> => {
   const namedExports = Object.keys(mod).filter(k => k !== 'default')
   for (const exportName of namedExports) {
     const exportValue = mod[exportName]
-    const tests = await convertSuite(exportValue, filePath)
+    if (warnLazySuite(exportValue, `${fileName}.${exportName}`)) {
+      continue
+    }
+    // No suite key: the unit runner does not collect named exports as suites
+    // of their own, so a single-test object there must not run natively.
+    const lazyWarnings: string[] = []
+    const tests = await convertSuite(exportValue, filePath, undefined, lazyWarnings)
+    for (const label of lazyWarnings) {
+      log.warn(lazySuiteWarning(label))
+    }
 
     if (tests.length > 0) {
       suites.push({
@@ -364,12 +537,135 @@ export const processFile = async (filePath: string): Promise<RunnerSuite[]> => {
   return suites
 }
 
+/**
+ * Run one converted test inside a per-test timer scope: every timer the test
+ * schedules (before/fn/after hooks included) is swept when the test ends —
+ * the same guarantee the unit runner's workers give via beginTimerScope, so
+ * a leaked fire-and-forget timer can never fire into a later test.
+ */
+const runTestItem = async (testObj: TestItem): Promise<void> => {
+  const scope = beginTimerScope()
+  try {
+    await scope.run(async () => {
+      let testAfter
+
+      if (testObj.before && (is.function(testObj.before) || is.promise(testObj.before))) {
+        const result = is.function(testObj.before)
+          ? await testObj.before(testObj as never)
+          : await testObj.before
+        if (is.function(result)) {
+          testAfter = result as CleanupFunction
+        }
+      }
+
+      try {
+        await testObj.fn()
+      } finally {
+        if (testAfter) {
+          testAfter()
+        }
+
+        if (testObj.after) {
+          testObj.after()
+        }
+      }
+    })
+  } finally {
+    scope.end()
+  }
+}
+
+/**
+ * Register converted test items. Nested suites (entries converted from
+ * `{ tests, hooks }` objects) become nested describe() blocks carrying their
+ * own hooks, mirroring the unit runner's suite delegation.
+ */
+const registerTestItems = (items: RunnerTestItem[]): void => {
+  for (const testObj of items) {
+    if (testObj.suite) {
+      const nested = testObj.suite
+      describe(testObj.name, () => {
+        wireSuiteHooks(nested.hooks, nested.tests)
+        registerTestItems(nested.tests)
+      })
+      continue
+    }
+    it(testObj.name, { timeout: testObj.timeout }, () => runTestItem(testObj))
+  }
+}
+
+/**
+ * Wire a suite's hooks onto the enclosing describe(): beforeAll/afterAll run
+ * once around its tests, beforeEach/afterEach around every test of the suite
+ * (node:test scopes them to the suite they are registered in — nested suites
+ * get their own wiring). `suiteArg` is what the hooks receive (the unit
+ * runner passes the suite list / test list depending on the hook).
+ */
+const wireSuiteHooks = (hooks: TestHooks | Record<string, unknown>, suiteArg: unknown): void => {
+  const h = hooks as TestHooks
+  let beforeAllCleanup: CleanupFunction | null = null
+
+  if (h.beforeAll && is.function(h.beforeAll)) {
+    before(async () => {
+      const result = await (h.beforeAll as SuiteHookWithArg)(suiteArg)
+      if (result && is.function(result)) {
+        beforeAllCleanup = result as CleanupFunction
+      }
+      return undefined
+    })
+
+    after(async () => {
+      if (beforeAllCleanup && is.function(beforeAllCleanup)) {
+        await beforeAllCleanup()
+      }
+    })
+  }
+
+  if (h.afterAll && is.function(h.afterAll)) {
+    after(async () => {
+      await (h.afterAll as SuiteHookWithArg)(suiteArg)
+    })
+  }
+
+  if (h.beforeEach && is.function(h.beforeEach)) {
+    beforeEach(async () => {
+      await (h.beforeEach as CleanupFunction)()
+    })
+  }
+
+  if (h.afterEach && is.function(h.afterEach)) {
+    afterEach(async () => {
+      await (h.afterEach as CleanupFunction)()
+    })
+  }
+}
+
 const registerTests = async () => {
   const allSuites: RunnerSuite[] = []
 
   for (const filePath of discoveredFiles) {
     const suites = await processFile(filePath)
     allSuites.push(...suites)
+  }
+
+  // Virtual .d.ts type-check suites (one test per declared symbol plus a
+  // "file compiles" test per declaration file), matching `npm run test`'s
+  // collection. The checks run off-thread (see lib/dts/typeCheckDts), so
+  // building them here never blocks the test loop. Disable with
+  // MAGIC_TEST_SKIP_DTS_TESTS=1.
+  if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
+    try {
+      const dtsSuites = await buildDtsTestSuites(cwd, getDtsExcludes())
+      for (const [key, suite] of Object.entries(dtsSuites)) {
+        const tests = await convertSuite(suite, key)
+        if (tests.length > 0) {
+          allSuites.push({ name: key, tests, hooks: {} })
+        }
+      }
+    } catch (e) {
+      // d.ts test generation must never break test collection
+      console.error('Failed to generate .d.ts type tests:', e)
+    }
   }
 
   // Import errors are only known once every file has been imported, so the
@@ -390,61 +686,9 @@ const registerTests = async () => {
   }
 
   for (const suite of allSuites) {
-    const hooks = suite.hooks as TestHooks
-
     describe(suite.name, () => {
-      let beforeAllCleanup: CleanupFunction | null = null
-
-      if (hooks.beforeAll && is.function(hooks.beforeAll)) {
-        before(async () => {
-          const result = await (hooks.beforeAll as SuiteHookWithArg)(allSuites)
-          if (result && is.function(result)) {
-            beforeAllCleanup = result as CleanupFunction
-          }
-          return undefined
-        })
-      }
-
-      if (hooks.beforeAll && is.function(hooks.beforeAll)) {
-        after(async () => {
-          if (beforeAllCleanup && is.function(beforeAllCleanup)) {
-            await beforeAllCleanup()
-          }
-        })
-      }
-
-      if (hooks.afterAll && is.function(hooks.afterAll)) {
-        after(async () => {
-          await (hooks.afterAll as SuiteHookWithArg)(allSuites)
-        })
-      }
-
-      for (const testObj of suite.tests) {
-        it(testObj.name, async () => {
-          let testAfter
-
-          if (testObj.before && (is.function(testObj.before) || is.promise(testObj.before))) {
-            const result = is.function(testObj.before)
-              ? await testObj.before(testObj)
-              : await testObj.before
-            if (is.function(result)) {
-              testAfter = result as CleanupFunction
-            }
-          }
-
-          try {
-            await testObj.fn()
-          } finally {
-            if (testAfter) {
-              testAfter()
-            }
-
-            if (testObj.after) {
-              testObj.after()
-            }
-          }
-        })
-      }
+      wireSuiteHooks(suite.hooks, allSuites)
+      registerTestItems(suite.tests)
     })
   }
 
@@ -536,6 +780,13 @@ const main = async () => {
     console.error(e)
     process.exit(1)
   }
+
+  // Install the tracked timer wrappers + lazy DOM getters before any test
+  // file imports (parity with the unit runner's importFileInWorker): the
+  // per-test timer scopes below can then sweep leaked timers, and the
+  // svelte mount path keeps the tracked globals (hasTrackedTimerGlobals).
+  const { armDomLazy } = await import('../lib/dom/index.js')
+  armDomLazy()
 
   await scanDir(testDir)
 
