@@ -13,8 +13,9 @@ import {
   viteDefinePreprocessor,
   resolveNodeModulesRelativeImportsPreprocessor,
 } from '../preprocess.js'
+import { adjustSourceMap } from './adjustSourceMap.js'
 import { ddl, ddlHold, ddlRelease } from './ddl.js'
-import { processImports } from './processImports.js'
+import { processImportsWithEdits } from './processImports.js'
 
 export interface CompileSvelteReturn {
   js: string
@@ -83,12 +84,17 @@ export const compileSvelte = async (
     let jsCodeString = String(result.js.code)
     const { css } = result
 
-    if (options.processImports) {
-      jsCodeString = await processImports(jsCodeString, absPath)
-    }
-
     // Generate source map string for coverage remapping
-    const mapString = result.js.map ? JSON.stringify(result.js.map) : undefined
+    let mapString = result.js.map ? JSON.stringify(result.js.map) : undefined
+
+    if (options.processImports) {
+      // The rewrites shift the offsets the compiler's map describes —
+      // translate the map through them (.plans/COMPONENTS.md, P5).
+      const before = jsCodeString
+      const { code, edits } = await processImportsWithEdits(jsCodeString, absPath)
+      jsCodeString = code
+      mapString = adjustSourceMap(mapString, before, code, edits)
+    }
 
     // Legacy in-memory cache for backward compatibility
     const stats = await fs.stat(absPath)

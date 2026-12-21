@@ -4,6 +4,7 @@
  * -------------------------------------------------------------------------- */
 
 import { SHARED_WINDOW_KEY, TIMER_STATE_KEY } from '../../../lib/dom/globals.js'
+import { FAKE_WEBGPU_KEY } from '../../../lib/dom/webgpu.js'
 
 export const skipProps = new Set([
   // Node/CommonJS built-ins
@@ -141,6 +142,12 @@ export const skipProps = new Set([
   // replace the live ALS with a dead plain object and break timer recording
   // (and every setTimeout) after a restore.
   String(TIMER_STATE_KEY),
+  // The shared fake-WebGPU world (src/lib/dom/webgpu.ts): its members are
+  // proxies whose METHODS deepClone drops (they cannot cross the postMessage
+  // boundary). Restoring the method-less shell over the live world broke
+  // every later gpu()/device() user in the worker ("d.createBuffer is not a
+  // function") — the world must stay the one the worker built itself.
+  String(FAKE_WEBGPU_KEY),
   // Additional globals that shouldn't be captured
   'Function',
   'eval',

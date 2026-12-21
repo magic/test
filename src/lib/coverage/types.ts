@@ -71,6 +71,14 @@ export interface Location {
 export interface FileCoverage {
   path: string
   all?: boolean
+  /**
+   * The reported line numbers are GENERATED-code coordinates, not source
+   * lines: the script executed content that provably differs from the file on
+   * disk and no source map bridged them (transpile without map, .plans/
+   * COMPONENTS.md P5). The text report marks such files' uncovered line
+   * lists with a `?` suffix instead of presenting them as source positions.
+   */
+  unmapped?: boolean
   statementMap: Record<string, Location>
   s: Record<string, number>
   fnMap: Record<string, { name: string; decl: Location; loc: Location; line: number }>

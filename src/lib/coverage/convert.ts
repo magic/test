@@ -187,6 +187,13 @@ interface ScriptSources {
   transpiled: CovSource
   /** decoded source map, or null when the script has no source map */
   map: DecodedMap | null
+  /**
+   * true when the report for this script shows GENERATED-code line numbers:
+   * the executed content provably differs from the file on disk (V8's line
+   * structure vs the disk file's) and no source map bridges them. The text
+   * report marks those files with a `?` suffix (.plans/COMPONENTS.md, P5).
+   */
+  generatedOnly: boolean
 }
 
 /**
@@ -194,11 +201,19 @@ interface ScriptSources {
  * generated source as the original. Kept as a single helper so the three
  * fallback branches in loadScriptSources stay in lockstep.
  */
-const fallbackScriptSources = (generatedPath: string, transpiled: CovSource): ScriptSources => ({
+const fallbackScriptSources = (
+  generatedPath: string,
+  transpiled: CovSource,
+  generatedOnly: boolean,
+): ScriptSources => ({
   originals: new Map([[generatedPath, { path: generatedPath, covSource: transpiled }]]),
   transpiled,
   map: null,
+  generatedOnly,
 })
+
+/** number of lines in a source string (trailing newline counted as a line end) */
+const countLines = (source: string): number => source.split('\n').length
 
 const resolveSourcePath = (
   raw: RawSourceMap | null,
@@ -231,14 +246,29 @@ const loadScriptSources = async (
   if (raw === null) return null
   const transpiled = new CovSource(raw)
 
+  /*
+   * When V8 gave us the executed line structure (source-map-cache
+   * lineLengths) and it disagrees with the file on disk, the file's line
+   * numbers do NOT describe the executed code — a report built without a map
+   * would print generated-code coordinates as if they were source lines (the
+   * ".svelte files report lines beyond their length" symptom of
+   * .plans/COMPONENTS.md, P5). Flag those instead of pretending.
+   */
+  const differsFromDisk = async (): Promise<boolean> => {
+    if (transpiledRaw === null) return false
+    const disk = await readSource(generatedPath)
+    if (disk === null) return false
+    return countLines(disk) !== countLines(transpiledRaw)
+  }
+
   if (!rawMap) {
-    return fallbackScriptSources(generatedPath, transpiled)
+    return fallbackScriptSources(generatedPath, transpiled, await differsFromDisk())
   }
 
   const map = decodeSourceMap(rawMap)
   if (!map) {
     // undecodable map: fall back to treating the generated source as original
-    return fallbackScriptSources(generatedPath, transpiled)
+    return fallbackScriptSources(generatedPath, transpiled, await differsFromDisk())
   }
 
   const originals = new Map<string, SourceEntry>()
@@ -260,9 +290,9 @@ const loadScriptSources = async (
   }
   if (originals.size === 0) {
     // no readable original: report on the generated source instead
-    return fallbackScriptSources(generatedPath, transpiled)
+    return fallbackScriptSources(generatedPath, transpiled, await differsFromDisk())
   }
-  return { originals, transpiled, map }
+  return { originals, transpiled, map, generatedOnly: false }
 }
 
 /**
@@ -454,6 +484,9 @@ export const convertScript = async (
       functions.get(entry.path) || [],
       all,
     )
+    if (sources.generatedOnly) {
+      fc.unmapped = true
+    }
     results.push(fc)
   }
   return results
@@ -680,6 +713,7 @@ export const mergeFileCoverage = (map: Map<string, FileCoverage>, fc: FileCovera
     existing.branchMap = fc.branchMap
     existing.b = fc.b
     existing.all = false
+    existing.unmapped = fc.unmapped
     return
   }
 
@@ -738,6 +772,12 @@ export const mergeFileCoverage = (map: Map<string, FileCoverage>, fc: FileCovera
   )
   existing.b = b.hits
   existing.branchMap = b.map
+
+  // A file is "unmapped" (generated-code line numbers) when ANY of its
+  // contributions came from the no-map fallback.
+  if (fc.unmapped) {
+    existing.unmapped = true
+  }
 
   collapseDuplicateFunctions(existing)
 }

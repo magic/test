@@ -99,6 +99,13 @@ const runPrewarmWorker = (urls: string[], timeoutMs: number): Promise<PrewarmRes
     const failed = (error: string): PrewarmResult[] => urls.map(url => ({ url, ok: false, error }))
     const worker = new Worker(new URL('./prewarmWorker.js', import.meta.url), {
       workerData: { urls },
+      // Prewarm workers stay on the LAZY DOM (MAGIC_TEST_LAZY_DOM=1): they
+      // only import component module graphs to warm the compile cache — no
+      // test code runs here, so the File/Blob brand race (P3) cannot happen,
+      // and a component that does touch the DOM at module level still gets
+      // the build via the lazy getters (just deferred). Skipping the eager
+      // build saves ~250ms x prewarmWorkers of startup per run.
+      env: { ...process.env, MAGIC_TEST_LAZY_DOM: '1' },
     })
     const timer = setTimeout(() => finish(failed('prewarm timeout')), timeoutMs)
     worker.on('message', message => finish(message as PrewarmResult[]))

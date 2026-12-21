@@ -19,6 +19,7 @@ import { traceStart, traceEnd } from '../../trace/timing.js'
 import { classifyImport } from '../viteConfig/classifyImport.js'
 import { resolveAlias } from '../viteConfig/index.js'
 import { acquireLock } from './acquireLock.js'
+import { adjustSourceMap } from './adjustSourceMap.js'
 import { isAssetFile } from './assets.js'
 import { extractPureNamedImportsFromCode } from './astParse.js'
 import { compileBarrel } from './compileBarrel.js'
@@ -31,7 +32,7 @@ import { getSvelteExports } from './getSvelteExports.js'
 import { getTempFilePath } from './getTempFilePath.js'
 import { isSvelteFile } from './isSvelteFile.js'
 import { resolveFilePath, SHIM_EXTENSION_CANDIDATES } from './pathUtils.js'
-import { processImports } from './processImports.js'
+import { processImportsWithEdits } from './processImports.js'
 import { resolveImportMapSpecifier, findNearestPackageJson } from './resolveImportMap.js'
 import { resolvePackageExport, type PackageExportResolve } from './resolvePackageExport.js'
 import { compileSvelteOnlyExport, buildOnDemandSvelteBarrel } from './resolveSvelteOnlyExports.js'
@@ -591,16 +592,19 @@ const resolveAndCompileImportImplCore = async (
 
   const newChain = [...importChain, resolvedPath]
   const processId = traceStart('processImports')
-  const processed = await processImports(js, resolvedPath, newChain)
+  const { code: processed, edits } = await processImportsWithEdits(js, resolvedPath, newChain)
   traceEnd(processId)
 
   // Canonical content: the trailing sourceMappingURL comment (and the .map
   // sidecar written next to the compiled file) are what make V8 coverage
-  // remap this component back to its source. Import-path compiles used to
+  // remap this component back to its source. The import rewrites above shift
+  // the offsets the compiler's map describes, so translate the map through
+  // them first (.plans/COMPONENTS.md, P5). Import-path compiles used to
   // persist the raw `processed` code, so components compiled only as
   // dependencies of a mount showed 0% in the report and the polluted state
   // persisted in the cache until it was wiped (single owner: fileWriter.ts).
-  const canonical = map ? processed + sourceMapCommentFor(tmpFileAbs) : processed
+  const adjustedMap = adjustSourceMap(map, js, processed, edits)
+  const canonical = adjustedMap ? processed + sourceMapCommentFor(tmpFileAbs) : processed
 
   ddl('COMPILE-FILE done-recursion ' + path.basename(resolvedPath))
 
@@ -637,8 +641,8 @@ const resolveAndCompileImportImplCore = async (
 
   // Map sidecar for coverage remapping (written outside the lock — atomic
   // rename, and it is a separate file the temp-file lock does not cover).
-  if (map) {
-    await writeMapSidecar(tmpFileAbs, map, resolvedPath)
+  if (adjustedMap) {
+    await writeMapSidecar(tmpFileAbs, adjustedMap, resolvedPath)
   }
 
   // Record in the persistent cache so sibling workers (same run) and future

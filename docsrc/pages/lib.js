@@ -260,8 +260,9 @@ export default [
     li(
       'MAGIC_TEST_CACHE_MAX_MB — ceiling for the whole cache dir (default 512, 0 disables); over the ceiling the oldest derived files are evicted after the run, files newer than the run are never evicted, t --cache reports the state',
     ),
+    li('MAGIC_TEST_EAGER_DOM — accepted as a no-op (the DOM build is eager by default now)'),
     li(
-      'MAGIC_TEST_EAGER_DOM — 1 = build the DOM environment immediately on import (default: lazy)',
+      'MAGIC_TEST_LAZY_DOM — 1 = defer the DOM build to the first DOM access instead of building it at runner/worker start (default: eager)',
     ),
     li('MAGIC_TEST_SKIP_DTS_TESTS — 1 = skip the auto-generated .d.ts type tests'),
     li(
@@ -676,8 +677,9 @@ export default version(lib, spec)
 
   p([
     '@magic/test automatically makes a DOM environment available in Node.js.',
-    ' The happy-dom window is built lazily on the first real DOM access, so plain non-DOM suites',
-    ' pay no DOM cost; MAGIC_TEST_EAGER_DOM=1 restores the old behavior of building it on import.',
+    ' The happy-dom window is built eagerly at runner/worker start, before any test module runs,',
+    ' so File/Blob/FormData brands never race the build; MAGIC_TEST_LAZY_DOM=1 defers it to the',
+    ' first DOM access (plain non-DOM suites then pay no DOM cost).',
   ]),
 
   h3({}, 'Available globals'),

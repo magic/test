@@ -775,7 +775,8 @@ environment variables read by @magic/test:
 | `MAGIC_TEST_LAZY_BARREL`              | set to `1` to point imports at node_modules svelte barrels at a minimal on-demand barrel containing only the imported components, instead of the whole eager graph (pure named imports only; anything uncertain falls back to eager)                                                                       |
 | `MAGIC_TEST_CACHE_DIR`                | where compiled artifacts and the compile manifest live, cwd-relative (default `node_modules/.magic-test-cache`) — point it outside `node_modules` so CI can cache it between jobs (`npm ci` deletes `node_modules` wholesale); must stay inside the project                                                |
 | `MAGIC_TEST_CACHE_MAX_MB`             | ceiling for the whole cache dir (default 512, `0` disables). Over the ceiling the oldest derived files are evicted after the run — everything under the cache dir is derived, so an eviction costs the next run a recompile. Files newer than the run are never evicted, and `t --cache` reports the state |
-| `MAGIC_TEST_EAGER_DOM`                | set to `1` to build the DOM environment immediately on import (default: lazy — built on first DOM access)                                                                                                                                                                                                  |
+| `MAGIC_TEST_EAGER_DOM`                | accepted as a no-op — the DOM environment is built eagerly on import by default now (see `MAGIC_TEST_LAZY_DOM`)                                                                                                                                                                                            |
+| `MAGIC_TEST_LAZY_DOM`                 | set to `1` to defer the DOM build to the first DOM access instead of building it eagerly at runner/worker start (default: eager — the eager build removes the `File`/`Blob` brand race between Node-owned globals and happy-dom)                                                                           |
 | `MAGIC_TEST_SKIP_DTS_TESTS`           | set to `1` to skip the auto-generated .d.ts type tests                                                                                                                                                                                                                                                     |
 | `FN`                                  | comma/space/semicolon-separated list of test file names — a file that exports a single test object (not an array) only runs when its name (e.g. `/yourFile.js`) is in the list (debugging convenience; the object’s `fn` must be a function)                                                               |
 | `NODE_ENV`                            | set to `production` by the `-p` flag; defaults to `test`                                                                                                                                                                                                                                                   |
@@ -1302,7 +1303,7 @@ Available: `has.not.property`, `has.not.properties`, `has.not.any`, `has.not.nes
 
 ##### <a name="lib-dom"></a>DOM Environment
 
-@magic/test automatically makes a DOM environment available in Node.js. The happy-dom window is built lazily on the first real DOM access, so plain non-DOM suites pay no DOM cost; `MAGIC_TEST_EAGER_DOM=1` restores the old behavior of building it immediately on import.
+@magic/test automatically makes a DOM environment available in Node.js. The happy-dom window is built eagerly at runner/worker start, before any test module runs — so `File`/`Blob`/`FormData` brands never race the lazy build (a `new File(...)` before the first DOM access used to produce a File that happy-dom's `FileReader` rejected). `MAGIC_TEST_LAZY_DOM=1` restores the old deferred behavior: plain non-DOM suites then pay no DOM cost.
 
 **Available globals:**
 
@@ -1816,6 +1817,11 @@ t -l
 
 # Test with coverage for specific files
 t -i "src/**/*.js"
+
+# Precise per-file uncovered-line lists: run the FULL suite but restrict the
+# coverage table to one file with -i <full/path> — the big table gets truncated,
+# a single-file table prints every uncovered line (no "..." ranges)
+t -i "src/lib/foo/bar.ts"
 
 # Run a single test file or a whole test/ subdirectory
 t -p -f test/lib/caches/cache.ts

@@ -8,12 +8,13 @@ import fs from '@magic/fs'
 import { getCwd, CACHE_DIR } from '../../../constants.js'
 import { getCachedCompile, hashFile, recordCompile } from '../../caches/persistentCache.js'
 import { traceStart, traceEnd } from '../../trace/timing.js'
+import { adjustSourceMap } from './adjustSourceMap.js'
 import { extractImportsSync } from './astParse.js'
 import { compileSvelte } from './compileSvelte.js'
 import { writeCompiledFile } from './fileWriter.js'
 import { getTempFilePath } from './getTempFilePath.js'
-import { processImports } from './processImports.js'
-import { transformForNode } from './transformForNode.js'
+import { processImportsWithEdits } from './processImports.js'
+import { transformForNodeWithEdits } from './transformForNode.js'
 
 type CompileWithWriteResult = {
   js: string
@@ -214,20 +215,39 @@ export const compileSvelteWithWrite = async (filePath: string): Promise<CompileW
 
     // Transform imports (resolves $app/*, $lib/*, etc.)
     const processId = traceStart('processImports')
-    const code = await processImports(js, filePath, [], forceImports)
+    const { code: processedCode, edits: importEdits } = await processImportsWithEdits(
+      js,
+      filePath,
+      [],
+      forceImports,
+    )
     traceEnd(processId)
 
     // Node.js compatibility transforms
     const transformId = traceStart('transformForNode')
-    const transformedCode = transformForNode(code, filePath)
+    const { code: transformedCode, edits: transformEdits } = transformForNodeWithEdits(
+      processedCode,
+      filePath,
+    )
     traceEnd(transformId)
+
+    // The rewrites above shift every offset after them — translate the
+    // compiler's source map through both passes so V8 coverage remaps to the
+    // REAL source lines instead of past the end of the file
+    // (.plans/COMPONENTS.md, P5).
+    const adjustedMap = adjustSourceMap(
+      adjustSourceMap(map, js, processedCode, importEdits),
+      processedCode,
+      transformedCode,
+      transformEdits,
+    )
 
     const canonical = transformedCode + `//# sourceMappingURL=${path.basename(tmpFileAbs)}.map\n`
 
     const { tmpFile: writtenTmpFile, importUrl } = await writeCompiledFile(
       tmpFile,
       canonical,
-      map,
+      adjustedMap,
       true,
       resolvedPath,
     )

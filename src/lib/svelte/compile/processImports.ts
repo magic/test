@@ -1,3 +1,5 @@
+import type { CodeEdit } from './adjustSourceMap.js'
+
 import crypto from 'node:crypto'
 import path from 'node:path'
 
@@ -13,7 +15,18 @@ import { parallelMap, MAX_CONCURRENT } from './parallelMap.js'
 import { resolveAndCompileImport } from './resolveAndCompileImport.js'
 
 // Cache for processImports results (key: codeHash:sourceFilePath)
-const processImportsCache = new LRUCache<{ code: string; result: string }>(4096)
+const processImportsCache = new LRUCache<{ code: string; result: ProcessImportsResult }>(4096)
+
+export interface ProcessImportsResult {
+  code: string
+  /**
+   * The rewrites applied to `code`, in `code` coordinates (positions refer to
+   * the INPUT string — replacements are applied start-descending, so earlier
+   * positions stay valid). Feed them to adjustSourceMap so the component's
+   * source map survives the import rewrites (.plans/COMPONENTS.md, P5).
+   */
+  edits: CodeEdit[]
+}
 
 export const processImports = async (
   code: string,
@@ -25,6 +38,16 @@ export const processImports = async (
    *  stale artifacts even though the source code is unchanged. */
   force: boolean = false,
 ): Promise<string> => {
+  const { code: result } = await processImportsWithEdits(code, sourceFilePath, importChain, force)
+  return result
+}
+
+export const processImportsWithEdits = async (
+  code: string,
+  sourceFilePath: string,
+  importChain: string[] = [],
+  force: boolean = false,
+): Promise<ProcessImportsResult> => {
   // Skip caching if importChain is non-empty (might depend on circular deps)
   if (importChain.length === 0 && !force) {
     const cacheKey = `${sourceFilePath}:${crypto.createHash('md5').update(code).digest('hex')}`
@@ -32,25 +55,32 @@ export const processImports = async (
     if (cached && cached.code === code) {
       return cached.result
     }
-    const result = await processImportsImpl(code, sourceFilePath, importChain)
+    const result = await processImportsImplWithEdits(code, sourceFilePath, importChain)
     processImportsCache.set(cacheKey, { code, result })
     return result
   }
 
   const id = traceStart(`processImports ${path.basename(sourceFilePath)}`)
   try {
-    return await processImportsImpl(code, sourceFilePath, importChain)
+    return await processImportsImplWithEdits(code, sourceFilePath, importChain)
   } finally {
     traceEnd(id)
   }
 }
 
-const processImportsImpl = async (
+const processImportsImplWithEdits = async (
   code: string,
   sourceFilePath: string,
   importChain: string[] = [],
-): Promise<string> => {
+): Promise<ProcessImportsResult> => {
   let processedCode = code
+  const edits: CodeEdit[] = []
+  /** Record a rewrite (input coordinates) when it changes anything. */
+  const recordEdit = (start: number, end: number, text: string): void => {
+    if (text !== code.slice(start, end)) {
+      edits.push({ start, end, text })
+    }
+  }
   const sourceDir = path.dirname(sourceFilePath)
 
   // Use AST-based import extraction (handles comments automatically)
@@ -74,6 +104,7 @@ const processImportsImpl = async (
   // Parallelize import resolution
   // Add current sourceFilePath to chain to detect circular imports
   const chainWithCurrent = [...importChain, sourceFilePath]
+
   const results = await parallelMap(
     imports.map((item, i) => ({ item, index: i })),
     async ({ item, index }) => {
@@ -155,7 +186,9 @@ const processImportsImpl = async (
         // declarator list matching every local binding (default + named +
         // namespace), so all import shapes produce a valid statement.
         // The range includes the original semicolon, so add our own.
-        processedCode = processedCode.slice(0, start) + `const ${stub};` + processedCode.slice(end)
+        const stubText = `const ${stub};`
+        processedCode = processedCode.slice(0, start) + stubText + processedCode.slice(end)
+        recordEdit(start, end, stubText)
       }
       continue
     }
@@ -163,6 +196,7 @@ const processImportsImpl = async (
     // Side-effect asset imports (CSS and friends) — drop the statement
     if ('removeImport' in result && result.removeImport) {
       processedCode = processedCode.slice(0, start) + processedCode.slice(end)
+      recordEdit(start, end, '')
       continue
     }
 
@@ -182,6 +216,7 @@ const processImportsImpl = async (
         .join(', ')
       const replacement = decls ? `const ${decls};` : ''
       processedCode = processedCode.slice(0, start) + replacement + processedCode.slice(end)
+      recordEdit(start, end, replacement)
       continue
     }
 
@@ -194,7 +229,8 @@ const processImportsImpl = async (
     // The range includes the original semicolon, so add our own.
     const newImportStatement = `import ${imported} from '${url}';`
     processedCode = processedCode.slice(0, start) + newImportStatement + processedCode.slice(end)
+    recordEdit(start, end, newImportStatement)
   }
 
-  return processedCode
+  return { code: processedCode, edits }
 }

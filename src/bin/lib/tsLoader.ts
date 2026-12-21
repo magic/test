@@ -96,10 +96,11 @@ const fetchRemoteModule = async (url: string): Promise<string> => {
 // to populate the module map before any test module is imported.
 await loadViteConfig(process.cwd())
 
-// Arm the lazy DOM (window, addEventListener, etc.) so that .svelte.ts files
-// using browser APIs don't crash in Node.js. armDomLazy is cheap: it arms the
-// tracked timer wrappers + lazy DOM getters, so the one-time happy-dom build
-// happens on first real DOM access in the loader thread instead of eagerly.
+// Set up the DOM for the loader thread: by default armDomLazy() builds the
+// happy-dom window eagerly here (before any test module is imported —
+// .plans/COMPONENTS.md, P3), so .svelte.ts files using browser APIs never see
+// a half-built global state; MAGIC_TEST_LAZY_DOM=1 defers the build to the
+// first real DOM access instead.
 armDomLazy()
 
 // Use shared cache manager for all Svelte compilation
@@ -531,12 +532,35 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
     }
     return null
   }
+  // A svelte-only exports entry (a `svelte` condition and NO server-safe
+  // condition) is not resolvable by Node — Node rejects such exports maps
+  // (ERR_PACKAGE_PATH_NOT_EXPORTED). It must not be silently resolved
+  // through the main/module fallback here either: the resolve hook's
+  // svelte-only mirror (below) compiles the svelte entry instead, and both
+  // paths have to agree on what is "svelte-only" (.plans/COMPONENTS.md, P1).
+  const isSvelteOnlyEntry = (value: unknown): boolean => {
+    if (!is.objectNative(value)) {
+      return false
+    }
+    const obj = value as Record<string, unknown>
+    return (
+      is.str(obj.svelte) &&
+      !('import' in obj) &&
+      !('browser' in obj) &&
+      !('default' in obj) &&
+      !('node' in obj) &&
+      !('require' in obj)
+    )
+  }
   let rel: string | null = null
   const exportsMap = pkg.exports
   if (is.objectNative(exportsMap)) {
     const obj = exportsMap as Record<string, unknown>
     const key = subpath ? `./${subpath}` : '.'
     if (key in obj) {
+      if (!subpath && isSvelteOnlyEntry(obj[key])) {
+        return null
+      }
       rel = pick(obj[key])
     }
   }
@@ -618,6 +642,50 @@ const resolveCacheRelative = async (
     }
   }
   return null
+}
+
+// Cache for the unscoped svelte-only-package check (P1): the answer for a
+// package name cannot change during a run, and the resolve hook runs for
+// EVERY bare import in EVERY worker — re-reading each package.json every
+// time would tax the whole module graph for a one-bit answer.
+const svelteOnlyPackageCache = new Map<string, string | null>()
+
+const resolveSvelteOnlyUnscopedPackage = async (specifier: string): Promise<string | null> => {
+  const cached = svelteOnlyPackageCache.get(specifier)
+  if (cached !== undefined) {
+    return cached
+  }
+  let entry: string | null = null
+  try {
+    const nodeModulesPath = path.join(process.cwd(), 'node_modules', specifier)
+    const pkgPath = path.join(nodeModulesPath, 'package.json')
+    if (await fs.exists(pkgPath)) {
+      const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf-8'))
+      const root = pkg.exports?.['.']
+      if (
+        root &&
+        is.objectNative(root) &&
+        is.str((root as Record<string, unknown>).svelte) &&
+        !('import' in root) &&
+        !('browser' in root) &&
+        !('default' in root) &&
+        !('node' in root) &&
+        !('require' in root)
+      ) {
+        const sveltePath = path.join(
+          nodeModulesPath,
+          (root as Record<string, unknown>).svelte as string,
+        )
+        if (await fs.exists(sveltePath)) {
+          entry = sveltePath
+        }
+      }
+    }
+  } catch {
+    // unparsable package.json — treat as "not svelte-only", fall through
+  }
+  svelteOnlyPackageCache.set(specifier, entry)
+  return entry
 }
 
 const resolveImpl = async (
@@ -834,6 +902,41 @@ const resolveImpl = async (
             () => svelteJsPendingPromises.delete(dedupKey),
           )
           return compilePromise
+        }
+      }
+    }
+
+    // Handle unscoped bare packages that export ONLY the svelte condition
+    // (e.g. svelte-easy-crop: exports { '.': { types, svelte } }) — the whole
+    // unscoped Svelte-library ecosystem. Node's resolution rejects such
+    // exports maps (ERR_PACKAGE_PATH_NOT_EXPORTED — "svelte" is not a Node
+    // condition), which forced consumers to patch node_modules package.json
+    // files with a `default` condition. Mirror the scoped-package block
+    // below: compile the package's svelte entry like the scoped path does.
+    // Gate: `svelte` present and NO server-safe condition (import/browser/
+    // default/node/require) — packages that declare one keep their normal
+    // resolution. Adding 'svelte' to resolveRealPackageEntry's pick() list
+    // instead would hijack exactly those packages (.plans/COMPONENTS.md, P1).
+    // The per-package answer is cached (see resolveSvelteOnlyUnscopedPackage).
+    if (
+      svelteAvailable &&
+      !specifier.includes('/') &&
+      !specifier.startsWith('@') &&
+      !specifier.startsWith('.') &&
+      !specifier.startsWith('#') &&
+      !specifier.startsWith('$') &&
+      !specifier.startsWith('file:') &&
+      !specifier.startsWith('node:') &&
+      !specifier.startsWith('virtual:') &&
+      !/^https?:\/\//.test(specifier) &&
+      specifier !== 'svelte' &&
+      !specifier.startsWith('svelte/')
+    ) {
+      const sveltePath = await resolveSvelteOnlyUnscopedPackage(specifier)
+      if (sveltePath) {
+        const importUrl = await compileSvelteFile(sveltePath)
+        if (importUrl) {
+          return { url: importUrl, shortCircuit: true }
         }
       }
     }
@@ -1136,8 +1239,8 @@ const loadImplInner = async (
       const withResolvedImports = await resolveDollarLibImports(source, filePath)
       const transpiled = await cachedTranspile(withResolvedImports)
       // No in-memory preamble (e.g. a globalThis.addEventListener shim): the
-      // loader-init armDomLazy() arms the DOM globals (built on first real
-      // access), and any in-memory-only prefix would shift V8 coverage offsets
+      // loader-init armDomLazy() sets up the DOM globals (eager build by
+      // default), and any in-memory-only prefix would shift V8 coverage offsets
       // for c8 (c8 remaps against the on-disk file, which has no such prefix),
       // showing up as phantom uncovered import lines.
       return {

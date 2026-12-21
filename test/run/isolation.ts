@@ -3,6 +3,7 @@ import type { Test } from '#src/types.js'
 import is from '@magic/types'
 
 import { beginTimerScope, trackedDomTimerCount } from '#lib/dom/globals.js'
+import { FAKE_WEBGPU_KEY } from '#lib/dom/webgpu.js'
 import { has } from '#lib/has.js'
 import { isolation } from '#src/run/isolation.js'
 
@@ -217,6 +218,57 @@ export default [
     name: 'snapshot skips __DDL',
     fn: () => isolation.shouldCaptureProperty('__DDL'),
     expect: false,
+  },
+  {
+    name: 'snapshot skips the shared fake-WebGPU world symbol',
+    fn: () => isolation.shouldCaptureProperty(FAKE_WEBGPU_KEY),
+    expect: false,
+    info: 'the fake-WebGPU world must never be captured/restored (deepClone drops its methods)',
+  },
+  {
+    name: 'restore never installs a method-less shell over a function-bearing global',
+    fn: () => {
+      // A global whose graph contains functions clones to a broken shell
+      // (methods cannot cross the postMessage boundary). buildSnapshot must
+      // mark it instead of storing the shell, and restoreProperties must
+      // leave the worker's live value alone (not install the shell, not
+      // delete the property).
+      const key = '__magicTestUnclonableProbe'
+      const live = {
+        data: 1,
+        method() {
+          return 'live'
+        },
+      }
+      ;(globalThis as Record<string, unknown>)[key] = live
+      try {
+        const snap = isolation.buildSnapshot()
+        const stored = (snap.props[String(key)] as { value?: unknown })?.value
+        const markerHit =
+          is.object(stored) &&
+          (stored as { __unclonableFunctions?: boolean }).__unclonableFunctions === true
+        // simulate the worker side: a DIFFERENT live value, then restore
+        const workerLive = {
+          data: 2,
+          method() {
+            return 'worker'
+          },
+        }
+        ;(globalThis as Record<string, unknown>)[key] = workerLive
+        isolation.restoreProperties(snap)
+        const after = (globalThis as Record<string, unknown>)[key]
+        return {
+          markerHit,
+          stillThere: after === workerLive,
+          methodWorks: is.fn((after as { method?: unknown })?.method),
+        }
+      } finally {
+        delete (globalThis as Record<string, unknown>)[key]
+      }
+    },
+    expect: (v: { markerHit: boolean; stillThere: boolean; methodWorks: boolean }) =>
+      v.markerHit === true && v.stillThere === true && v.methodWorks === true,
+    info: 'function-bearing globals are marked, never shell-restored over the live value',
   },
   // Deterministic regression for the rare "waiting: false" DDL watchdog
   // flake: a snapshot taken while globalThis.__DDL does not exist must not

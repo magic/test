@@ -148,8 +148,9 @@ const importFile = async (filePath: string): Promise<unknown> => {
     // file: files that only type-import @magic/test never trigger the index
     // module's arm call, and DOM-dependent source modules (e.g. svelte)
     // would otherwise fail with "window is not defined". armDomLazy is
-    // idempotent and cheap — the one-time happy-dom build happens on first
-    // real DOM access instead of eagerly for every collected file.
+    // idempotent — by default it builds the happy-dom window eagerly here,
+    // before any collected file runs (.plans/COMPONENTS.md, P3);
+    // MAGIC_TEST_LAZY_DOM=1 defers the build to first DOM access.
     armDomLazy()
 
     const mod = await import(importPath)
