@@ -6,6 +6,7 @@ import is from '@magic/types'
 
 import { LRUCache } from '../../caches/LRUCache.js'
 import { traceStart, traceEnd } from '../../trace/timing.js'
+import { isAssetFile } from './assets.js'
 import { extractImportsSync } from './astParse.js'
 import { ddl } from './ddl.js'
 import { parallelMap, MAX_CONCURRENT } from './parallelMap.js'
@@ -65,6 +66,7 @@ const processImportsImpl = async (
       full: imp.originalText,
       start: imp.start,
       end: imp.end,
+      localNames: imp.localNames,
     }))
 
   const importCount = imports.length
@@ -75,19 +77,21 @@ const processImportsImpl = async (
   const results = await parallelMap(
     imports.map((item, i) => ({ item, index: i })),
     async ({ item, index }) => {
-      const { imported, stub, path: importPath, start, end } = item
+      const { imported, stub, path: importPath, start, end, type, localNames } = item
       if (item.type === 'sideEffect') {
         // Side-effect imports (no specifiers): CSS/asset imports have no
         // Node.js equivalent → drop the statement; JS side-effect imports
         // resolve natively → keep as-is.
         const base = importPath.split('?')[0] ?? importPath
-        if (/\.(css|scss|sass|less|styl|pcss)$/i.test(base)) {
+        if (/\.(css|scss|sass|less|styl|pcss)$/i.test(base) || isAssetFile(base)) {
           return {
             imported,
             stub,
             importPath,
             start,
             end,
+            type,
+            localNames,
             result: { filePath: importPath, js: '', url: null, removeImport: true },
           }
         }
@@ -97,6 +101,8 @@ const processImportsImpl = async (
           importPath,
           start,
           end,
+          type,
+          localNames,
           result: { filePath: importPath, js: '', url: null, skipProcessing: true },
         }
       }
@@ -113,7 +119,7 @@ const processImportsImpl = async (
           code,
         )
         traceEnd(resolveId)
-        return { imported, stub, importPath, start, end, result }
+        return { imported, stub, importPath, start, end, type, localNames, result }
       } catch (e) {
         traceEnd(resolveId, 'ERROR')
         const message = is.error(e) ? e.message : String(e)
@@ -128,7 +134,7 @@ const processImportsImpl = async (
   // Sort by start position descending so replacements don't affect later positions
   const sortedResults = results.sort((a, b) => b.start - a.start)
 
-  for (const { imported, stub, start, end, result } of sortedResults) {
+  for (const { imported, stub, start, end, result, type, localNames } of sortedResults) {
     // Handle circular imports - keep the import statement for self-referencing.
     // Removing the import breaks self-references because Svelte compilers rename exports
     // (e.g., RenderJSX -> RenderJSX_1) but internal code still references the original name.
@@ -157,6 +163,25 @@ const processImportsImpl = async (
     // Side-effect asset imports (CSS and friends) — drop the statement
     if ('removeImport' in result && result.removeImport) {
       processedCode = processedCode.slice(0, start) + processedCode.slice(end)
+      continue
+    }
+
+    // Asset imports (svg/png/fonts/…): the module form of a binary asset
+    // is a url string (bundler semantics) — replace the import statement
+    // with const declarators binding the url. Namespace imports get the
+    // { default: url } form; named/mixed imports bind every local name to
+    // the url (a harmless fallback for a pathological shape). `stub` from
+    // astParse hardcodes `{}` as the value, so it is not reusable here.
+    if ('assetUrl' in result && typeof result.assetUrl === 'string') {
+      const assetUrl = result.assetUrl
+      const decls = localNames
+        .map(
+          name =>
+            `${name} = ${type === 'namespace' ? `{ default: '${assetUrl}' }` : `'${assetUrl}'`}`,
+        )
+        .join(', ')
+      const replacement = decls ? `const ${decls};` : ''
+      processedCode = processedCode.slice(0, start) + replacement + processedCode.slice(end)
       continue
     }
 

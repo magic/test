@@ -19,6 +19,7 @@ import { traceStart, traceEnd } from '../../trace/timing.js'
 import { classifyImport } from '../viteConfig/classifyImport.js'
 import { resolveAlias } from '../viteConfig/index.js'
 import { acquireLock } from './acquireLock.js'
+import { isAssetFile } from './assets.js'
 import { extractPureNamedImportsFromCode } from './astParse.js'
 import { compileBarrel } from './compileBarrel.js'
 import { compileSvelte } from './compileSvelte.js'
@@ -447,6 +448,14 @@ const resolveAndCompileImportImplCore = async (
   // the browser bundler handles them, tests only need the JS. Drop the import.
   if (resolvedPath && /\.(css|scss|sass|less|styl|pcss)$/i.test(resolvedPath)) {
     return { filePath: importPath, js: '', url: null, removeImport: true }
+  }
+
+  // Binary asset imports (import favicon from './x.svg'): the module form
+  // of an asset is a url string (bundler semantics) — Node's ESM loader
+  // rejects the file itself (ERR_UNKNOWN_FILE_EXTENSION). Value imports
+  // become `const favicon = '<file url>'` (see processImports).
+  if (isAssetFile(resolvedPath)) {
+    return { filePath: importPath, js: '', url: null, assetUrl: pathToFileURL(resolvedPath).href }
   }
 
   // On-demand svelte barrel (env-gated): for a node_modules barrel reached via a
