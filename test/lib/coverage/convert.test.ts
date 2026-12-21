@@ -188,4 +188,66 @@ export default [
     expect: has.properties({ all: false, s: has.property('0', 5) }),
     info: 'mergeFileCoverage ignores empty report when real coverage exists',
   },
+  {
+    // P5 (.plans/COMPONENTS.md): when the executed content provably differs
+    // from the file on disk (V8 lineLengths vs disk) and no source map
+    // bridges them, the report would print generated-code coordinates as if
+    // they were source lines — the entry must be flagged instead.
+    fn: async () => {
+      const script: V8ScriptCoverage = {
+        scriptId: '0',
+        url: 'file:///tmp/proj/src/unmapped.js',
+        functions: [
+          {
+            functionName: 'testFunction',
+            ranges: [{ startOffset: 0, endOffset: 10, count: 1 }],
+            isBlockCoverage: false,
+          },
+        ],
+      }
+      const result = await convertScript(script, {
+        sourceMap: null,
+        // 4 executed lines vs a 1-line file on disk
+        transpiledSource: 'aaaa\nbbbb\ncccc\ndddd\n',
+        readSource: async () => 'function testFunction() { return 42; }\n',
+      })
+      return { count: result.length, unmapped: result[0]?.unmapped, path: result[0]?.path }
+    },
+    expect: (v: { count: number; unmapped: unknown; path: string }) =>
+      v.count === 1 && v.unmapped === true && v.path === '/tmp/proj/src/unmapped.js',
+    info: 'no-map script whose executed content differs from disk is flagged unmapped',
+  },
+  {
+    fn: async () => {
+      const script: V8ScriptCoverage = {
+        scriptId: '0',
+        url: 'file:///tmp/proj/src/mapped.js',
+        functions: [
+          {
+            functionName: 'testFunction',
+            ranges: [{ startOffset: 0, endOffset: 10, count: 1 }],
+            isBlockCoverage: false,
+          },
+        ],
+      }
+      const disk = 'function testFunction() { return 42; }\n'
+      const sameShape = await convertScript(script, {
+        sourceMap: null,
+        transpiledSource: disk,
+        readSource: async () => disk,
+      })
+      const noTranspiled = await convertScript(script, {
+        sourceMap: null,
+        transpiledSource: null,
+        readSource: async () => disk,
+      })
+      return {
+        sameShape: sameShape[0]?.unmapped,
+        noTranspiled: noTranspiled[0]?.unmapped,
+      }
+    },
+    expect: (v: { sameShape: unknown; noTranspiled: unknown }) =>
+      v.sameShape === undefined && v.noTranspiled === undefined,
+    info: 'plain unmapped scripts (executed content == disk) are NOT flagged',
+  },
 ] satisfies Test[]

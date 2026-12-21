@@ -95,4 +95,32 @@ export default [
     expect: { metricsEqual: true },
     info: 'the repeated All files row has identical metrics',
   },
+  {
+    // P5 (.plans/COMPONENTS.md): files whose report shows generated-code line
+    // numbers (no source map bridged executed content that differs from disk)
+    // get a `?` suffix instead of passing the coordinates off as source lines.
+    fn: () => {
+      const unmapped: FileCoverage = {
+        ...fileA,
+        path: '/proj/src/unmapped.ts',
+        unmapped: true,
+      }
+      const f = new Map<string, FileCoverage>([
+        ['/proj/src/a.ts', fileA],
+        ['/proj/src/unmapped.ts', unmapped],
+      ])
+      const lines = render(f)
+      // the name column is right-aligned — rows carry leading padding
+      const aRow = lines.find(l => l.trimStart().startsWith('a.ts ')) ?? ''
+      const uRow = lines.find(l => l.trimStart().startsWith('unmapped.ts ')) ?? ''
+      const uncovered = (row: string): string => row.split(' | ').pop() ?? ''
+      return {
+        aMissing: uncovered(aRow),
+        uMissing: uncovered(uRow),
+      }
+    },
+    expect: (v: { aMissing: string; uMissing: string }) =>
+      v.aMissing.includes('2') && !v.aMissing.includes('?') && v.uMissing.includes('2?'),
+    info: 'unmapped files mark their uncovered line list with a ? suffix',
+  },
 ] satisfies Test[]
