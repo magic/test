@@ -78,7 +78,11 @@ const printTestLines = (tests: Test[], suiteName: string, useLogging: boolean): 
 
     const { pass, result, expString, key, msg, info } = test
 
-    if (key !== suiteName) {
+    // Object-style suites store nested results under dotted keys
+    // (`/file.ts.suiteName`) — let the suite's own nested keys through,
+    // nothing foreign. Suite names are file paths with extensions; nested
+    // keys are only ever produced by prefixing the suite name with `.`.
+    if (key !== suiteName && !key.startsWith(`${suiteName}.`)) {
       return
     }
 

@@ -138,6 +138,81 @@ export default [
     fn: () =>
       lock(async () => {
         const lines = await capture(() => {
+          printSuite(
+            suite({
+              name: '/lib/zip.ts',
+              duration: '1ms',
+              tests: [
+                // nested (object-style) result: dotted key under the suite
+                result({
+                  key: '/lib/zip.ts.renderRecordPng',
+                  pass: false,
+                  result: 'b',
+                  expString: 'c',
+                  msg: 'nested fn',
+                  info: 'the nested failing one',
+                }),
+                // a foreign suite's result stays filtered out
+                result({ key: '/other.ts.x', pass: false, result: 'q', expString: 'r' }),
+              ],
+            }),
+            { '/lib/zip.ts': { all: 1, pass: 0 } },
+          )
+        })
+        const text = lines.join('\n')
+        return {
+          hasFail: text.includes('* fail:'),
+          hasDottedKey: text.includes('/lib/zip.ts.renderRecordPng'),
+          hasGot: text.includes('"b"'),
+          hasWanted: text.includes('"c"'),
+          hasInfo: text.includes('the nested failing one'),
+          noForeign: !text.includes('/other.ts.x') && !text.includes('"q"'),
+        }
+      }),
+    expect: has.properties({
+      hasFail: true,
+      hasDottedKey: true,
+      hasGot: true,
+      hasWanted: true,
+      hasInfo: true,
+      noForeign: true,
+    }),
+    info: 'printSuite prints details for nested (object-style) test keys',
+  },
+  {
+    fn: () =>
+      lock(async () => {
+        process.env.MAGIC_TEST_VERBOSE = '1'
+        try {
+          const lines = await capture(() => {
+            printSuite(
+              suite({
+                name: '/lib/zip.ts',
+                duration: '1ms',
+                tests: [
+                  result({
+                    key: '/lib/zip.ts.renderRecordPng',
+                    pass: true,
+                    result: 1,
+                    expString: 1,
+                  }),
+                ],
+              }),
+              { '/lib/zip.ts': { all: 1, pass: 1 } },
+            )
+          })
+          return lines.join('\n').includes('* pass:')
+        } finally {
+          delete process.env.MAGIC_TEST_VERBOSE
+        }
+      }),
+    expect: true,
+    info: 'verbose mode prints pass lines for nested keys too',
+  },
+  {
+    fn: () =>
+      lock(async () => {
+        const lines = await capture(() => {
           // a suite without tests prints nothing
           printSuite(suite({ name: 'empty', tests: undefined as never }), {})
           // useLogging false suppresses the summary line
