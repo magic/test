@@ -4,7 +4,7 @@ export const View = () => [
   h2({}, '0.3.67'),
   ul([
     li(
-      'fix(cache): the persistent compile cache can no longer serve an artifact for a source version it was not compiled from - entries recorded the file stat at record time, so a write during the compile window (editor save, cp, git stash/pop, formatter; 25-800ms measured, most of it processImports) left the manifest describing the NEW file next to the OLD output, validating perfectly forever. compileSvelte now returns the SourceVersion it compiled (stat before the read, sha256 of those bytes) and recordCompile requires it; getCachedCompile no longer skips the hash when mtime+size match (an mtime-preserving rewrite - cp -p, rsync -a, touch -r, a restore - used to hit forever), and the hash/hit memos are keyed on the file identity (dev:ino:ctime:mtime:size) instead of the forgeable (mtime, size); an untouched file still costs one stat and no read',
+      'fix(cache): the persistent compile cache can no longer serve an artifact for a source version it was not compiled from - entries recorded the file stat at record time, so a write during the compile window (editor save, cp, git stash/pop, formatter; 25-800ms measured, most of it processImports) left the manifest describing the NEW file next to the OLD output, validating perfectly forever. compileSvelte now returns the SourceVersion it compiled (stat before the read, sha256 of those bytes) and recordCompile requires it; getCachedCompile no longer skips the hash when mtime+size match (an mtime-preserving rewrite - cp -p, rsync -a, touch -r, a restore - used to hit forever), and validation is content-based all the way down: every check recomputes the source sha256 instead of trusting a memo keyed on the file identity (dev:ino:ctime:mtime:size) - coarse-tick filesystems (ext4 updates ctime on a ~4ms tick) reproduce an identical identity across an mtime- and size-preserving rewrite within one tick, and a stale memo then keeps serving the artifact compiled from the previous version; the read is the cost of soundness',
     ),
     li(
       'fix(cache): the manifest is invalidated when the compile pipeline itself changes - the artifact is a function of the source AND of the pipeline (preprocessors, import rewriting, transforms), and a pipeline change used to leave every source hash matching with nothing to invalidate; the manifest now records a content hash of the pipeline code (content, not mtime, so installs that re-extract with fresh mtimes do not wipe CI caches; computed lazily, memoized per process; unknown never invalidates, on either side)',
@@ -20,6 +20,33 @@ export const View = () => [
     ),
     li(
       'test(ddl): the DDL capture tests capture for real now - ddl writes through process._rawDebug, not console.log, so the stub recorded nothing and the deep-equal check forgave the empty side; the release-order test snapshots the map array instead of holding a live reference to one a later ddlRelease splices',
+    ),
+    li(
+      'fix(runner): a function-valued suite warns instead of silently running 0 tests - a function where tests are expected (an unawaited export default gen(), a lazy factory value) reaches the suite runner as neither array nor object: it runs nothing and reports a silent 0-test suite. Neither runner expands functions; dynamic test generation belongs at the top level of the module (const tests = await gen(); export default tests), which runs at import in every runner and turns a generation failure into a named collection error. Both runners now warn, naming the suite and showing the call',
+    ),
+    li(
+      'fix(dts): the .d.ts type check runs on a worker thread - the TypeScript program build is a synchronous multi-second block (lib chain plus every in-program @types package) that starved the event loop of the caller: stall watchdogs fired seconds late, and any test whose wall-clock deadline landed inside the block failed on timing alone. One unref worker per process now runs the checks, torn down after 5s of idleness (the message channel keeps the parent loop referenced even unref) so the compiler stays loaded across a phase; the public API was already async and is unchanged',
+    ),
+    li(
+      'feat(svelte): binary asset imports bind to url strings - a value import of an svg/png/font file hit the Node ESM loader and died with ERR_UNKNOWN_FILE_EXTENSION; bundler semantics say the module form of an asset is a url string: default/named imports become a const bound to the file url (namespace imports get the { default: url } form), side-effect asset imports are dropped like CSS. .wasm and .json stay out deliberately: wasm needs instantiation, json a parsed object - failing loudly beats a silently wrong binding',
+    ),
+    li(
+      'fix(canvas): element toDataURL/toBlob rasterize via node-canvas - the happy-dom canvas cannot rasterize: toBlob handed back an empty Blob, toDataURL was equally useless, and downstream tests resorted to poking _nodeCanvas test-side. Both element-level methods now delegate to the node-canvas backing the getContext patch, created lazily on first use (a canvas that never had a context still rasterizes); toBlob delivers the window Blob so instanceof holds in tests either way',
+    ),
+    li(
+      'fix(stats): the suite report shows nested test results - object-style suites store nested results under dotted keys (/file.ts.suiteName), and printSuite filtered every key that was not the suite name itself, so failing nested tests printed a count but never the line; the nested keys of the suite now get through, foreign suites stay filtered',
+    ),
+    li(
+      'fix(svelte): a stale barrel-cache entry is dropped before recompiling - when the cached wrapper read failed (deleted file), the recompile ran but the stale barrelCache entry stayed, and getSvelteExports serves barrelCache.exports when present: the export list of the fresh compile was ignored in favour of the deleted wrapper one (possibly empty)',
+    ),
+    li(
+      'fix(svelte): the DDL watchdog stays silent - the [DDL-hb] heartbeat and [DDL-waiting] dump wrote to stderr on every 1s tick while MAGIC_TEST_DDL was set, polluting the very stderr captures the DDL tests assert on. Hold/release tracking stays for diagnostics; the interval now only keeps the process informed that DDL bookkeeping is live',
+    ),
+    li(
+      'feat(native): the node test runner reaches parity with the unit runner - it used to run a different suite: nested suite objects became junk cases, single-test objects and FN filtering were ignored, runs: and timeout: did nothing, component tests ran outside the mounted $app context, and a leaked timer could fire into a later test. Nested suites now register as nested describe() blocks with their own hook wiring; single-test objects run only when the FN env names their key (never recursed into - that would invoke fn/before hooks at conversion time with no cleanup); unawaited promise exports are unwrapped; runs: executes every run (all must pass, the last failure is reported); component fns run inside the $app context of the mounted component; every test runs in a timer-scope sweep; the virtual .d.ts type-check suites join the collection (MAGIC_TEST_SKIP_DTS_TESTS=1 disables)',
+    ),
+    li(
+      'fix(unit): the collected test count matches what the runner actually runs - the annotation counted array lengths and every object value: nested suite objects counted as one junk test, function suite values counted as their (unrunnable) self, and single-test objects counted even when the FN filter excluded them. The count now mirrors runSuite/runTestObject: nested suites recurse, function suites count 0, single-test objects count only when the FN env names their key - and never invokes a test fn',
     ),
     li(
       'deps: updates (svelte 5.61.1, oxc-parser 0.163.0, @magic/* bumps; the glob/minimatch overrides are gone)',
