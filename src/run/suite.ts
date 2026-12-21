@@ -17,7 +17,13 @@ import log from '@magic/log'
 import is from '@magic/types'
 
 import { beginTimerScope } from '../lib/dom/globals.js'
-import { getFNS, ERRORS, getTestFileImportNames, analyzeTestHooks } from '../lib/index.js'
+import {
+  getFNS,
+  ERRORS,
+  getTestFileImportNames,
+  analyzeTestHooks,
+  warnLazySuite,
+} from '../lib/index.js'
 import { Store } from '../lib/store.js'
 import { isolation } from './isolation.js'
 import {
@@ -271,6 +277,14 @@ const runSuiteCore = async (props: SuiteInput): Promise<Suite | undefined> => {
 
   const { parent = '', name = '', pkg = '' } = suite
   const { tests } = props
+
+  // A function-valued suite is never expanded (generate at the top level of
+  // the module instead): warn, naming it, and run nothing — instead of
+  // reporting a silent 0-test suite. props.key carries the file path for
+  // nested suites ('/file.ts.suiteName'), name is the file key at top level.
+  if (warnLazySuite(tests, props.key || name)) {
+    return
+  }
 
   let results: (TestResult | Suite)[] = []
 
