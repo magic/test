@@ -34,7 +34,7 @@ export declare const post: (url: string, body?: RequestBody, options?: HttpOptio
  * HTTP utility object with get and post methods.
  */
 export declare const http: {
-    get: (url: string, options?: HttpOptions) => Promise<unknown>;
-    post: (url: string, body?: RequestBody, options?: HttpOptions) => Promise<unknown>;
+    get: typeof get;
+    post: typeof post;
 };
 export {};

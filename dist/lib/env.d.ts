@@ -28,10 +28,10 @@ export declare const getErrorLength: () => number | undefined;
  */
 export declare const isTimingEnabled: () => boolean;
 export declare const env: {
-    isNodeProd: () => boolean;
-    isNodeDev: () => boolean;
-    isProd: () => boolean;
-    isVerbose: () => boolean;
-    getErrorLength: () => number | undefined;
-    isTimingEnabled: () => boolean;
+    isNodeProd: typeof isNodeProd;
+    isNodeDev: typeof isNodeDev;
+    isProd: typeof isProd;
+    isVerbose: typeof isVerbose;
+    getErrorLength: typeof getErrorLength;
+    isTimingEnabled: typeof isTimingEnabled;
 };

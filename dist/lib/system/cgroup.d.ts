@@ -59,11 +59,11 @@ export interface PsiValues {
  * The value is the percentage of time tasks were stalled - the container-safe
  * replacement for loadavg, which inside a container reports the HOST's load.
  */
-export declare const parsePsiLine: (raw: string | undefined, level: "some" | "full") => PsiValues | undefined;
+export declare const parsePsiLine: (raw: string | undefined, level: 'some' | 'full') => PsiValues | undefined;
 /**
  * Parse a cgroup v2 `cpu.stat` key: `nr_throttled` (count) or `throttled_usec`
  * (microseconds of CFS bandwidth throttling). Throttling is the definitive
  * "the container is CPU-quota limited" signal - visible even when the quota is
  * generous enough that PSI stays quiet.
  */
-export declare const parseCpuStat: (raw: string | undefined, key: "nr_throttled" | "throttled_usec") => number | undefined;
+export declare const parseCpuStat: (raw: string | undefined, key: 'nr_throttled' | 'throttled_usec') => number | undefined;

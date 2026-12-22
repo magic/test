@@ -1,1 +1,1 @@
-export const empty: true;
+export declare const empty = true;

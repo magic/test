@@ -31,5 +31,5 @@ export declare const runSequentialHooked: (args: BaseStrategyArgs) => Promise<(T
 /**
  * Plain parallel execution: no isolation or hooks involved.
  */
-export declare const runParallelArray: (args: Pick<BaseStrategyArgs, "tests" | "name" | "parent" | "pkg" | "store" | "rawResults">) => Promise<(TestResult | Suite)[]>;
+export declare const runParallelArray: (args: Pick<BaseStrategyArgs, 'tests' | 'name' | 'parent' | 'pkg' | 'store' | 'rawResults'>) => Promise<(TestResult | Suite)[]>;
 export {};

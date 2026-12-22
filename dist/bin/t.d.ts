@@ -93,8 +93,9 @@ export declare const wrapWithNice: (command: UnitCommand, nice: number) => UnitC
  * Pure helper, exported for testing.
  */
 export declare const buildUnitCommand: ({ isProd, cwd, name, include, exclude, native, }: BuildUnitCommandProps) => UnitCommand;
+declare const run: () => Promise<void>;
 declare const _default: {
-    run: () => Promise<void>;
-    buildUnitCommand: ({ isProd, cwd, name, include, exclude, native, }: BuildUnitCommandProps) => UnitCommand;
+    run: typeof run;
+    buildUnitCommand: typeof buildUnitCommand;
 };
 export default _default;

@@ -1,7 +1,8 @@
 import type { DtsAnalysis, DtsSymbol } from './analyzeDts.js';
 /**
  * Virtual file name (relative to the .d.ts directory) of the probe source.
- * It never exists on disk - it is supplied by a custom compiler host.
+ * It never exists on disk - it is supplied through the snapshot's filesystem
+ * layer (see checkDtsFileImpl).
  */
 export declare const PROBE_FILE_NAME = "__dts_probe__.ts";
 /**

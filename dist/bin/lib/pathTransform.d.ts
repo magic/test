@@ -9,7 +9,7 @@ export declare const toImportPath: (p: string) => string;
  * Pure function: no I/O, deterministic.
  * Alias of toImportPath for readability.
  */
-export declare const normalizeImportPath: (p: string) => string;
+export declare const normalizeImportPath: typeof toImportPath;
 /**
  * Check if a path string appears to use Windows-style separators.
  * Pure function: string-only check.

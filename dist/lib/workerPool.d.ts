@@ -24,8 +24,19 @@ export declare const computeDefaultWorkerLimit: (cores: number, cap?: number) =>
  *   load >  2*cores        -> 1
  */
 export declare const computeAdaptiveLimit: (configured: number, load1: number, cores: number) => number;
+/**
+ * Auto worker count, bounded by the resources this process actually has.
+ *
+ * `os.availableParallelism()` reports the affinity mask, which inside a
+ * container is the HOST's core count - a 1-CPU container on a 32-core host
+ * used to get 4-6 workers. getSystem() reduces the cgroup quota, the cpuset
+ * mask and the affinity mask to the binding constraint, and the memory limit
+ * bounds the count as well (each worker is a full V8 isolate with its own
+ * loader + happy-dom + Svelte compiler).
+ */
+declare const getEffectiveLimit: (override?: number) => number;
 export declare const WORKER_LIMIT: number;
-export declare const getEffectiveWorkerLimit: (override?: number) => number;
+export declare const getEffectiveWorkerLimit: typeof getEffectiveLimit;
 /** Test hook: replace the load-average source (pass undefined to restore). */
 export declare const setLoadSampler: (fn?: () => number) => void;
 /** Test hook: current effective shared-pool limit (0 if never initialized). */

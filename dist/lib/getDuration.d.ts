@@ -5,4 +5,4 @@
  */
 export declare const getDuration: (storeObj: {
     get: (key: string) => unknown;
-}, timeKey?: "globalStartTime" | "startTime") => string;
+}, timeKey?: 'globalStartTime' | 'startTime') => string;

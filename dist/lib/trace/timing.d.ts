@@ -6,7 +6,7 @@ export declare const traceStart: (name: string) => string;
 export declare const traceEnd: (id: string, details?: string) => number | undefined;
 export declare const traceAsync: <T>(name: string, fn: () => Promise<T>, details?: string) => Promise<T>;
 export declare const printTraceSummary: () => void;
-export declare const isTraceEnabled: () => boolean;
+export declare const isTraceEnabled: typeof isTracingEnabled;
 export declare const getTraceSummary: () => {
     name: string;
     component: string | undefined;

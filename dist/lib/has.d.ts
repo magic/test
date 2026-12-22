@@ -36,19 +36,19 @@ export declare const not: {
     matches: (pattern: RegExp) => ((result: unknown) => boolean);
 };
 export declare const has: {
-    property: (key: string, check: Check) => (result: unknown) => boolean;
-    properties: (spec: Record<string, Check>) => (result: unknown) => boolean;
-    any: (spec: Record<string, Check>) => (result: unknown) => boolean;
-    nested: (path: string, check: Check) => (result: unknown) => boolean;
-    string: (...substring: StringCheck[]) => (result: unknown) => boolean;
-    start: (...prefixes: AffixCheck[]) => (result: unknown) => boolean;
-    end: (...suffixes: AffixCheck[]) => (result: unknown) => boolean;
-    at: (index: number, check: Check | Check[]) => (result: unknown) => boolean;
-    key: (keyName: string) => (result: unknown) => boolean;
-    keys: (keyNames: string[]) => (result: unknown) => boolean;
-    includes: (...items: unknown[]) => (result: unknown) => boolean;
-    oneOf: (...options: unknown[]) => (result: unknown) => boolean;
-    matches: (pattern: RegExp) => (result: unknown) => boolean;
+    property: typeof property;
+    properties: typeof properties;
+    any: typeof any;
+    nested: typeof nested;
+    string: typeof string;
+    start: typeof start;
+    end: typeof end;
+    at: typeof at;
+    key: typeof key;
+    keys: typeof keys;
+    includes: typeof includes;
+    oneOf: typeof oneOf;
+    matches: typeof matches;
     not: {
         property: (key: string, check: unknown) => ((result: unknown) => boolean);
         properties: (spec: Record<string, unknown>) => ((result: unknown) => boolean);

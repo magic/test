@@ -111,7 +111,7 @@ export declare const getPipelineStamp: () => Promise<string>;
  * stamped 'unknown' (written from source, where the pipeline cannot be
  * fingerprinted) has to be ignorable rather than a reason to wipe.
  */
-export declare const isStaleManifest: (m: Pick<CacheManifest, "svelteVersion" | "pipeline">, current: {
+export declare const isStaleManifest: (m: Pick<CacheManifest, 'svelteVersion' | 'pipeline'>, current: {
     svelteVersion: string;
     pipeline: string;
 }) => boolean;

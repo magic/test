@@ -1,13 +1,16 @@
-import ts from 'typescript';
+import { ModuleKind, ScriptTarget } from 'typescript/sync';
+import { getTsApi } from '../../lib/tsApi.js';
 /**
  * Transpile TypeScript source to ES modules.
- * Pure function with no I/O dependencies.
+ *
+ * TS 7 runs the compiler in a native process (see lib/tsApi): the first call
+ * pays the process spawn, every call is a synchronous round trip to it.
  */
 export const transpileWithTypescript = (code) => {
-    const result = ts.transpileModule(code, {
+    const result = getTsApi().transpileModule(code, {
         compilerOptions: {
-            target: ts.ScriptTarget.ESNext,
-            module: ts.ModuleKind.ESNext,
+            target: ScriptTarget.ESNext,
+            module: ModuleKind.ESNext,
         },
         reportDiagnostics: false,
     });

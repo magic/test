@@ -14,7 +14,7 @@ declare const getOriginal: (node: AstNode, code: string) => string;
 declare const getDeclarationNames: (decl: AstNode) => string[];
 declare const extractExports: (fileInfo: FileInfo) => ExportInfo[];
 declare const extractImports: (fileInfo: FileInfo) => Array<{
-    type: "static" | "dynamic" | "sideEffect" | "namespace";
+    type: 'static' | 'dynamic' | 'sideEffect' | 'namespace';
     source: string;
     specifiers: string[];
     originalText?: string;
