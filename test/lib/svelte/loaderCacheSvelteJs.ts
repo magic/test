@@ -1,3 +1,4 @@
+import type { LoadHookContext } from 'node:module'
 import type { Test } from '#src/index.js'
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -5,8 +6,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import is from '@magic/types'
+
 import { load } from '#src/bin/lib/tsLoader.js'
 import { CACHE_DIR, getCwd } from '#src/constants.js'
+
+// Node passes a full LoadHookContext to real load hooks; the probes only
+// exercise the URL, the remaining fields carry runtime-equivalent defaults.
+const LOAD_CONTEXT: LoadHookContext = {
+  conditions: ['node', 'import'],
+  format: null,
+  importAttributes: {},
+}
 
 export default [
   {
@@ -18,14 +29,9 @@ export default [
         "import * as $ from 'svelte/internal/client';\nimport { probeDep } from '#lib/probe.js'\nexport const probe = () => probeDep\n// coverage offset marker\n"
       await writeFile(file, source)
       try {
-        const result = await load(
-          pathToFileURL(file).href,
-          {},
-          // eslint-disable-next-line @typescript-eslint/require-await
-          async () => {
-            throw new Error('expected shortCircuit')
-          },
-        )
+        const result = await load(pathToFileURL(file).href, LOAD_CONTEXT, () => {
+          throw new Error('expected shortCircuit')
+        })
         return { shortCircuit: result?.shortCircuit === true, verbatim: result?.source === source }
       } finally {
         await rm(file)
@@ -40,18 +46,13 @@ export default [
       const file = path.join(dir, 'outside-cache.svelte.js')
       await writeFile(file, 'const x: number = 1\nexport { x }\n')
       try {
-        const result = await load(
-          pathToFileURL(file).href,
-          {},
-          // eslint-disable-next-line @typescript-eslint/require-await
-          async () => {
-            throw new Error('expected shortCircuit')
-          },
-        )
+        const result = await load(pathToFileURL(file).href, LOAD_CONTEXT, () => {
+          throw new Error('expected shortCircuit')
+        })
         const src = result?.source ?? ''
         return {
           shortCircuit: result?.shortCircuit === true,
-          typesStripped: !src.includes(': number'),
+          typesStripped: is.string(src) && !src.includes(': number'),
         }
       } finally {
         await rm(dir, { recursive: true, force: true })

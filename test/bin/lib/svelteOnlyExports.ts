@@ -1,3 +1,4 @@
+import type { ResolveHookContext } from 'node:module'
 import type { Test } from '#src/types.js'
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -172,12 +173,20 @@ const nextResolveStub = async (): Promise<{ url: string }> => {
 
 const PARENT_URL = pathToFileURL(path.join(getCwd(), 'test', 'parent.js')).href
 
+// Node passes a full ResolveHookContext to real resolve hooks; the probes only
+// exercise parentURL, the remaining fields carry their ESM defaults.
+const RESOLVE_CONTEXT: ResolveHookContext = {
+  parentURL: PARENT_URL,
+  conditions: ['node', 'import'],
+  importAttributes: {},
+}
+
 const tests: Test[] = [
   {
     fn: async () => {
       const result = await resolve(
         '@magic-test-fixture/svelte-only-exports',
-        { parentURL: PARENT_URL },
+        RESOLVE_CONTEXT,
         nextResolveStub as never,
       )
       return {
@@ -194,7 +203,7 @@ const tests: Test[] = [
       try {
         await resolve(
           '@magic-test-fixture/svelte-and-import',
-          { parentURL: PARENT_URL },
+          RESOLVE_CONTEXT,
           nextResolveStub as never,
         )
         return 'shortCircuit'

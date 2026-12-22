@@ -1,130 +1,146 @@
+import type {
+  LoadFnOutput,
+  LoadHookContext,
+  LoadHookSync,
+  ResolveFnOutput,
+  ResolveHookContext,
+  ResolveHookSync,
+} from 'node:module'
+
 import crypto from 'node:crypto'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 
-import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 
 import { CACHE_DIR, getCwd } from '../../constants.js'
-import { cacheManager } from '../../lib/caches/cache.js'
-import { writeAtomic } from '../../lib/caches/persistentCache.js'
-import { armDomLazy } from '../../lib/dom/globals.js'
-import { get as httpGet } from '../../lib/http.js'
 import { hasSvelteRunes, extractImportsSync } from '../../lib/svelte/compile/astParse.js'
-import { compileSvelteWithWrite } from '../../lib/svelte/compile/compileSvelteWithWrite.js'
-import { getTempFilePath } from '../../lib/svelte/compile/getTempFilePath.js'
-import { processImports } from '../../lib/svelte/compile/processImports.js'
-import {
-  findNearestPackageJson,
-  resolveImportMapSpecifier,
-} from '../../lib/svelte/compile/resolveImportMap.js'
-import { writeTempFile } from '../../lib/svelte/compile/resolveSvelteOnlyExports.js'
-import { transformForNode } from '../../lib/svelte/compile/transformForNode.js'
-import { writeQueue } from '../../lib/svelte/compile/writeQueue.js'
-import { findProjectRoot } from '../../lib/svelte/viteConfig/findProjectRoot.js'
-import { loadViteConfig } from '../../lib/svelte/viteConfig/loadViteConfig.js'
-import { resolveAlias } from '../../lib/svelte/viteConfig/resolveAlias.js'
+import { computeTempPath } from '../../lib/svelte/compile/tempFiles.js'
 import { traceStart, traceEnd } from '../../lib/trace/timing.js'
-import { cachedTranspile } from './transpileCache.js'
-import { handleVirtualModule } from './virtual-module.js'
+import { callBridge } from './sync/bridge.js'
+import { resolveAliasSync, findProjectRootSync } from './sync/syncAliases.js'
+import { fileExists, mkdirpSync, readText, writeTextAtomic } from './sync/syncFs.js'
+import { cachedTranspileSync } from './sync/syncTranspile.js'
 
-// Svelte is optional - only required when .svelte files are tested
+/**
+ * The Svelte/TypeScript loader hooks — the SYNCHRONOUS flavor.
+ *
+ * Node 26 runtime-deprecates `module.register()` (DEP0205) and points at
+ * `module.registerHooks()` as the replacement. registerHooks only accepts
+ * synchronous hook functions, so this module is written sync-through:
+ *
+ *   - every fs probe is a node:fs *Sync call (bin/lib/sync/syncFs.ts),
+ *   - TypeScript transpilation is synchronous by nature (TS 7 runs the
+ *     compiler in a native process — lib/tsApi) behind a sync disk cache
+ *     with the SAME key scheme as the async transpile cache,
+ *   - svelte's compileModule is synchronous and lazily require()d (ESM
+ *     require works without top-level await),
+ *   - the genuinely async work — vite config imports, remote http(s)
+ *     modules, and full .svelte compiles on a cache miss — runs in a helper
+ *     worker thread (bin/lib/sync/bridge.ts) that hosts the existing async
+ *     pipeline unchanged; the hook blocks on it with Atomics.wait, the same
+ *     wall-clock behavior the async loader had (the importing thread waited
+ *     for its loader thread).
+ *
+ * Sync hooks run IN the importing thread, so the concurrency machinery the
+ * async loader needed (loader-thread promise dedup, write queue, circular-
+ * import hang guards) has no counterpart here — a sync hook cannot overlap
+ * with itself, and caches are plain per-thread maps.
+ *
+ * The hooks also see CommonJS `require()` resolution (the async loader never
+ * did). Custom transformations are gated to ESM contexts (the `import`
+ * condition / non-commonjs format): CJS keeps Node's native behavior
+ * (including native type stripping for require('./x.ts')).
+ */
+
+// Svelte is optional - only required when .svelte files are tested. The
+// availability probe is a synchronous resolution check; the compiler itself
+// is require()d lazily on first use (a cache-warm process never loads it).
 let svelteAvailable = false
-let svelteCompilerCache:
-  | Promise<typeof import('svelte/compiler')>
-  | typeof import('svelte/compiler')
-  | null = null
-
 try {
-  const mod = await import('svelte/compiler')
-  svelteCompilerCache = mod
+  createRequire(import.meta.url).resolve('svelte/compiler')
   svelteAvailable = true
 } catch {
   // svelte not installed, svelte-specific blocks will be skipped
 }
 
-const getCompileModule = (): Promise<typeof import('svelte/compiler')> => {
-  if (!svelteCompilerCache) {
-    svelteCompilerCache = import('svelte/compiler')
+let svelteCompiler: typeof import('svelte/compiler') | null = null
+
+const getSvelteCompilerSync = (): typeof import('svelte/compiler') | null => {
+  if (!svelteAvailable) {
+    return null
   }
-  return Promise.resolve(svelteCompilerCache as typeof import('svelte/compiler'))
+  if (!svelteCompiler) {
+    try {
+      // require(esm): svelte/compiler has no top-level await, so Node
+      // evaluates it synchronously.
+      svelteCompiler = createRequire(import.meta.url)(
+        'svelte/compiler',
+      ) as typeof import('svelte/compiler')
+    } catch {
+      return null
+    }
+  }
+  return svelteCompiler
 }
 
-// Track files currently being loaded to prevent circular dependency hangs
-const currentlyLoading = new Set<string>()
+// Empty module served for `virtual:` scheme imports (vite/paraglide virtual
+// modules): a real URL Node cannot resolve, so an empty placeholder keeps
+// the import graph alive. Sits next to this file (bin/lib/empty-module.js).
+const EMPTY_MODULE_URL = pathToFileURL(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), 'empty-module.js'),
+).href
 
-// In-flight .svelte.js compilations, keyed by resolved source path. Concurrent
-// workers resolving the same rune-bearing module (e.g. svelte-maplibre's
-// context.svelte.js) on a cold cache must share ONE compilation: without this
-// guard, 50+ workers can race to compile the same file, and some may load raw
-// uncompiled source with bare `$state` before any compilation completes.
-const svelteJsPendingPromises = new Map<string, Promise<{ url: string; shortCircuit: boolean }>>()
+const handleVirtualModuleSync = (): { url: string; shortCircuit: boolean } => ({
+  url: EMPTY_MODULE_URL,
+  shortCircuit: true,
+})
 
-// Bound remote module fetches with a hard timeout. A half-dead remote build
-// server (accepts TCP, never responds) would otherwise hang the fetch
-// forever — in a worker that never posts or exits, which stalls the whole
-// run (see .plans/FIX_HANG.md, B3).
-//
-// MUST go through node:http/https (lib/http.ts), NOT the global fetch:
-// after initGlobals() installs the happy-dom window, the global fetch and
-// AbortController are happy-dom's, and its signal handling cannot cancel a
-// pending request to a non-responding server — abort() fires, the request
-// just keeps hanging. node:http gives us a real socket-level timeout.
-const REMOTE_TIMEOUT_MS = parseInt(process.env.MAGIC_TEST_REMOTE_TIMEOUT_MS || '30000', 10)
-const fetchRemoteModule = async (url: string): Promise<string> => {
-  try {
-    const source = await httpGet(url, { timeout: REMOTE_TIMEOUT_MS })
-    if (is.str(source)) {
-      return source
-    }
-    throw new Error(`Remote module ${url} did not return text (got ${typeof source})`)
-  } catch (e) {
-    const msg = is.instance(e, Error) ? e.message : String(e)
-    if (msg.startsWith('Request timeout')) {
-      throw new Error(`Timed out fetching remote module ${url} after ${REMOTE_TIMEOUT_MS} ms`, {
-        cause: e,
-      })
-    }
-    throw e
+// ---------------------------------------------------------------------------
+// Bridge-backed async work (remote modules, svelte compiles, rune compiles)
+// ---------------------------------------------------------------------------
+
+// Remote URL modules (vite aliases pointing at an http/https build, e.g. a
+// custom three engine): materialize them as local cached files via the
+// bridge worker (the fetch itself is async by nature). The fetch, the
+// relative-specifier rewrite and the CACHE_DIR/remote cache live in
+// lib/remote/remoteModules.ts — shared with any async caller.
+const remoteModuleCache = new Map<string, string>()
+
+const bridgeRemoteModule = (remoteUrl: string): string => {
+  const cached = remoteModuleCache.get(remoteUrl)
+  if (cached) {
+    return cached
   }
+  const result = callBridge<{ localUrl: string }>({ type: 'remote', url: remoteUrl })
+  if (!result.localUrl) {
+    throw new Error(`Bridge returned no local URL for remote module ${remoteUrl}`)
+  }
+  remoteModuleCache.set(remoteUrl, result.localUrl)
+  return result.localUrl
 }
 
-// Warm the user vite config and the whole compile pipeline at loader init.
-// Dynamic imports that run while a resolve/load hook is still being awaited can
-// deadlock Node's ESM loader, so eagerly load them here (outside hook context)
-// to populate the module map before any test module is imported.
-await loadViteConfig(process.cwd())
+// Get or compile a Svelte file (persistent-cache aware, island-checked) via
+// the bridge worker, which runs the full compileSvelteWithWrite pipeline.
+// The memo only remembers the artifact URL per source path — Node's module
+// cache already pins one evaluation per URL for the process lifetime, so a
+// repeated resolve of the same source can never load anything new.
+const svelteCompileMemo = new Map<string, string>()
 
-// Set up the DOM for the loader thread: by default armDomLazy() builds the
-// happy-dom window eagerly here (before any test module is imported —
-// .plans/COMPONENTS.md, P3), so .svelte.ts files using browser APIs never see
-// a half-built global state; MAGIC_TEST_LAZY_DOM=1 defers the build to the
-// first real DOM access instead.
-armDomLazy()
-
-// Use shared cache manager for all Svelte compilation
-// Helper to get or compile a Svelte file with caching
-const compileSvelteFile = async (filePath: string): Promise<string | undefined> => {
+const compileSvelteFileSync = (filePath: string): string | undefined => {
+  const memo = svelteCompileMemo.get(filePath)
+  if (memo) {
+    return memo
+  }
   const id = traceStart(`compileSvelteWithWrite ${path.basename(filePath)}`)
-
   try {
-    const result = await cacheManager.getOrCompile(filePath, async () =>
-      compileSvelteWithWrite(filePath),
-    )
-    traceEnd(
-      id,
-      result?.cacheStatus?.cached ? `cached [${result.cacheStatus.source || '?'}]` : 'compiled',
-    )
-    if (result?.importUrl) {
-      await writeQueue.flushPath(result.importUrl.replace('file://', ''))
+    const result = callBridge<{ importUrl: string }>({ type: 'compileSvelte', filePath })
+    if (result.importUrl) {
+      svelteCompileMemo.set(filePath, result.importUrl)
+      traceEnd(id, 'compiled')
       return result.importUrl
-    }
-    if (result?.js) {
-      const tmpFile = getTempFilePath(filePath)
-      const tmpFileAbs = path.resolve(process.cwd(), tmpFile)
-      await writeQueue.flushPath(tmpFileAbs)
-      return pathToFileURL(tmpFileAbs).href
     }
     traceEnd(id, 'ERROR: no result')
     return undefined
@@ -134,81 +150,40 @@ const compileSvelteFile = async (filePath: string): Promise<string | undefined> 
   }
 }
 
+// In-flight .svelte.js rune compilations: the source is read on the hook
+// thread (rune detection), the compile itself runs in the bridge worker
+// (processImports is async by nature). Sync hooks cannot overlap, so no
+// pending-promise dedup is needed — a plain memo suffices.
+const svelteJsCompileMemo = new Map<string, string>()
+
+const compileSvelteJsSync = (resolvedPath: string, source: string): string => {
+  const memo = svelteJsCompileMemo.get(resolvedPath)
+  if (memo) {
+    return memo
+  }
+  const result = callBridge<{ importUrl: string }>({
+    type: 'compileSvelteJs',
+    filePath: resolvedPath,
+    source,
+  })
+  if (!result.importUrl) {
+    throw new Error(`Bridge returned no import URL for ${resolvedPath}`)
+  }
+  svelteJsCompileMemo.set(resolvedPath, result.importUrl)
+  return result.importUrl
+}
+
 // Node cannot load raw .svelte sources - if the resolved file is a .svelte
 // component, compile it first and return the compiled module URL instead of
 // the raw file URL (the load hook has no handler for .svelte URLs).
-// Remote URL alias targets (e.g. a custom three engine served over http/https)
-// must be materialized as local files: V8 coverage records the module URL and
-// c8 crashes when normalizing non-file URLs. Fetch each URL once, cache the
-// source under CACHE_DIR/remote, and serve the local file URL instead.
-const remoteModuleCache = new Map<string, Promise<string>>()
-// Remote builds use relative specifiers ("./three.core.js"). Once the module
-// is served from a local cache file those relatives would resolve against the
-// cache dir, so rewrite them to absolute remote URLs. The resolve hook then
-// materializes the absolute URLs as local files in turn.
-const rewriteRemoteSource = (source: string, base: string): string => {
-  const toAbsolute = (rel: string) => new URL(rel, base).href
-  return source.replace(
-    /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.\.{0,1}\/[^'"]*)\2/g,
-    (_m, pre, quote, rel) => pre + quote + toAbsolute(rel) + quote,
-  )
-}
-const materializeRemoteModule = async (remoteUrl: string): Promise<string> => {
-  let pending = remoteModuleCache.get(remoteUrl)
-  if (!pending) {
-    pending = (async () => {
-      const hash = crypto.createHash('sha1').update(remoteUrl).digest('hex')
-      const dest = path.join(getCwd(), CACHE_DIR, 'remote', `${hash}.mjs`)
-      try {
-        const source = await fetchRemoteModule(remoteUrl)
-        await fs.mkdirp(path.dirname(dest))
-        try {
-          await fs.access(dest)
-        } catch {
-          await fs.writeFile(dest, rewriteRemoteSource(source, remoteUrl))
-        }
-      } catch (e) {
-        // The remote build server can be down (e.g. a local dev engine). Fall
-        // back to the last materialized copy so imports still resolve instead
-        // of failing the whole module graph.
-        try {
-          await fs.access(dest)
-          log.warn(
-            `Remote module ${remoteUrl} unreachable (${is.instance(e, Error) ? e.message : e}); ` +
-              'using cached copy',
-          )
-        } catch {
-          throw e
-        }
-      }
-      return pathToFileURL(dest).href
-    })()
-    remoteModuleCache.set(remoteUrl, pending)
-    pending.catch(() => remoteModuleCache.delete(remoteUrl))
-  }
-  return pending
-}
-const returnFileUrl = async (filePath: string): Promise<{ url: string; shortCircuit: boolean }> => {
+const returnFileUrlSync = (filePath: string): { url: string; shortCircuit: boolean } => {
   if (svelteAvailable && filePath.endsWith('.svelte')) {
-    const importUrl = await compileSvelteFile(filePath)
+    const importUrl = compileSvelteFileSync(filePath)
     if (importUrl) {
       return { url: importUrl, shortCircuit: true }
     }
   }
   return { url: pathToFileURL(filePath).href, shortCircuit: true }
-}
-
-export const resolve = async (
-  specifier: string,
-  context: { parentURL?: string },
-  nextResolve: (specifier: string, context?: object) => Promise<{ url: string }>,
-): Promise<{ url: string; shortCircuit?: boolean }> => {
-  const id = traceStart(`tsLoader.resolve ${specifier.split('/').pop() || specifier}`)
-  try {
-    return await resolveImpl(specifier, context, nextResolve)
-  } finally {
-    traceEnd(id)
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -241,11 +216,11 @@ const WORKER_STUB_SOURCE = [
   '',
 ].join('\n')
 
-const resolveQueryImport = async (
+const resolveQueryImportSync = (
   specifier: string,
-  context: { parentURL?: string },
-  nextResolve: (specifier: string, context?: object) => Promise<{ url: string }>,
-): Promise<{ url: string; shortCircuit: boolean } | null> => {
+  context: ResolveHookContext,
+  nextResolve: (specifier: string, context?: Partial<ResolveHookContext>) => ResolveFnOutput,
+): { url: string; shortCircuit: boolean } | null => {
   const qIdx = specifier.indexOf('?')
   const base = specifier.slice(0, qIdx)
   if (!base) {
@@ -277,10 +252,10 @@ const resolveQueryImport = async (
   // (vite aliases, #lib, package handling) as fallback.
   let baseUrl: string | null = null
   try {
-    baseUrl = (await nextResolve(base, context)).url
+    baseUrl = nextResolve(base, context).url
   } catch {
     try {
-      baseUrl = (await resolveImpl(base, context, nextResolve)).url
+      baseUrl = resolveSync(base, context, nextResolve).url
     } catch {
       return null // unresolvable → let the legacy path report the error
     }
@@ -302,7 +277,7 @@ const resolveQueryImport = async (
     }
     let content: string
     try {
-      content = await fs.readFile(fileURLToPath(baseUrl), 'utf-8')
+      content = readText(fileURLToPath(baseUrl))
     } catch {
       return null // unreadable → legacy path surfaces a readable error
     }
@@ -313,25 +288,29 @@ const resolveQueryImport = async (
   // specifier hash so the same specifier always maps to the same module.
   const hash = crypto.createHash('sha256').update(specifier).digest('hex').slice(0, 16)
   const stubPath = path.join(getCwd(), CACHE_DIR, 'virtual-stubs', `${hash}.mjs`)
-  if (!(await fs.exists(stubPath))) {
-    await fs.mkdirp(path.dirname(stubPath))
-    await writeAtomic(stubPath, stub)
+  if (!fileExists(stubPath)) {
+    mkdirpSync(path.dirname(stubPath))
+    writeTextAtomic(stubPath, stub)
   }
   const result = { url: pathToFileURL(stubPath).href, shortCircuit: true }
   queryStubCache.set(specifier, result)
   return result
 }
 
+// ---------------------------------------------------------------------------
+// $app shims and SvelteKit env subpaths
+// ---------------------------------------------------------------------------
+
 // Resolve a $app/* import to the built-in shims directory.
 // Returns the absolute shim path or null if no shim exists.
-const resolveAppImport = async (importPath: string): Promise<string | null> => {
-  const loaderDir = path.dirname(new URL(import.meta.url).pathname)
+const resolveAppImportSync = (importPath: string): string | null => {
+  const loaderDir = path.dirname(fileURLToPath(import.meta.url))
   // loaderDir is .../bin/lib - go up two levels to reach .../src or .../dist
   const shimsDir = path.join(loaderDir, '..', '..', 'lib', 'svelte', 'shims', '$app')
   const shimPath = path.join(shimsDir, importPath.slice(5))
   const withExtensions = ['.ts', '.js', '/index.ts', '/index.js']
   for (const ext of withExtensions) {
-    if (await fs.exists(shimPath + ext)) {
+    if (fileExists(shimPath + ext)) {
       return shimPath + ext
     }
   }
@@ -345,18 +324,16 @@ const resolveAppImport = async (importPath: string): Promise<string | null> => {
 let envVarsCache: { private: string[]; public: string[] } | null = null
 let envVarsCacheRoot: string | null = null
 
-const parseEnvVars = async (
-  rootDir: string,
-): Promise<{ private: string[]; public: string[] } | null> => {
+const parseEnvVarsSync = (rootDir: string): { private: string[]; public: string[] } | null => {
   if (envVarsCache !== null && envVarsCacheRoot === rootDir) {
     return envVarsCache
   }
   const candidates = [path.join(rootDir, 'src', 'env.ts'), path.join(rootDir, 'src', 'env.js')]
   for (const envPath of candidates) {
-    if (!(await fs.exists(envPath))) {
+    if (!fileExists(envPath)) {
       continue
     }
-    const src = await fs.readFile(envPath, 'utf-8')
+    const src = readText(envPath)
     const marker = src.indexOf('defineEnvVars')
     if (marker === -1) {
       continue
@@ -415,17 +392,14 @@ const parseEnvVars = async (
   return null
 }
 
-const resolveAppEnvSubpath = async (
-  importPath: string,
-  sourceFilePath: string,
-): Promise<string | null> => {
+const resolveAppEnvSubpathSync = (importPath: string, sourceFilePath: string): string | null => {
   if (importPath !== '$app/env/private' && importPath !== '$app/env/public') {
     return null
   }
   try {
     const sourceDir = path.dirname(sourceFilePath)
-    const rootDir = await findProjectRoot(sourceDir)
-    const vars = await parseEnvVars(rootDir)
+    const rootDir = findProjectRootSync(sourceDir)
+    const vars = parseEnvVarsSync(rootDir)
     if (!vars) {
       return null
     }
@@ -435,18 +409,27 @@ const resolveAppEnvSubpath = async (
       : ''
     // Synthesize the module as a real temp file: a `data:` URL would end up
     // in V8 coverage data and crash c8's file-URL source-map normalization.
+    // The write goes through computeTempPath (the shared temp-file layout:
+    // node_modules paths land in the node_modules_processed mirror) and an
+    // atomic write, mirroring the async writeTempFile.
     const modulePath = path.join(
       rootDir,
       'node_modules',
       '@magic-env',
       importPath.endsWith('public') ? 'public.mjs' : 'private.mjs',
     )
-    const written = await writeTempFile(modulePath, source)
-    return pathToFileURL(written).href
+    const tempFile = computeTempPath(modulePath)
+    mkdirpSync(path.dirname(tempFile))
+    writeTextAtomic(tempFile, source)
+    return pathToFileURL(tempFile).href
   } catch {
     return null
   }
 }
+
+// ---------------------------------------------------------------------------
+// Package resolution helpers
+// ---------------------------------------------------------------------------
 
 // Node's default ESM conditions resolve the bare `svelte` import to the server
 // entry (the `default` condition of svelte's package exports), but this
@@ -458,7 +441,7 @@ const resolveAppEnvSubpath = async (
 // Driven by svelte's own exports map so it adapts to future svelte versions.
 let svelteExportsCache: Record<string, unknown> | null | undefined
 
-const resolveSvelteBrowserTarget = async (specifier: string): Promise<string | null> => {
+const resolveSvelteBrowserTargetSync = (specifier: string): string | null => {
   if (specifier !== 'svelte' && !specifier.startsWith('svelte/')) {
     return null
   }
@@ -466,7 +449,7 @@ const resolveSvelteBrowserTarget = async (specifier: string): Promise<string | n
   if (svelteExportsCache === undefined) {
     try {
       const pkgPath = path.join(process.cwd(), 'node_modules', 'svelte', 'package.json')
-      const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf-8'))
+      const pkg = JSON.parse(readText(pkgPath)) as Record<string, unknown>
       svelteExportsCache = is.objectNative(pkg.exports)
         ? (pkg.exports as Record<string, unknown>)
         : null
@@ -523,7 +506,7 @@ const isSvelteOnlyConditions = (root: unknown): root is Record<string, unknown> 
 // package (not the cache's partial mirror). Handles the exports map (import /
 // module / browser / default conditions) with main/module fallbacks. Returns
 // null when nothing resolvable is found so callers can fall back.
-const resolveRealPackageEntry = async (specifier: string): Promise<string | null> => {
+const resolveRealPackageEntrySync = (specifier: string): string | null => {
   const parts = specifier.split('/')
   const isScoped = specifier.startsWith('@')
   const pkgName = isScoped ? parts.slice(0, 2).join('/') : parts[0]
@@ -533,12 +516,12 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
   }
   const pkgDir = path.join(process.cwd(), 'node_modules', pkgName)
   const pkgJsonPath = path.join(pkgDir, 'package.json')
-  if (!(await fs.exists(pkgJsonPath))) {
+  if (!fileExists(pkgJsonPath)) {
     return null
   }
   let pkg: Record<string, unknown>
   try {
-    pkg = JSON.parse(await fs.readFile(pkgJsonPath, 'utf-8'))
+    pkg = JSON.parse(readText(pkgJsonPath)) as Record<string, unknown>
   } catch {
     return null
   }
@@ -589,7 +572,7 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
     candidates.push(path.join(pkgDir, rel.slice(0, -3) + '.mjs'))
   }
   for (const candidate of candidates) {
-    if (await fs.exists(candidate)) {
+    if (fileExists(candidate)) {
       return candidate
     }
   }
@@ -613,10 +596,7 @@ const resolveRealPackageEntry = async (specifier: string): Promise<string | null
  * mappable cache path (e.g. 'outside/' anchored absolute paths) or the
  * target does not exist — the caller falls through to normal resolution.
  */
-const resolveCacheRelative = async (
-  parentURL: string,
-  specifier: string,
-): Promise<string | null> => {
+const resolveCacheRelativeSync = (parentURL: string, specifier: string): string | null => {
   const cacheRoot = path.join(process.cwd(), CACHE_DIR)
   const cacheRelDir = path.relative(cacheRoot, path.dirname(new URL(parentURL).pathname))
   if (cacheRelDir === 'outside' || cacheRelDir.startsWith('outside' + path.sep)) {
@@ -650,7 +630,7 @@ const resolveCacheRelative = async (
     path.join(base, 'index.svelte'),
   ]
   for (const candidate of [...new Set(candidates)]) {
-    if (await fs.exists(candidate)) {
+    if (fileExists(candidate)) {
       return candidate
     }
   }
@@ -670,14 +650,14 @@ const svelteOnlyPackageCache = new Map<string, string | null>()
 // loads them natively and their inner .svelte/.svelte.js imports go through
 // the resolve+load hooks below. Compiling a plain JS barrel as a Svelte
 // component would turn its source code into template text.
-const svelteTargetToImportUrl = async (sveltePath: string): Promise<string | undefined> => {
+const svelteTargetToImportUrlSync = (sveltePath: string): string | undefined => {
   if (sveltePath.endsWith('.svelte')) {
-    return compileSvelteFile(sveltePath)
+    return compileSvelteFileSync(sveltePath)
   }
   return pathToFileURL(sveltePath).href
 }
 
-const resolveSvelteOnlyUnscopedPackage = async (specifier: string): Promise<string | null> => {
+const resolveSvelteOnlyUnscopedPackageSync = (specifier: string): string | null => {
   const cached = svelteOnlyPackageCache.get(specifier)
   if (cached !== undefined) {
     return cached
@@ -686,12 +666,14 @@ const resolveSvelteOnlyUnscopedPackage = async (specifier: string): Promise<stri
   try {
     const nodeModulesPath = path.join(process.cwd(), 'node_modules', specifier)
     const pkgPath = path.join(nodeModulesPath, 'package.json')
-    if (await fs.exists(pkgPath)) {
-      const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf-8'))
+    if (fileExists(pkgPath)) {
+      const pkg = JSON.parse(readText(pkgPath)) as {
+        exports?: Record<string, { svelte?: string } | undefined>
+      }
       const root = pkg.exports?.['.']
       if (isSvelteOnlyConditions(root)) {
         const sveltePath = path.join(nodeModulesPath, root.svelte as string)
-        if (await fs.exists(sveltePath)) {
+        if (fileExists(sveltePath)) {
           entry = sveltePath
         }
       }
@@ -703,21 +685,141 @@ const resolveSvelteOnlyUnscopedPackage = async (specifier: string): Promise<stri
   return entry
 }
 
-const resolveImpl = async (
+// ---------------------------------------------------------------------------
+// # import-map resolution (sync twin of lib/svelte/compile/resolveImportMap)
+// ---------------------------------------------------------------------------
+
+const findNearestPackageJsonSync = (fromPath: string): string => {
+  const fallback = path.resolve(getCwd(), 'package.json')
+  if (!path.isAbsolute(fromPath)) {
+    return fallback
+  }
+  let dir: string = path.dirname(fromPath)
+  let stopped = false
+  while (!stopped) {
+    const candidate = path.join(dir, 'package.json')
+    if (fileExists(candidate)) {
+      return candidate
+    }
+    const parent = path.dirname(dir)
+    if (parent === dir) {
+      stopped = true
+    } else {
+      dir = parent
+    }
+  }
+  return fallback
+}
+
+const resolveImportMapSpecifierSync = (specifier: string, pkgJsonPath: string): string | null => {
+  if (!specifier.startsWith('#') || !fileExists(pkgJsonPath)) {
+    return null
+  }
+  try {
+    const pkgRaw = readText(pkgJsonPath)
+    const pkg = JSON.parse(pkgRaw) as { imports?: Record<string, unknown> }
+    const imports = pkg.imports
+    if (!imports || !is.object(imports)) {
+      return null
+    }
+    let target: string | undefined
+    let suffix: string | undefined
+
+    // 1) Exact match: "#client": "./src/internal/client.js"
+    if (is.string(imports[specifier])) {
+      target = imports[specifier]
+    } else {
+      // 2) Wildcard match, longest prefix wins:
+      //    "#lib/*": "./src/lib/*"
+      // 3) Parent-key base-dir match, longest prefix wins:
+      //    "#lib": "./src/lib/index.js" resolves "#lib/forms/Button.svelte"
+      //    to "./src/lib/forms/Button.svelte"
+      let bestLen = -1
+      for (const [key, value] of Object.entries(imports)) {
+        if (!is.string(value)) {
+          continue
+        }
+        if (key.endsWith('*')) {
+          const prefix = key.slice(0, -1)
+          if (specifier.startsWith(prefix) && prefix.length > bestLen) {
+            target = value
+            suffix = specifier.slice(prefix.length)
+            bestLen = prefix.length
+          }
+        } else if (key !== specifier) {
+          const sep = key + '/'
+          if (specifier.startsWith(sep) && key.length > bestLen) {
+            target = value
+            suffix = specifier.slice(sep.length)
+            bestLen = key.length
+          }
+        }
+      }
+    }
+    if (!target) {
+      return null
+    }
+
+    // A file target (has extension) implies its directory as the base;
+    // a directory target is used as the base directly.
+    const isFile = path.extname(target) !== ''
+    const local =
+      suffix === undefined
+        ? target
+        : target.includes('*')
+          ? target.replace('*', suffix)
+          : path.join(isFile ? path.dirname(target) : target, suffix)
+    const packageRoot = path.dirname(pkgJsonPath)
+    const fullResolvedPath = path.resolve(packageRoot, local)
+    if (fileExists(fullResolvedPath)) {
+      return fullResolvedPath
+    }
+    // If the resolved path has .js extension but the file is .ts, try .ts instead
+    if (path.extname(fullResolvedPath) === '.js') {
+      const tsPath = fullResolvedPath.slice(0, -3) + '.ts'
+      if (fileExists(tsPath)) {
+        return tsPath
+      }
+    }
+    // Try with extensions
+    for (const ext of ['.svelte', '.js', '.ts']) {
+      const candidate = fullResolvedPath + ext
+      if (fileExists(candidate)) {
+        return candidate
+      }
+    }
+    // Try as directory with index
+    for (const ext of ['/index.svelte', '/index.js', '/index.ts']) {
+      const candidate = fullResolvedPath + ext
+      if (fileExists(candidate)) {
+        return candidate
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The resolve hook
+// ---------------------------------------------------------------------------
+
+const resolveSync = (
   specifier: string,
-  context: { parentURL?: string },
-  nextResolve: (specifier: string, context?: object) => Promise<{ url: string }>,
-): Promise<{ url: string; shortCircuit?: boolean }> => {
+  context: ResolveHookContext,
+  nextResolve: (specifier: string, context?: Partial<ResolveHookContext>) => ResolveFnOutput,
+): ResolveFnOutput => {
   try {
     // Handle virtual: scheme (e.g. virtual:paraglide/<hash>/messages/_index.js)
     // used by vite plugins like paraglide-js to generate virtual modules.
     if (specifier.startsWith('virtual:')) {
-      return await handleVirtualModule(specifier)
+      return handleVirtualModuleSync()
     }
     // Absolute remote URL imports (specifiers rewritten by
     // rewriteRemoteSource, or explicit http(s) imports): materialize directly.
     if (/^https?:\/\//.test(specifier)) {
-      return { url: await materializeRemoteModule(specifier), shortCircuit: true }
+      return { url: bridgeRemoteModule(specifier), shortCircuit: true }
     }
 
     // Vite-style query imports (?worker&url, ?worker, ?url, ?raw, ?inline):
@@ -731,7 +833,7 @@ const resolveImpl = async (
       !specifier.startsWith('node:') &&
       !specifier.startsWith('virtual:')
     ) {
-      const queryHandled = await resolveQueryImport(specifier, context, nextResolve)
+      const queryHandled = resolveQueryImportSync(specifier, context, nextResolve)
       if (queryHandled) {
         return queryHandled
       }
@@ -741,8 +843,8 @@ const resolveImpl = async (
     // share the client runtime instance used by mount() - a single
     // component_context for setContext/getContext.
     if (specifier === 'svelte' || specifier.startsWith('svelte/')) {
-      const browserTarget = await resolveSvelteBrowserTarget(specifier)
-      if (browserTarget && (await fs.exists(browserTarget))) {
+      const browserTarget = resolveSvelteBrowserTargetSync(specifier)
+      if (browserTarget && fileExists(browserTarget)) {
         return { url: pathToFileURL(browserTarget).href, shortCircuit: true }
       }
     }
@@ -757,17 +859,17 @@ const resolveImpl = async (
       !specifier.startsWith('file://')
     ) {
       const absolute = new URL(specifier, context.parentURL).href
-      return { url: await materializeRemoteModule(absolute), shortCircuit: true }
+      return { url: bridgeRemoteModule(absolute), shortCircuit: true }
     }
     // Direct handling of $app imports - resolve to built-in shims
     if (specifier.startsWith('$app')) {
-      const resolved = await resolveAppImport(specifier)
+      const resolved = resolveAppImportSync(specifier)
       if (resolved) {
         return { url: pathToFileURL(resolved).href, shortCircuit: true }
       }
       // SvelteKit 3 env subpaths (generated per project from src/env.ts)
       if (context.parentURL) {
-        const envUrl = await resolveAppEnvSubpath(specifier, new URL(context.parentURL).pathname)
+        const envUrl = resolveAppEnvSubpathSync(specifier, new URL(context.parentURL).pathname)
         if (envUrl) {
           return { url: envUrl, shortCircuit: true }
         }
@@ -788,7 +890,7 @@ const resolveImpl = async (
       !specifier.startsWith('node:') &&
       new URL(context.parentURL).pathname.startsWith(path.join(process.cwd(), CACHE_DIR) + path.sep)
     ) {
-      const entry = await resolveRealPackageEntry(specifier)
+      const entry = resolveRealPackageEntrySync(specifier)
       if (entry) {
         return { url: pathToFileURL(entry).href, shortCircuit: true }
       }
@@ -805,10 +907,10 @@ const resolveImpl = async (
       specifier.startsWith('.') &&
       !specifier.startsWith('file:')
     ) {
-      const sourcePath = await resolveCacheRelative(context.parentURL, specifier)
+      const sourcePath = resolveCacheRelativeSync(context.parentURL, specifier)
       if (sourcePath) {
         if (sourcePath.endsWith('.svelte')) {
-          const importUrl = await compileSvelteFile(sourcePath)
+          const importUrl = compileSvelteFileSync(sourcePath)
           if (importUrl) {
             return { url: importUrl, shortCircuit: true }
           }
@@ -821,7 +923,7 @@ const resolveImpl = async (
     if (specifier.endsWith('.js') && specifier.startsWith('file://')) {
       const tsUrl = specifier.replace(/\.js$/, '.ts')
       const tsPath = tsUrl.replace('file://', '')
-      if (await fs.exists(tsPath)) {
+      if (fileExists(tsPath)) {
         return { url: tsUrl, shortCircuit: true }
       }
     }
@@ -831,35 +933,32 @@ const resolveImpl = async (
       const parentDir = path.dirname(new URL(context.parentURL).pathname)
       const jsPath = path.resolve(parentDir, specifier)
       const tsPath = jsPath.slice(0, -3) + '.ts'
-      if (await fs.exists(tsPath)) {
+      if (fileExists(tsPath)) {
         return nextResolve(specifier.replace(/\.js$/, '.ts'), context)
       }
     }
 
-    // Try alias resolution — skip if parent is already being loaded (prevents circular deps)
+    // Try alias resolution (vite aliases + tsconfig paths)
     if (context.parentURL) {
       try {
-        if (currentlyLoading.has(context.parentURL)) {
-          return nextResolve(specifier, context)
-        }
-        const aliasResolved = await resolveAlias(specifier, new URL(context.parentURL).pathname, {
+        const aliasResolved = resolveAliasSync(specifier, new URL(context.parentURL).pathname, {
           includeShims: true,
         })
         if (aliasResolved) {
           // Remote URL alias target (e.g. a custom engine build served over
           // http/https): materialize it as a local cached file (see
-          // materializeRemoteModule) so coverage never sees non-file URLs.
+          // bridgeRemoteModule) so coverage never sees non-file URLs.
           if (/^https?:\/\//.test(aliasResolved)) {
-            return { url: await materializeRemoteModule(aliasResolved), shortCircuit: true }
+            return { url: bridgeRemoteModule(aliasResolved), shortCircuit: true }
           }
           // Check if resolved path exists, try extensions if not
           const withExtensions = ['', '.ts', '.svelte.ts', '.js', '/index.ts', '/index.js']
           for (const ext of withExtensions) {
-            if (await fs.exists(aliasResolved + ext)) {
-              return await returnFileUrl(aliasResolved + ext)
+            if (fileExists(aliasResolved + ext)) {
+              return returnFileUrlSync(aliasResolved + ext)
             }
           }
-          return await returnFileUrl(aliasResolved)
+          return returnFileUrlSync(aliasResolved)
         }
       } catch (e) {
         log.error('Error', e)
@@ -875,8 +974,8 @@ const resolveImpl = async (
         const parentDir = path.dirname(new URL(context.parentURL).pathname)
         resolvedPath = path.resolve(parentDir, specifier)
       }
-      if (await fs.exists(resolvedPath)) {
-        const importUrl = await compileSvelteFile(resolvedPath)
+      if (fileExists(resolvedPath)) {
+        const importUrl = compileSvelteFileSync(resolvedPath)
         if (importUrl) {
           return { url: importUrl, shortCircuit: true }
         }
@@ -893,30 +992,10 @@ const resolveImpl = async (
         const parentDir = path.dirname(new URL(context.parentURL).pathname)
         resolvedPath = path.resolve(parentDir, specifier)
       }
-      if (await fs.exists(resolvedPath)) {
-        const source = await fs.readFile(resolvedPath, 'utf-8')
-        const hasRune = hasSvelteRunes(source)
-        if (hasRune) {
-          const dedupKey = resolvedPath
-          const existing = svelteJsPendingPromises.get(dedupKey)
-          if (existing) {
-            return existing
-          }
-          const compilePromise = (async () => {
-            const compiler = await getCompileModule()
-            const result = compiler.compileModule(source, { filename: resolvedPath })
-            const jsCode = String(result.js.code)
-            const processed = await processImports(jsCode, resolvedPath)
-            const transformed = transformForNode(processed, resolvedPath)
-            const importUrl = pathToFileURL(await writeTempFile(resolvedPath, transformed)).href
-            return { url: importUrl, shortCircuit: true }
-          })()
-          svelteJsPendingPromises.set(dedupKey, compilePromise)
-          compilePromise.then(
-            () => svelteJsPendingPromises.delete(dedupKey),
-            () => svelteJsPendingPromises.delete(dedupKey),
-          )
-          return compilePromise
+      if (fileExists(resolvedPath)) {
+        const source = readText(resolvedPath)
+        if (hasSvelteRunes(source)) {
+          return { url: compileSvelteJsSync(resolvedPath, source), shortCircuit: true }
         }
       }
     }
@@ -947,9 +1026,9 @@ const resolveImpl = async (
       specifier !== 'svelte' &&
       !specifier.startsWith('svelte/')
     ) {
-      const sveltePath = await resolveSvelteOnlyUnscopedPackage(specifier)
+      const sveltePath = resolveSvelteOnlyUnscopedPackageSync(specifier)
       if (sveltePath) {
-        const importUrl = await svelteTargetToImportUrl(sveltePath)
+        const importUrl = svelteTargetToImportUrlSync(sveltePath)
         if (importUrl) {
           return { url: importUrl, shortCircuit: true }
         }
@@ -966,13 +1045,22 @@ const resolveImpl = async (
       const nodeModulesPath = path.join(process.cwd(), 'node_modules', packageName)
       const pkgPath = path.join(nodeModulesPath, 'package.json')
 
-      if (await fs.exists(pkgPath)) {
-        const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf-8'))
+      if (fileExists(pkgPath)) {
+        const pkg = JSON.parse(readText(pkgPath)) as Record<string, unknown>
 
-        if (svelteAvailable && pkg.exports?.['.']?.svelte && !pkg.exports?.['.']?.import) {
-          const sveltePath = path.join(nodeModulesPath, pkg.exports['.'].svelte)
-          if (await fs.exists(sveltePath)) {
-            const importUrl = await svelteTargetToImportUrl(sveltePath)
+        const exportsRoot = (pkg.exports as Record<string, unknown> | undefined)?.['.']
+        if (
+          svelteAvailable &&
+          is.objectNative(exportsRoot) &&
+          is.str((exportsRoot as Record<string, unknown>).svelte) &&
+          !('import' in (exportsRoot as Record<string, unknown>))
+        ) {
+          const sveltePath = path.join(
+            nodeModulesPath,
+            (exportsRoot as Record<string, unknown>).svelte as string,
+          )
+          if (fileExists(sveltePath)) {
+            const importUrl = svelteTargetToImportUrlSync(sveltePath)
             if (importUrl) {
               return { url: importUrl, shortCircuit: true }
             }
@@ -980,9 +1068,8 @@ const resolveImpl = async (
         }
 
         if (pkg.exports) {
-          const parts = specifier.split('/')
           const subpath = parts.slice(2).join('/')
-          for (const [key, val] of Object.entries(pkg.exports)) {
+          for (const [key, val] of Object.entries(pkg.exports as Record<string, unknown>)) {
             if (key !== '.' && is.str(val)) {
               const keyWithoutExt = key.replace(/\.js$/, '').replace(/\.mjs$/, '')
               const subpathWithoutExt = subpath.replace(/\.js$/, '').replace(/\.mjs$/, '')
@@ -992,7 +1079,7 @@ const resolveImpl = async (
                 keyWithoutExt === `./${subpathWithoutExt}`
               ) {
                 const jsPath = path.join(nodeModulesPath, val)
-                if (await fs.exists(jsPath)) {
+                if (fileExists(jsPath)) {
                   return { url: pathToFileURL(jsPath).href, shortCircuit: true }
                 }
               }
@@ -1016,9 +1103,9 @@ const resolveImpl = async (
         const svelteTsPath = path.resolve(parentDir, specifier + '.svelte.ts')
         const svelteJsPath = path.resolve(parentDir, specifier + '.svelte.js')
 
-        const sveltePathExists = await fs.exists(sveltePath)
-        const svelteTsPathExists = await fs.exists(svelteTsPath)
-        const svelteJsPathExists = await fs.exists(svelteJsPath)
+        const sveltePathExists = fileExists(sveltePath)
+        const svelteTsPathExists = fileExists(svelteTsPath)
+        const svelteJsPathExists = fileExists(svelteJsPath)
 
         let finalSveltePath: string | undefined = undefined
 
@@ -1031,7 +1118,7 @@ const resolveImpl = async (
         }
 
         if (finalSveltePath) {
-          const importUrl = await compileSvelteFile(finalSveltePath)
+          const importUrl = compileSvelteFileSync(finalSveltePath)
           if (importUrl) {
             return { url: importUrl, shortCircuit: true }
           }
@@ -1039,10 +1126,10 @@ const resolveImpl = async (
 
         const tsPath = path.resolve(parentDir, specifier + '.ts')
         const jsPath = path.resolve(parentDir, specifier + '.js')
-        if (await fs.exists(tsPath)) {
+        if (fileExists(tsPath)) {
           return { url: pathToFileURL(tsPath).href, shortCircuit: true }
         }
-        if (await fs.exists(jsPath)) {
+        if (fileExists(jsPath)) {
           return { url: pathToFileURL(jsPath).href, shortCircuit: true }
         }
       }
@@ -1052,7 +1139,7 @@ const resolveImpl = async (
     if (specifier.endsWith('.ts') && context.parentURL) {
       const parentDir = path.dirname(new URL(context.parentURL).pathname)
       const tsPath = path.resolve(parentDir, specifier)
-      if (await fs.exists(tsPath)) {
+      if (fileExists(tsPath)) {
         return { url: pathToFileURL(tsPath).href, shortCircuit: true }
       }
     }
@@ -1065,13 +1152,13 @@ const resolveImpl = async (
     if (specifier.startsWith('#')) {
       let pkgJsonPath: string
       if (context.parentURL && !context.parentURL.startsWith('data:')) {
-        pkgJsonPath = await findNearestPackageJson(new URL(context.parentURL).pathname)
+        pkgJsonPath = findNearestPackageJsonSync(new URL(context.parentURL).pathname)
       } else {
         pkgJsonPath = path.resolve(process.cwd(), 'package.json')
       }
-      const resolved = await resolveImportMapSpecifier(specifier, pkgJsonPath)
+      const resolved = resolveImportMapSpecifierSync(specifier, pkgJsonPath)
       if (resolved) {
-        return await returnFileUrl(resolved)
+        return returnFileUrlSync(resolved)
       }
     }
   } catch (e) {
@@ -1082,7 +1169,11 @@ const resolveImpl = async (
   return nextResolve(specifier, context)
 }
 
-const resolveDollarLibImports = async (code: string, filePath: string): Promise<string> => {
+// ---------------------------------------------------------------------------
+// $lib/$app import rewriting inside module sources
+// ---------------------------------------------------------------------------
+
+const resolveDollarLibImportsSync = (code: string, filePath: string): string => {
   const imports = extractImportsSync(code)
   const dollarImports = imports.filter(i => {
     if (!i.source) {
@@ -1102,9 +1193,9 @@ const resolveDollarLibImports = async (code: string, filePath: string): Promise<
 
     if (imp.source.startsWith('$app')) {
       // Resolve $app imports directly to built-in shims
-      resolved = await resolveAppImport(imp.source)
+      resolved = resolveAppImportSync(imp.source)
     } else {
-      resolved = await resolveAlias(imp.source, parentDir, { includeShims: true })
+      resolved = resolveAliasSync(imp.source, parentDir, { includeShims: true })
     }
 
     if (resolved) {
@@ -1121,90 +1212,64 @@ const resolveDollarLibImports = async (code: string, filePath: string): Promise<
   return code
 }
 
-export const load = async (
-  url: string,
-  context: { format?: string },
-  nextLoad: (url: string, context?: object) => Promise<{ format?: string; source?: string }>,
-): Promise<{ format?: string; source?: string; shortCircuit?: boolean }> => {
-  const id = traceStart(`tsLoader.load ${url.split('/').pop() || url}`)
-  try {
-    return await loadImpl(url, context, nextLoad)
-  } finally {
-    traceEnd(id)
-  }
-}
+// ---------------------------------------------------------------------------
+// The load hook
+// ---------------------------------------------------------------------------
 
-const loadImpl = async (
+const loadSync = (
   url: string,
-  context: { format?: string },
-  nextLoad: (url: string, context?: object) => Promise<{ format?: string; source?: string }>,
-): Promise<{ format?: string; source?: string; shortCircuit?: boolean }> => {
-  // Track file loading to prevent circular dependency hangs
-  const wasLoading = currentlyLoading.has(url)
-  currentlyLoading.add(url)
-
-  try {
-    return await loadImplInner(url, context, nextLoad)
-  } finally {
-    // Only remove if it wasn't already being tracked (prevents clearing for nested loads)
-    if (!wasLoading) {
-      currentlyLoading.delete(url)
-    }
-  }
-}
-
-const loadImplInner = async (
-  url: string,
-  context: { format?: string },
-  nextLoad: (url: string, context?: object) => Promise<{ format?: string; source?: string }>,
-): Promise<{ format?: string; source?: string; shortCircuit?: boolean }> => {
+  context: LoadHookContext,
+  nextLoad: (url: string, context?: Partial<LoadHookContext>) => LoadFnOutput,
+): LoadFnOutput => {
   // Remote URL modules (vite aliases pointing at an http/https build, e.g. a
   // custom three engine): fetch the source and serve it as an ES module.
   if (/^https?:\/\//.test(url)) {
-    const source = await fetchRemoteModule(url)
-    return { format: 'module', source, shortCircuit: true }
+    const result = callBridge<{ source: string }>({ type: 'remoteSource', url })
+    return { format: 'module', source: result.source, shortCircuit: true }
   }
 
   if (url.includes('/magic/util/test/src/') && url.endsWith('.js')) {
     const tsUrl = url.replace(/\.js$/, '.ts')
     const filePath = tsUrl.replace('file://', '')
-    if (await fs.exists(filePath)) {
-      const source = await fs.readFile(filePath, 'utf-8')
+    if (fileExists(filePath)) {
+      const source = readText(filePath)
       return { format: 'module', source, shortCircuit: true }
     }
   }
 
   if (svelteAvailable && url.endsWith('.svelte.ts')) {
     const filePath = url.replace('file://', '')
-    if (await fs.exists(filePath)) {
-      const source = await fs.readFile(filePath, 'utf-8')
-      const withResolvedImports = await resolveDollarLibImports(source, filePath)
-      const transpiled = await cachedTranspile(withResolvedImports)
+    if (fileExists(filePath)) {
+      const source = readText(filePath)
+      const withResolvedImports = resolveDollarLibImportsSync(source, filePath)
+      const transpiled = cachedTranspileSync(withResolvedImports)
 
-      try {
-        const compiler = await getCompileModule()
-        const result = compiler.compileModule(transpiled, { filename: filePath })
-        return {
-          format: 'module',
-          source: result.js.code,
-          shortCircuit: true,
+      const compiler = getSvelteCompilerSync()
+      if (compiler) {
+        try {
+          const result = compiler.compileModule(transpiled, { filename: filePath })
+          return {
+            format: 'module',
+            source: result.js.code,
+            shortCircuit: true,
+          }
+        } catch {
+          // Pre-compiled Svelte files may contain `import * as $` which Svelte 5 rejects
+          // Fall back to TypeScript transpilation only
         }
-      } catch {
-        // Pre-compiled Svelte files may contain `import * as $` which Svelte 5 rejects
-        // Fall back to TypeScript transpilation only
-        return {
-          format: 'module',
-          source: transpiled,
-          shortCircuit: true,
-        }
+      }
+      return {
+        format: 'module',
+        source: transpiled,
+        shortCircuit: true,
       }
     }
   }
 
   if (svelteAvailable && url.endsWith('.svelte.js')) {
     const filePath = url.replace('file://', '')
-    if (await fs.exists(filePath)) {
-      const source = await fs.readFile(filePath, 'utf-8')
+    if (fileExists(filePath)) {
+      const source = readText(filePath)
       // Files under the compile cache (compiled components and the
       // node_modules_processed mirror) were already processed for node when
       // written (processImports + transformForNode: $lib/#lib imports resolved
@@ -1224,35 +1289,37 @@ const loadImplInner = async (
           shortCircuit: true,
         }
       }
-      const withResolvedImports = await resolveDollarLibImports(source, filePath)
-      const transpiled = await cachedTranspile(withResolvedImports)
+      const withResolvedImports = resolveDollarLibImportsSync(source, filePath)
+      const transpiled = cachedTranspileSync(withResolvedImports)
 
-      try {
-        const compiler = await getCompileModule()
-        const result = compiler.compileModule(transpiled, { filename: filePath })
-        return {
-          format: 'module',
-          source: result.js.code,
-          shortCircuit: true,
+      const compiler = getSvelteCompilerSync()
+      if (compiler) {
+        try {
+          const result = compiler.compileModule(transpiled, { filename: filePath })
+          return {
+            format: 'module',
+            source: result.js.code,
+            shortCircuit: true,
+          }
+        } catch {
+          // Pre-compiled Svelte files may contain `import * as $` which Svelte 5 rejects
+          // Fall back to TypeScript transpilation only
         }
-      } catch {
-        // Pre-compiled Svelte files may contain `import * as $` which Svelte 5 rejects
-        // Fall back to TypeScript transpilation only
-        return {
-          format: 'module',
-          source: transpiled,
-          shortCircuit: true,
-        }
+      }
+      return {
+        format: 'module',
+        source: transpiled,
+        shortCircuit: true,
       }
     }
   }
 
   if (url.endsWith('.ts') && !url.includes('/magic/util/test/src/')) {
     const filePath = url.replace('file://', '')
-    if (await fs.exists(filePath)) {
-      const source = await fs.readFile(filePath, 'utf-8')
-      const withResolvedImports = await resolveDollarLibImports(source, filePath)
-      const transpiled = await cachedTranspile(withResolvedImports)
+    if (fileExists(filePath)) {
+      const source = readText(filePath)
+      const withResolvedImports = resolveDollarLibImportsSync(source, filePath)
+      const transpiled = cachedTranspileSync(withResolvedImports)
       // No in-memory preamble (e.g. a globalThis.addEventListener shim): the
       // loader-init armDomLazy() sets up the DOM globals (eager build by
       // default), and any in-memory-only prefix would shift V8 coverage offsets
@@ -1268,8 +1335,8 @@ const loadImplInner = async (
 
   if (url.endsWith('.mjs')) {
     const filePath = url.replace('file://', '')
-    if (await fs.exists(filePath)) {
-      const source = await fs.readFile(filePath, 'utf-8')
+    if (fileExists(filePath)) {
+      const source = readText(filePath)
 
       const hasTypeScript =
         source.includes('import type') ||
@@ -1279,7 +1346,7 @@ const loadImplInner = async (
         source.includes('declare ')
 
       if (hasTypeScript) {
-        const transpiled = await cachedTranspile(source)
+        const transpiled = cachedTranspileSync(source)
         return { format: 'module', source: transpiled, shortCircuit: true }
       }
     }
@@ -1290,4 +1357,43 @@ const loadImplInner = async (
   }
 
   return nextLoad(url, context)
+}
+
+// ---------------------------------------------------------------------------
+// Hook exports — registered via module.registerHooks() in bin/lib/registerLoader
+// ---------------------------------------------------------------------------
+
+/**
+ * The synchronous resolve hook. CommonJS `require()` resolution also passes
+ * through here (the async loader never saw it): the custom transformations
+ * below are ESM semantics, so CJS contexts (the `require` condition without
+ * `import`) go straight to the default resolver — Node's native behavior,
+ * including type stripping for require('./x.ts').
+ */
+export const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
+  const id = traceStart(`tsLoader.resolve ${specifier.split('/').pop() || specifier}`)
+  try {
+    if (context.conditions && !context.conditions.includes('import')) {
+      return nextResolve(specifier, context)
+    }
+    return resolveSync(specifier, context, nextResolve)
+  } finally {
+    traceEnd(id)
+  }
+}
+
+/**
+ * The synchronous load hook. CommonJS files (format 'commonjs') keep Node's
+ * native loading: the transformations below target ESM sources.
+ */
+export const load: LoadHookSync = (url, context, nextLoad) => {
+  const id = traceStart(`tsLoader.load ${url.split('/').pop() || url}`)
+  try {
+    if (context.format === 'commonjs') {
+      return nextLoad(url, context)
+    }
+    return loadSync(url, context, nextLoad)
+  } finally {
+    traceEnd(id)
+  }
 }
