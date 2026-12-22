@@ -3,8 +3,8 @@ import type { Test } from '#src/types.js'
 import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 
-import { CACHE_DIR } from '#src/constants.js'
 import { mutateManifest, type ManifestMutation } from '#lib/caches/persistentCache.js'
+import { CACHE_DIR } from '#src/constants.js'
 
 // Read the manifest STRAIGHT FROM DISK, bypassing loadManifest's in-memory
 // cache: mutations are applied by the dedicated writer worker (another thread),
@@ -75,9 +75,7 @@ export default {
         // 60 set-source mutations fired concurrently — the worker must apply
         // every one. A lost update here is exactly the phantom-miss bug the
         // manifest lock (and now the serialized writer) exists to prevent.
-        const mutations = await setMany(
-          Array.from({ length: 60 }, (_, i) => `set${i}`),
-        )
+        const mutations = await setMany(Array.from({ length: 60 }, (_, i) => `set${i}`))
         await Promise.all(mutations.map(m => mutateManifest(m)))
         const paths = mutations.map(m => (m as { path: string }).path)
         return { expected: 60, present: await presentCount(paths) }
@@ -97,7 +95,11 @@ export default {
           kind: 'drop-sources',
           paths: [...presentPaths, ...absentPaths],
         })
-        return { deleted: res.deleted, written: res.written, stillPresent: await presentCount(presentPaths) }
+        return {
+          deleted: res.deleted,
+          written: res.written,
+          stillPresent: await presentCount(presentPaths),
+        }
       },
       expect: (v: { deleted: number; written: boolean; stillPresent: number }) =>
         v.deleted === 10 && v.written === true && v.stillPresent === 0,

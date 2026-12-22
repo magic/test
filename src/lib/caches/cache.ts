@@ -1,13 +1,13 @@
-import path from 'node:path'
-
-import fs from '@magic/fs'
-
 import type {
   CompileCacheEntry,
   ImportCacheEntry,
   BarrelCacheEntry,
   CssObject,
 } from '../../types.js'
+
+import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { getCwd } from '../../constants.js'
 import { LRUCache } from './LRUCache.js'

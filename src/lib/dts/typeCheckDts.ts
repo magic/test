@@ -458,12 +458,9 @@ const getDtsWorker = (): Worker => {
   // Never keeps the run alive on its own.
   worker.unref()
   getDtsWorkerRegistry().add(worker)
-  worker.on(
-    'exit',
-    () => {
-      getDtsWorkerRegistry().delete(worker)
-    },
-  )
+  worker.on('exit', () => {
+    getDtsWorkerRegistry().delete(worker)
+  })
   worker.on(
     'message',
     (msg: {

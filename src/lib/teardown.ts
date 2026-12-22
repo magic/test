@@ -1,7 +1,7 @@
-import { teardownDtsWorkers } from './dts/typeCheckDts.js'
-import { teardownManifestWorkers } from './caches/persistentCache.js'
 import { teardownBridgeWorkers } from '../bin/lib/sync/bridge.js'
+import { teardownManifestWorkers } from './caches/persistentCache.js'
 import { teardownShimWorkers } from './dom/worker.js'
+import { teardownDtsWorkers } from './dts/typeCheckDts.js'
 
 /**
  * Terminate every helper worker thread the test machinery spawned on this
