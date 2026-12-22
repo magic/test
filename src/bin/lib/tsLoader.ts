@@ -663,6 +663,20 @@ const resolveCacheRelative = async (
 // time would tax the whole module graph for a one-bit answer.
 const svelteOnlyPackageCache = new Map<string, string | null>()
 
+// Resolve a package's `svelte`-condition target to an importable URL. Raw
+// .svelte sources must be compiled first (the load hook has no handler for
+// .svelte URLs). Plain JS/TS entries — the svelte-easy-crop barrel shape
+// (`svelte` -> index.js -> imports .svelte) — are returned as-is: Node
+// loads them natively and their inner .svelte/.svelte.js imports go through
+// the resolve+load hooks below. Compiling a plain JS barrel as a Svelte
+// component would turn its source code into template text.
+const svelteTargetToImportUrl = async (sveltePath: string): Promise<string | undefined> => {
+  if (sveltePath.endsWith('.svelte')) {
+    return compileSvelteFile(sveltePath)
+  }
+  return pathToFileURL(sveltePath).href
+}
+
 const resolveSvelteOnlyUnscopedPackage = async (specifier: string): Promise<string | null> => {
   const cached = svelteOnlyPackageCache.get(specifier)
   if (cached !== undefined) {
@@ -935,7 +949,7 @@ const resolveImpl = async (
     ) {
       const sveltePath = await resolveSvelteOnlyUnscopedPackage(specifier)
       if (sveltePath) {
-        const importUrl = await compileSvelteFile(sveltePath)
+        const importUrl = await svelteTargetToImportUrl(sveltePath)
         if (importUrl) {
           return { url: importUrl, shortCircuit: true }
         }
@@ -958,7 +972,7 @@ const resolveImpl = async (
         if (svelteAvailable && pkg.exports?.['.']?.svelte && !pkg.exports?.['.']?.import) {
           const sveltePath = path.join(nodeModulesPath, pkg.exports['.'].svelte)
           if (await fs.exists(sveltePath)) {
-            const importUrl = await compileSvelteFile(sveltePath)
+            const importUrl = await svelteTargetToImportUrl(sveltePath)
             if (importUrl) {
               return { url: importUrl, shortCircuit: true }
             }
