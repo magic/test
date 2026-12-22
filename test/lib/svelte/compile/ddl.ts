@@ -1,20 +1,10 @@
 import type { Test } from '#src/types.js'
 
-import os from 'node:os'
-
-import {
-  ddl,
-  ddlClearWatchdog,
-  ddlHold,
-  ddlRelease,
-  ddlInitWatchdog,
-} from '#lib/svelte/compile/ddl.js'
+import { ddl, ddlHold, ddlRelease } from '#lib/svelte/compile/ddl.js'
 
 // The ddl helpers only act when MAGIC_TEST_DDL is set. `ddl` logs through
 // @magic/log (console.log) and the hold/release pair maintains a shared
-// globalThis.__DDL map. The watchdog interval no longer writes anything —
-// the old [DDL-hb] heartbeat and [DDL-waiting] pending-wait dump were
-// removed, so it only runs silently while holds exist.
+// globalThis.__DDL map.
 //
 // The env mutation lives in the `withEnv` helper below, NOT in any test fn
 // source — source-level global detection therefore cannot see it, so every
@@ -28,11 +18,11 @@ import {
 // own keys). Captures pass sibling output through and filter for the test's
 // own messages, so shared console.log traffic can't pollute expectations.
 //
-// Cross-suite hazard: the watchdog holds globalThis.__DDL while other
-// isolated main-thread tests run their snapshot/restore cycles. __DDL is in
-// the isolation skipProps list, so a sibling restore can no longer delete it
-// mid-test (the rare "waiting: false" flake). Covered by the "restore does
-// not delete a __DDL created after the snapshot" test in test/run/isolation.ts.
+// Cross-suite hazard: ddlHold creates globalThis.__DDL while other isolated
+// main-thread tests run their snapshot/restore cycles. __DDL is in the
+// isolation skipProps list, so a sibling restore cannot delete it mid-test
+// (the rare "waiting: false" flake). Covered by the "restore does not delete a
+// __DDL created after the snapshot" test in test/run/isolation.ts.
 
 /*
  * `ddl` writes through process._rawDebug, not console.log — it deliberately
@@ -147,60 +137,5 @@ export default [
     expect: 'no-throw',
     __isolate: true,
     info: 'ddlRelease tolerates unknown keys',
-  },
-  {
-    fn: () =>
-      withEnv(async () => {
-        const saved = process.env.MAGIC_TEST_DDL
-        delete process.env.MAGIC_TEST_DDL
-        try {
-          ddlHold('noop', 'y')
-          ddlInitWatchdog()
-          return 'no-throw'
-        } finally {
-          process.env.MAGIC_TEST_DDL = saved
-          dropKey('noop')
-        }
-      }),
-    expect: 'no-throw',
-    __isolate: true,
-    info: 'ddlInitWatchdog does nothing when MAGIC_TEST_DDL is unset',
-  },
-  {
-    fn: () =>
-      withEnv(async (capture, stub) => {
-        ddlHold('stuck', 'holder')
-        try {
-          ddlInitWatchdog()
-          // The watchdog no longer writes the old [DDL-hb] heartbeat or a
-          // [DDL-waiting] dump: wait past several 1s interval ticks and assert
-          // nothing watchdog-related was logged. A tick whose deadline expires
-          // while the main thread is blocked by other parallel suites only
-          // runs when the loop next turns (coverage runs starve it), so the
-          // deadline scales with the load — the silence must hold across the
-          // ticks that do fire. A regression that restores watchdog logging
-          // is caught by the first tick that lands in the window.
-          const scale = (os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 3 : 1
-          const start = Date.now()
-          while (Date.now() - start < 3_000 * scale) {
-            // Parallel sibling tests restore env/console.log as they finish,
-            // so re-assert ours every tick. No test deletes the __DDL object,
-            // so the held key survives to the interval.
-            process.env.MAGIC_TEST_DDL = '1'
-            console.log = stub as typeof console.log
-            await new Promise(r => setTimeout(r, 100))
-          }
-          return {
-            heartbeat: capture.some(m => m.includes('[DDL-hb]')),
-            waiting: capture.some(m => m.includes('[DDL-waiting]')),
-          }
-        } finally {
-          ddlClearWatchdog()
-          dropKey('stuck')
-        }
-      }),
-    expect: { heartbeat: false, waiting: false },
-    __isolate: true,
-    info: 'the watchdog is silent: no [DDL-hb] heartbeat or [DDL-waiting] dump is logged',
   },
 ] satisfies Test[]

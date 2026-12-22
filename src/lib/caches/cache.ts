@@ -2,9 +2,6 @@ import path from 'node:path'
 
 import fs from '@magic/fs'
 
-import { ddlInitWatchdog } from '../svelte/compile/ddl.js'
-
-ddlInitWatchdog()
 import type {
   CompileCacheEntry,
   ImportCacheEntry,

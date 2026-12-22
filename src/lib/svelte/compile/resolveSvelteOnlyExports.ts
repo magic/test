@@ -20,7 +20,7 @@ import { getSvelteCompiler } from '../compiler-cache.js'
 import { hasSvelteRunes } from './astParse.js'
 import { parseFile, extractExports, extractImports } from './astParse.js'
 import { compileSvelteWithWrite } from './compileSvelteWithWrite.js'
-import { ddl, ddlInitWatchdog, ddlHold, ddlRelease } from './ddl.js'
+import { ddl, ddlHold, ddlRelease } from './ddl.js'
 import {
   extractNamedExportsRecursive,
   findSvelteFileForExport,
@@ -36,8 +36,6 @@ import { transformForNode } from './transformForNode.js'
 
 // Re-exported for import compatibility (tsLoader, readRecursive, tests)
 export { writeTempFile } from './tempFiles.js'
-
-ddlInitWatchdog()
 
 // Resolve $app/* imports to shim files
 const shimCache = new LRUCache<string | null>(50)
