@@ -43,6 +43,37 @@ const entryFor = (workerBundlePath) => {
 // its worker URL from `import.meta.url`, which is a file: URL there and bails
 // out to an empty string).
 let WORKER_BUNDLE_PATH = '';
+// Cross-module-copy registry (globalThis): dogfood runs load this module from
+// both dist and src (test files resolve '#lib/...' to src), and every copy's
+// shim workers must be reachable by the CLI's end-of-run teardown. A shim
+// worker is a ref'd NodeWorker: one that hangs (bundle stuck instead of
+// crashing) would hold the process until the CLI's exit backstop.
+const shimWorkerRegistryKey = '__magicTestShimWorkers';
+const getShimWorkerRegistry = () => {
+    const g = globalThis;
+    if (!(g[shimWorkerRegistryKey] instanceof Set)) {
+        g[shimWorkerRegistryKey] = new Set();
+    }
+    return g[shimWorkerRegistryKey];
+};
+/**
+ * Terminate every DOM-shim worker thread on this thread, regardless of which
+ * module copy spawned it. Called by the CLI once the run is over: tests are
+ * done with their shim workers, and a lingering (or hung) one keeps the
+ * event loop ref'd.
+ */
+export const teardownShimWorkers = () => {
+    const reg = getShimWorkerRegistry();
+    for (const worker of reg) {
+        try {
+            void worker.terminate().catch(() => undefined);
+        }
+        catch {
+            // already dead
+        }
+    }
+    reg.clear();
+};
 class WorkerShim {
     #w = null;
     #listeners = {
@@ -61,6 +92,8 @@ class WorkerShim {
             this.#w = new NodeWorker(entryFor(WORKER_BUNDLE_PATH), {
                 type: 'module',
             });
+            const w = this.#w;
+            getShimWorkerRegistry().add(w);
             this.#w.on('message', data => {
                 for (const cb of (this.#listeners.message ?? []).slice()) {
                     cb({ data });
@@ -74,6 +107,7 @@ class WorkerShim {
                 this.onerror?.({ error: err });
             });
             this.#w.on('exit', code => {
+                getShimWorkerRegistry().delete(w);
                 if (code && code !== 0) {
                     console.error('worker shim: worker thread exited', code);
                 }
