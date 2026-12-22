@@ -12,8 +12,8 @@
   <span class="data">{JSON.stringify(page.data)}</span>
   <span class="status">{page.status}</span>
   <span class="error">{page.error ? 'error' : 'ok'}</span>
-  <span class="navigating"
-    >{navigating ? 'nav' : 'still'}
+  <span class="navigating">
+    {navigating ? 'nav' : 'still'}
     <span class="updated-current">{updated.current}</span>
     <span class="params-exist">{paramsExist ? 'yes' : 'no'}</span>
     <span class="routeId-exist">{routeIdExist ? 'yes' : 'no'}</span>
