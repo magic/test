@@ -1,5 +1,10 @@
 ### Changelog
 
+#### 0.3.70
+
+- fix typescript code generators for 7
+- update dependencies (typescript 7!)
+
 #### 0.3.69
 
 - fix(compile): svelte-only package imports are kept, never stubbed. `processImports` replaced them with `const X = {}` — a workaround from before the loader could resolve svelte-only packages — so the compiled component held an empty object and every test rendering the imported component died inside the update flush (symptom: a component importing `svelte-easy-crop` entered edit mode with no crop UI and no Save/Cancel buttons, while every other interaction passed). The bare import now stays in the compiled output; the runtime loader resolves svelte-only packages through `compileSvelteFile` (the P1 mechanism). Cached stubbed artifacts cannot survive the upgrade: the manifest's pipeline stamp covers the changed compile stage
