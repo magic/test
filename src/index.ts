@@ -8,6 +8,7 @@ export { default as error } from '@magic/error'
 export { has } from './lib/has.js'
 
 export { run } from './run.js'
+export { teardownWorkers } from './lib/teardown.js'
 
 import { armDomLazy } from './lib/dom/index.js'
 

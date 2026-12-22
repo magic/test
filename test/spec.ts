@@ -71,6 +71,7 @@ const constants = [
 const spec = {
   // check if spec can handle functions instead of strings to allow more complicated tests
   run: lib.is.fn,
+  teardownWorkers: lib.is.fn,
   curry: 'fn',
   http: [
     'obj',

@@ -1355,6 +1355,7 @@ initMaplibre({
 - `initWebGL()` - patches `canvas.getContext('webgl2' | 'webgl')` to return a fake context: satisfies maplibre's capability probes, every other GL call is a no-op (Proxy). `createFakeWebGL2Context(canvas)` exposes the factory directly.
 - `initWorkerShim(workerBundlePath)` - installs a `globalThis.Worker` backed by `node:worker_threads`; every `new Worker(url)` runs `workerBundlePath` inside an emulated Web Worker scope (the worker entry is generated once per bundle in `os.tmpdir()`). No-op when a `Worker` global already exists.
 - `initMaplibre({ workerBundle })` - both of the above in one call; `workerBundle` is the absolute path to the project's maplibre-gl worker bundle, e.g. `require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs')`.
+- `teardownWorkers()` - terminates every helper worker thread the test machinery spawned (dts type-check, loader bridge, manifest writer, DOM shim workers). The `t` CLI calls it automatically once the run is over. If you drive `run()` programmatically, call it before deciding to exit: a worker's message channel keeps the event loop ref'd even after `worker.unref()` (Node cannot unref the implicit IPC port), so the process would otherwise linger for seconds after your last test.
 
 **WebGPU:**
 
