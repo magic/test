@@ -1,4 +1,28 @@
-import ts from 'typescript'
+import type {
+  Identifier,
+  ModuleBlock,
+  ModuleDeclaration,
+  ModifierLike,
+  Node,
+  NodeArray,
+  StringLiteral,
+  TypeParameterDeclaration,
+} from 'typescript/ast'
+
+import {
+  SyntaxKind,
+  isClassDeclaration,
+  isEnumDeclaration,
+  isExternalModule,
+  isFunctionDeclaration,
+  isInterfaceDeclaration,
+  isModuleDeclaration,
+  isPropertySignatureDeclaration,
+  isTypeAliasDeclaration,
+  isVariableDeclaration,
+  isVariableStatement,
+} from 'typescript/ast'
+import { getTsApi } from '../tsApi.js'
 
 /**
  * One line of the generated probe file. The probe is type-checked in memory;
@@ -60,208 +84,215 @@ export interface DtsAnalysis {
  * and are skipped.
  */
 export const analyzeDts = (source: string, fileName: string): DtsAnalysis => {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true)
-  const isModule = ts.isExternalModule(sf)
-  const symbols: DtsSymbol[] = []
-  const seen = new Set<string>()
+  const retained = getTsApi().createSourceFile(fileName, source, {})
+  try {
+    const sf = retained.sourceFile
+    const isModule = isExternalModule(sf)
+    const symbols: DtsSymbol[] = []
+    const seen = new Set<string>()
 
-  const add = (symbol: DtsSymbol): void => {
-    if (!seen.has(symbol.key)) {
-      seen.add(symbol.key)
-      symbols.push(symbol)
-    }
-  }
-
-  const isExported = (node: ts.Node): boolean =>
-    ((node as { modifiers?: readonly ts.ModifierLike[] }).modifiers ?? []).some(
-      m => m.kind === ts.SyntaxKind.ExportKeyword,
-    )
-
-  const getTypeParameterCount = (node: ts.Node): number | undefined => {
-    const tp = (node as { typeParameters?: ts.NodeArray<ts.TypeParameterDeclaration> })
-      .typeParameters
-    return tp?.length
-  }
-
-  /**
-   * Collect one named declaration (interface/type/class/enum/function/variable).
-   * `scope` is 'file' or the ambient module specifier it lives in.
-   */
-  const collectNamed = (node: ts.Node, scope: 'file' | string, label: string): void => {
-    const nameNode = (node as { name?: ts.Node }).name
-    if (!nameNode || nameNode.kind !== ts.SyntaxKind.Identifier) {
-      return
-    }
-    const name = (nameNode as ts.Identifier).text
-
-    // module files: only exported declarations are reachable from a probe
-    if (scope === 'file' && isModule && !isExported(node)) {
-      return
+    const add = (symbol: DtsSymbol): void => {
+      if (!seen.has(symbol.key)) {
+        seen.add(symbol.key)
+        symbols.push(symbol)
+      }
     }
 
-    const isValue =
-      ts.isFunctionDeclaration(node) ||
-      ts.isVariableDeclaration(node) ||
-      ts.isClassDeclaration(node)
+    const isExported = (node: Node): boolean =>
+      ((node as { modifiers?: readonly ModifierLike[] }).modifiers ?? []).some(
+        m => m.kind === SyntaxKind.ExportKeyword,
+      )
 
-    let lines: ProbeLine[]
-    if (scope === 'file' && !isModule) {
-      // ambient script file: names are global, the probe references them directly
-      lines = [{ kind: 'typeRef', alias: `p_${name}`, target: name, value: isValue, via: 'plain' }]
-    } else if (isValue) {
-      lines = [
-        { kind: 'importValue', name, from: scope },
-        { kind: 'typeRef', alias: `p_${name}`, target: name, value: true, via: 'plain' },
-      ]
-    } else {
-      lines = [
-        { kind: 'importType', name, from: scope },
-        { kind: 'typeRef', alias: `p_${name}`, target: name, value: false, via: 'plain' },
-      ]
+    const getTypeParameterCount = (node: Node): number | undefined => {
+      const tp = (node as { typeParameters?: NodeArray<TypeParameterDeclaration> }).typeParameters
+      return tp?.length
     }
 
-    // Capture generic arity so the probe can instantiate with `unknown` placeholders
-    const arity = getTypeParameterCount(node)
-    if (arity !== undefined) {
-      for (const line of lines) {
-        if (line.kind === 'typeRef') {
-          line.arity = arity
+    /**
+     * Collect one named declaration (interface/type/class/enum/function/variable).
+     * `scope` is 'file' or the ambient module specifier it lives in.
+     */
+    const collectNamed = (node: Node, scope: 'file' | string, label: string): void => {
+      const nameNode = (node as { name?: Node }).name
+      if (!nameNode || nameNode.kind !== SyntaxKind.Identifier) {
+        return
+      }
+      const name = (nameNode as Identifier).text
+
+      // module files: only exported declarations are reachable from a probe
+      if (scope === 'file' && isModule && !isExported(node)) {
+        return
+      }
+
+      const isValue =
+        isFunctionDeclaration(node) || isVariableDeclaration(node) || isClassDeclaration(node)
+
+      let lines: ProbeLine[]
+      if (scope === 'file' && !isModule) {
+        // ambient script file: names are global, the probe references them directly
+        lines = [
+          { kind: 'typeRef', alias: `p_${name}`, target: name, value: isValue, via: 'plain' },
+        ]
+      } else if (isValue) {
+        lines = [
+          { kind: 'importValue', name, from: scope },
+          { kind: 'typeRef', alias: `p_${name}`, target: name, value: true, via: 'plain' },
+        ]
+      } else {
+        lines = [
+          { kind: 'importType', name, from: scope },
+          { kind: 'typeRef', alias: `p_${name}`, target: name, value: false, via: 'plain' },
+        ]
+      }
+
+      // Capture generic arity so the probe can instantiate with `unknown` placeholders
+      const arity = getTypeParameterCount(node)
+      if (arity !== undefined) {
+        for (const line of lines) {
+          if (line.kind === 'typeRef') {
+            line.arity = arity
+          }
+        }
+      }
+
+      add({
+        key: scope === 'file' ? `${label}:${name}` : `${label}:${scope}#${name}`,
+        displayName: scope === 'file' ? `${label} ${name}` : `${label} ${scope}#${name}`,
+        info:
+          scope === 'file'
+            ? `${label} ${name} is declared and usable`
+            : `${name} is exported by ambient module "${scope}"`,
+        lines,
+      })
+    }
+
+    /** Collect the exports of an ambient module declaration. */
+    const collectModuleBody = (mod: ModuleDeclaration): void => {
+      const nameNode = mod.name
+      if (nameNode.kind !== SyntaxKind.StringLiteral) {
+        return
+      }
+      const moduleName = (nameNode as StringLiteral).text
+      const body = mod.body as ModuleBlock | undefined
+
+      if (!body || body.statements.length === 0) {
+        // shorthand ambient module (`declare module "x";`) - just verify it resolves
+        add({
+          key: `module:${moduleName}`,
+          displayName: `module ${moduleName}`,
+          info: `ambient module "${moduleName}" is declared`,
+          lines: [{ kind: 'sideEffectImport', from: moduleName }],
+        })
+        return
+      }
+
+      for (const stmt of body.statements) {
+        if (!isExported(stmt)) {
+          continue
+        }
+        if (
+          isInterfaceDeclaration(stmt) ||
+          isTypeAliasDeclaration(stmt) ||
+          isEnumDeclaration(stmt)
+        ) {
+          collectNamed(stmt, moduleName, 'type')
+        } else if (isClassDeclaration(stmt)) {
+          collectNamed(stmt, moduleName, 'class')
+        } else if (isFunctionDeclaration(stmt)) {
+          collectNamed(stmt, moduleName, 'function')
+        } else if (isVariableStatement(stmt)) {
+          for (const decl of stmt.declarationList.declarations) {
+            collectNamed(decl, moduleName, 'value')
+          }
         }
       }
     }
 
-    add({
-      key: scope === 'file' ? `${label}:${name}` : `${label}:${scope}#${name}`,
-      displayName: scope === 'file' ? `${label} ${name}` : `${label} ${scope}#${name}`,
-      info:
-        scope === 'file'
-          ? `${label} ${name} is declared and usable`
-          : `${name} is exported by ambient module "${scope}"`,
-      lines,
-    })
-  }
-
-  /** Collect the exports of an ambient module declaration. */
-  const collectModuleBody = (mod: ts.ModuleDeclaration): void => {
-    const nameNode = mod.name
-    if (nameNode.kind !== ts.SyntaxKind.StringLiteral) {
-      return
+    /** Collect globals from `declare global { ... }`. */
+    const collectGlobal = (mod: ModuleDeclaration): void => {
+      const body = mod.body as ModuleBlock | undefined
+      if (!body) {
+        return
+      }
+      for (const stmt of body.statements) {
+        if (isVariableStatement(stmt)) {
+          for (const decl of stmt.declarationList.declarations) {
+            if (decl.name.kind !== SyntaxKind.Identifier) {
+              continue
+            }
+            const name = (decl.name as Identifier).text
+            add({
+              key: `global:${name}`,
+              displayName: `global ${name}`,
+              info: `global variable "${name}" is declared`,
+              lines: [
+                { kind: 'typeRef', alias: `p_${name}`, target: name, value: true, via: 'plain' },
+              ],
+            })
+          }
+        } else if (
+          isInterfaceDeclaration(stmt) &&
+          (stmt.name as Identifier).text === 'GlobalThis'
+        ) {
+          for (const member of stmt.members) {
+            if (
+              !isPropertySignatureDeclaration(member) ||
+              member.name.kind !== SyntaxKind.Identifier
+            ) {
+              continue
+            }
+            const name = (member.name as Identifier).text
+            add({
+              key: `global:${name}`,
+              displayName: `globalThis.${name}`,
+              info: `globalThis property "${name}" is declared`,
+              lines: [
+                {
+                  kind: 'typeRef',
+                  alias: `p_${name}`,
+                  target: name,
+                  value: false,
+                  via: 'globalThis',
+                },
+              ],
+            })
+          }
+        }
+      }
     }
-    const moduleName = (nameNode as ts.StringLiteral).text
-    const body = mod.body as ts.ModuleBlock | undefined
 
-    if (!body || body.statements.length === 0) {
-      // shorthand ambient module (`declare module "x";`) - just verify it resolves
-      add({
-        key: `module:${moduleName}`,
-        displayName: `module ${moduleName}`,
-        info: `ambient module "${moduleName}" is declared`,
-        lines: [{ kind: 'sideEffectImport', from: moduleName }],
-      })
-      return
-    }
-
-    for (const stmt of body.statements) {
-      if (!isExported(stmt)) {
+    for (const stmt of sf.statements) {
+      if (isModuleDeclaration(stmt)) {
+        const isGlobal =
+          stmt.name.kind === SyntaxKind.Identifier && (stmt.name as Identifier).text === 'global'
+        if (isGlobal) {
+          collectGlobal(stmt)
+        } else {
+          collectModuleBody(stmt)
+        }
         continue
       }
-      if (
-        ts.isInterfaceDeclaration(stmt) ||
-        ts.isTypeAliasDeclaration(stmt) ||
-        ts.isEnumDeclaration(stmt)
-      ) {
-        collectNamed(stmt, moduleName, 'type')
-      } else if (ts.isClassDeclaration(stmt)) {
-        collectNamed(stmt, moduleName, 'class')
-      } else if (ts.isFunctionDeclaration(stmt)) {
-        collectNamed(stmt, moduleName, 'function')
-      } else if (ts.isVariableStatement(stmt)) {
+
+      if (isInterfaceDeclaration(stmt)) {
+        collectNamed(stmt, 'file', 'interface')
+      } else if (isTypeAliasDeclaration(stmt)) {
+        collectNamed(stmt, 'file', 'type')
+      } else if (isClassDeclaration(stmt)) {
+        collectNamed(stmt, 'file', 'class')
+      } else if (isEnumDeclaration(stmt)) {
+        collectNamed(stmt, 'file', 'enum')
+      } else if (isFunctionDeclaration(stmt)) {
+        collectNamed(stmt, 'file', 'function')
+      } else if (isVariableStatement(stmt)) {
         for (const decl of stmt.declarationList.declarations) {
-          collectNamed(decl, moduleName, 'value')
+          collectNamed(decl, 'file', 'value')
         }
       }
     }
+
+    return { isModule, symbols }
+  } finally {
+    // Release the remote source-file lease - the analysis above is done with it.
+    retained.dispose()
   }
-
-  /** Collect globals from `declare global { ... }`. */
-  const collectGlobal = (mod: ts.ModuleDeclaration): void => {
-    const body = mod.body as ts.ModuleBlock | undefined
-    if (!body) {
-      return
-    }
-    for (const stmt of body.statements) {
-      if (ts.isVariableStatement(stmt)) {
-        for (const decl of stmt.declarationList.declarations) {
-          if (decl.name.kind !== ts.SyntaxKind.Identifier) {
-            continue
-          }
-          const name = (decl.name as ts.Identifier).text
-          add({
-            key: `global:${name}`,
-            displayName: `global ${name}`,
-            info: `global variable "${name}" is declared`,
-            lines: [
-              { kind: 'typeRef', alias: `p_${name}`, target: name, value: true, via: 'plain' },
-            ],
-          })
-        }
-      } else if (
-        ts.isInterfaceDeclaration(stmt) &&
-        (stmt.name as ts.Identifier).text === 'GlobalThis'
-      ) {
-        for (const member of stmt.members) {
-          if (!ts.isPropertySignature(member) || member.name.kind !== ts.SyntaxKind.Identifier) {
-            continue
-          }
-          const name = (member.name as ts.Identifier).text
-          add({
-            key: `global:${name}`,
-            displayName: `globalThis.${name}`,
-            info: `globalThis property "${name}" is declared`,
-            lines: [
-              {
-                kind: 'typeRef',
-                alias: `p_${name}`,
-                target: name,
-                value: false,
-                via: 'globalThis',
-              },
-            ],
-          })
-        }
-      }
-    }
-  }
-
-  for (const stmt of sf.statements) {
-    if (ts.isModuleDeclaration(stmt)) {
-      const isGlobal =
-        stmt.name.kind === ts.SyntaxKind.Identifier &&
-        (stmt.name as ts.Identifier).text === 'global'
-      if (isGlobal) {
-        collectGlobal(stmt)
-      } else {
-        collectModuleBody(stmt)
-      }
-      continue
-    }
-
-    if (ts.isInterfaceDeclaration(stmt)) {
-      collectNamed(stmt, 'file', 'interface')
-    } else if (ts.isTypeAliasDeclaration(stmt)) {
-      collectNamed(stmt, 'file', 'type')
-    } else if (ts.isClassDeclaration(stmt)) {
-      collectNamed(stmt, 'file', 'class')
-    } else if (ts.isEnumDeclaration(stmt)) {
-      collectNamed(stmt, 'file', 'enum')
-    } else if (ts.isFunctionDeclaration(stmt)) {
-      collectNamed(stmt, 'file', 'function')
-    } else if (ts.isVariableStatement(stmt)) {
-      for (const decl of stmt.declarationList.declarations) {
-        collectNamed(decl, 'file', 'value')
-      }
-    }
-  }
-
-  return { isModule, symbols }
 }

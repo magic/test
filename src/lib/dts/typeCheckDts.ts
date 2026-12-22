@@ -1,3 +1,4 @@
+import type { Diagnostic, RawCompilerOptions } from 'typescript/sync'
 import type { DtsAnalysis, DtsSymbol, ProbeLine } from './analyzeDts.js'
 
 import { statSync } from 'node:fs'
@@ -7,12 +8,20 @@ import { Worker } from 'node:worker_threads'
 import fs from '@magic/fs'
 import is from '@magic/types'
 
-import ts from 'typescript'
+import { createFileSystemLayer } from 'typescript/fs'
+import {
+  ModuleKind,
+  ModuleResolutionKind,
+  ScriptTarget,
+  flattenDiagnosticMessage,
+} from 'typescript/sync'
+import { getTsApi } from '../tsApi.js'
 import { analyzeDts } from './analyzeDts.js'
 
 /**
  * Virtual file name (relative to the .d.ts directory) of the probe source.
- * It never exists on disk - it is supplied by a custom compiler host.
+ * It never exists on disk - it is supplied through the snapshot's filesystem
+ * layer (see checkDtsFileImpl).
  */
 export const PROBE_FILE_NAME = '__dts_probe__.ts'
 
@@ -50,14 +59,14 @@ export interface DtsCheckResult {
   analysis: DtsAnalysis
 }
 
-const compilerOptions: ts.CompilerOptions = {
+const compilerOptions: RawCompilerOptions = {
   noEmit: true,
   strict: true,
   // skipLibCheck would also skip OUR target .d.ts file - keep checking on
   skipLibCheck: false,
-  target: ts.ScriptTarget.ES2022,
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  target: ScriptTarget.ES2022,
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
 }
 
 // Cache of the project's tsconfig (its compilerOptions.types + its path).
@@ -94,10 +103,11 @@ const loadTsconfig = (root: string): { types: string[]; configPath: string } | n
       return tsconfigCache.config
     }
 
+    const api = getTsApi()
     let config: { types: string[]; configPath: string } | null = null
-    const result = ts.readConfigFile(tsconfigPath, ts.sys.readFile)
+    const result = api.readConfigFile(tsconfigPath)
     if (!result.error && result.config) {
-      const parsed = ts.parseJsonConfigFileContent(result.config, ts.sys, root)
+      const parsed = api.parseJsonConfigFileContent(result.config, { configDirectory: root })
       config = {
         types: is.array(parsed.options.types) ? [...parsed.options.types] : [],
         configPath: tsconfigPath,
@@ -196,11 +206,11 @@ export const buildProbe = (analysis: DtsAnalysis, file: string): BuiltProbe => {
   return { text: lines.join('\n') + '\n', lineOwners }
 }
 
-const formatDiagnostic = (d: ts.Diagnostic, root: string): FormattedError => {
-  const message = ts.flattenDiagnosticMessageText(d.messageText, ' ')
-  if (d.file && d.start !== undefined) {
-    const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
-    const rel = path.relative(root, d.file.fileName).split(path.sep).join('/')
+const formatDiagnostic = (d: Diagnostic, root: string): FormattedError => {
+  const message = flattenDiagnosticMessage(d, ' ')
+  if (d.fileName && d.startPosition) {
+    const { line, character } = d.startPosition
+    const rel = path.relative(root, d.fileName).split(path.sep).join('/')
     return {
       line: `${rel}(${line + 1},${character + 1}): error TS${d.code}: ${message}`,
       code: d.code,
@@ -235,7 +245,7 @@ export const checkDtsFileImpl = async (file: string, root: string): Promise<DtsC
   const probePath = path.join(path.dirname(file), PROBE_FILE_NAME)
 
   const projectTsconfig = loadTsconfig(root)
-  const options: ts.CompilerOptions = {
+  const options: RawCompilerOptions = {
     ...compilerOptions,
     // Include the project's @types/* packages (tsconfig.json
     // compilerOptions.types) so the check matches the project's own type
@@ -246,80 +256,63 @@ export const checkDtsFileImpl = async (file: string, root: string): Promise<DtsC
     ...(projectTsconfig ? { configFilePath: projectTsconfig.configPath } : {}),
   }
 
-  const host = ts.createCompilerHost(options)
-  const origGetSourceFile = host.getSourceFile.bind(host)
-  const origFileExists = host.fileExists.bind(host)
-  const origReadFile = host.readFile.bind(host)
+  // The probe file never exists on disk: it is overlaid through a filesystem
+  // layer on the snapshot, and the program is created inside that snapshot.
+  const snapshot = getTsApi().createSnapshot({
+    fileSystem: createFileSystemLayer([[probePath, probe.text]]),
+    createPrograms: [{ rootFiles: [file, probePath], compilerOptions: options }],
+  })
 
-  host.fileExists = (f: string): boolean => (f === probePath ? true : origFileExists(f))
-  host.readFile = (f: string): string | undefined =>
-    f === probePath ? probe.text : origReadFile(f)
-  host.getSourceFile = (
-    f: string,
-    languageVersionOrOptions: ts.ScriptTarget | ts.CreateSourceFileOptions,
-    onError?: (message: string) => void,
-    shouldCreateNewSourceFile?: boolean,
-  ): ts.SourceFile | undefined =>
-    f === probePath
-      ? ts.createSourceFile(
-          f,
-          probe.text,
-          is.number(languageVersionOrOptions)
-            ? languageVersionOrOptions
-            : (languageVersionOrOptions.languageVersion ?? ts.ScriptTarget.ES2022),
-          shouldCreateNewSourceFile ?? true,
-        )
-      : origGetSourceFile(f, languageVersionOrOptions, onError, shouldCreateNewSourceFile)
+  try {
+    const program = snapshot.operation.createdPrograms?.[0]
+    if (!program) {
+      throw new Error(`dts type-check: no program created for ${file}`)
+    }
 
-  const program = ts.createProgram([file, probePath], options, host)
-  const dtsSF = program.getSourceFile(file)
-  const probeSF = program.getSourceFile(probePath)
-
-  const fileErrors: FormattedError[] = []
-  if (dtsSF) {
+    const fileErrors: FormattedError[] = []
     for (const d of [
-      ...program.getSyntacticDiagnostics(dtsSF),
-      ...program.getSemanticDiagnostics(dtsSF),
+      ...program.getSyntacticDiagnostics(file),
+      ...program.getSemanticDiagnostics(file),
     ]) {
       fileErrors.push(formatDiagnostic(d, root))
     }
-  }
 
-  const errorsBySymbol = new Map<string, FormattedError[]>()
-  if (probeSF) {
-    for (const d of program.getSemanticDiagnostics(probeSF)) {
+    const errorsBySymbol = new Map<string, FormattedError[]>()
+    for (const d of program.getSemanticDiagnostics(probePath)) {
       // diagnostics may point at the .d.ts itself (e.g. from the import) -
       // those are already reported by the file check; only probe-local
       // diagnostics are attributed to symbols
-      if (d.file !== probeSF) {
+      if (d.fileName !== probePath) {
         continue
       }
-      const { line } = ts.getLineAndCharacterOfPosition(probeSF, d.start ?? 0)
+      const line = d.startPosition?.line ?? 0
       const owner = probe.lineOwners.get(line)
       if (!owner) {
         continue
       }
       errorsBySymbol.set(owner, [...(errorsBySymbol.get(owner) ?? []), formatDiagnostic(d, root)])
     }
-  }
 
-  const symbols: SymbolResult[] = analysis.symbols.map(symbol => {
-    const errors = errorsBySymbol.get(symbol.key) ?? []
-    // An inert ambient-module augmentation (module file + unresolvable target
-    // whose only errors are TS2307) is a valid fallback declaration, not a
-    // failure - the real dependency is simply not installed.
-    const inert =
-      errors.length > 0 && isOnlyModuleNotFound(errors) && isInertAugmentation(analysis, symbol)
-    return { symbol, pass: errors.length === 0 || inert, errors }
-  })
+    const symbols: SymbolResult[] = analysis.symbols.map(symbol => {
+      const errors = errorsBySymbol.get(symbol.key) ?? []
+      // An inert ambient-module augmentation (module file + unresolvable target
+      // whose only errors are TS2307) is a valid fallback declaration, not a
+      // failure - the real dependency is simply not installed.
+      const inert =
+        errors.length > 0 && isOnlyModuleNotFound(errors) && isInertAugmentation(analysis, symbol)
+      return { symbol, pass: errors.length === 0 || inert, errors }
+    })
 
-  return {
-    file,
-    relFile: path.relative(root, file).split(path.sep).join('/'),
-    filePass: fileErrors.length === 0,
-    fileErrors,
-    symbols,
-    analysis,
+    return {
+      file,
+      relFile: path.relative(root, file).split(path.sep).join('/'),
+      filePass: fileErrors.length === 0,
+      fileErrors,
+      symbols,
+      analysis,
+    }
+  } finally {
+    snapshot.dispose()
   }
 }
 
@@ -345,7 +338,7 @@ const cache = new Map<
 
 /**
  * The check runs in a dedicated worker thread. The TypeScript program build
- * (ts.createProgram + diagnostics) is synchronous and takes seconds — it
+ * (snapshot creation + diagnostics) is synchronous and takes seconds — it
  * parses the lib chain and every @types package in-program — and on the
  * caller's thread it starves timers, signal dispatch and all other I/O for
  * the duration: run-level stall watchdogs fire seconds late, and any test
