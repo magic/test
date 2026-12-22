@@ -1,6 +1,6 @@
 {
   "name": "@magic/test",
-  "version": "0.3.69",
+  "version": "0.3.70",
   "description": "simple yet powerful unit testing library",
   "homepage": "https://magic.github.io/test",
   "bugs": {
