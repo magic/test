@@ -692,6 +692,9 @@ export default version(lib, spec)
     ),
     li('Forms: FormData, File, FileList, Blob'),
     li('Networking: URL, URLSearchParams, XMLHttpRequest, fetch, WebSocket'),
+    li(
+      "Messaging: MessageChannel, MessagePort — the polyfilled MessagePort has no Node-style unref(); an open, ref'd port keeps the runner's event loop alive, so unref or close ports by the end of a test",
+    ),
     li('Storage: Storage, sessionStorage, localStorage'),
     li('Observers: MutationObserver, IntersectionObserver, ResizeObserver'),
     li('File APIs: FileReader, AbortController, AbortSignal'),

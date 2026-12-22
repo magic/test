@@ -1,6 +1,64 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.71'),
+  ul([
+    li(
+      "test(dom): the MessageChannel globals suite works with ports that lack unref() - the DOM environment exposes happy-dom's MessagePort polyfill, which has no Node unref() (and the DOM lib type used in tests doesn't declare it either), while the suite called port.unref() directly; unref now runs through an optional call, so the suite's event-loop-free-exit guarantee holds for Node's ports and the polyfill's alike",
+    ),
+  ]),
+
+  h2({}, '0.3.70'),
+  ul([
+    li('fix: typescript code generators fixed for 7'),
+    li('update dependencies (typescript 7!)'),
+  ]),
+
+  h2({}, '0.3.69'),
+  ul([
+    li(
+      'fix(compile): svelte-only package imports are kept, never stubbed - processImports replaced them with const X = {}, a workaround from before the loader could resolve svelte-only packages, so the compiled component held an empty object and every test rendering the imported component died inside the update flush; the bare import now stays in the compiled output and the runtime loader resolves svelte-only packages through compileSvelteFile (the P1 mechanism); cached stubbed artifacts cannot survive the upgrade: the manifest pipeline stamp covers the changed compile stage',
+    ),
+    li(
+      "fix(bin): a package svelte-condition target that is plain JS/TS is loaded natively instead of compiled as a Svelte component - packages pointing the svelte condition at a JS barrel (the svelte-easy-crop shape) were fed to the Svelte compiler, which treated the barrel's source code as template text; only raw .svelte targets need precompiling, JS/TS entries are now returned as file URLs and their inner .svelte imports go through the existing resolve+load hooks; applies to both the scoped and unscoped svelte-only blocks",
+    ),
+    li(
+      'test(svelte): regression coverage for svelte-only package imports - unscoped, scoped, and JS-barrel (svelte-easy-crop) shapes mount and render the dependency through a consumer component, plus a compile-level assertion pinning that the bare import survives and is never stubbed',
+    ),
+  ]),
+
+  h2({}, '0.3.68'),
+  ul([
+    li(
+      "feat(svelte): component: fields and mount() accept bare package specifiers - component: 'svelte-easy-crop' (or '@scope/ui/Button') previously died with Svelte component not found; only paths and #-import-map specifiers resolved; bare specifiers now resolve through the package's svelte export condition via the collector's own resolver, so packaged components - including svelte-only packages and subpath exports - mount exactly like source components, and the prewarm warms their compile graph too; path-shaped specifiers keep their path semantics",
+    ),
+    li(
+      'fix(cache): the compile-cache manifest lock no longer loses updates under load - the age-based steal (lock older than 10s = pathological stall) could fire against a LIVE holder whose RMW continuation was merely starved of event-loop time; the stealer commits, the stalled holder resumes and writes its stale read over the stealer commit - a just-recorded entry missing on the very next lookup; four layers now: holders heartbeat the lock while their RMW runs, the RMW re-reads and re-applies if the manifest changed underneath it, a write fence verifies lock ownership immediately before writing and REDOES the mutation under a fresh lock instead of clobbering, and lock release retries instead of orphaning the record on a transient failure',
+    ),
+    li(
+      "fix(dts): the .d.ts check worker's bootstrap survives transient loader failures - the eval-worker bootstrap (register(loader) + import(entry)) was fire-and-forget, any hiccup became an unhandled rejection, killed the thread with exit code 1, and took EVERY pending type-check down with it; the bootstrap now awaits the registration, retries the whole sequence once after a short pause, and only then exits non-zero - which the parent turns into a descriptive rejection",
+    ),
+    li(
+      'feat(dom): the DOM environment is built eagerly by default - at runner/worker start, before the first test module is imported; File/Blob/FormData/URL are Node-owned keys that cannot carry lazy getters, so under the lazy default a new File(...) constructed before the first DOM access produced a File from a different realm than happy-dom FileReader expects - a deterministic "parameter 1 is not of type Blob" failure in single-file runs; MAGIC_TEST_LAZY_DOM=1 restores the deferred build (plain non-DOM suites then pay no DOM cost); MAGIC_TEST_EAGER_DOM=1 is accepted as a no-op; prewarm workers stay lazy by construction',
+    ),
+    li(
+      "fix(dom): the Image polyfill notifies addEventListener listeners and fires error on decode failure - it stubbed addEventListener/dispatchEvent to no-ops on the SHARED HTMLImageElement.prototype, so every <img> in the DOM lost event handling, and the polyfill's own load notification only ever reached the onload property handler, so every img.addEventListener('load', ...) flow in component code was untestable; decode failures dispatched load instead of error; the overrides now live on a per-window intermediate prototype, addEventListener/removeEventListener track per-instance listeners that fire alongside the onload/onerror handlers, the native dispatch happy-dom raises inside the src setter is suppressed, and window.Image === globalThis.Image",
+    ),
+    li(
+      'feat(loader): unscoped packages that export ONLY the svelte condition (the whole unscoped Svelte-library ecosystem) resolve through the svelte compile path instead of dying with ERR_PACKAGE_PATH_NOT_EXPORTED - Node does not know the svelte condition, and a global --conditions=svelte breaks svelte itself; the loader now mirrors its scoped-package handling for unscoped bare specifiers, gated on the absence of every server-safe condition (import/browser/default/node/require) so server-safe packages keep normal resolution; the per-package answer is cached for the run',
+    ),
+    li(
+      'fix(coverage): compiled .svelte components report real source lines - the compiler source map describes the generated code, but processImports (import rewriting) and transformForNode (_unknown_ renames) shift every offset after them before the file is written, so coverage remapped through the stale map landed past the end of the source file; both rewrites now report their edits and adjustSourceMap translates every mapping generated position through them; when a script executed content provably differs from the file on disk and no map bridges them, the report marks the uncovered-line list with a ? instead of presenting generated-code coordinates as source lines',
+    ),
+    li(
+      'fix(prewarm): the prewarm worker registers the Svelte/TS loader itself - module.register is per-thread, so the main process registration never reached it, every .svelte prewarm import died with Unknown file extension ".svelte" under MAGIC_TEST_VERBOSE_ERRORS, and the prewarm silently warmed nothing',
+    ),
+    li(
+      "fix(isolation): snapshots no longer corrupt function-bearing globals - deepClone drops functions (they cannot cross the postMessage boundary), so a global whose graph contains methods was restored into isolated workers as a method-less shell (d.createBuffer is not a function for every later user); such globals are now stored as a marker (the property counts as seen, so restore never deletes the worker's live value) and never installed; the fake-WebGPU slot joins the explicit skip list alongside the shared window and the timer state",
+    ),
+    li('update dependencies'),
+  ]),
+
   h2({}, '0.3.67'),
   ul([
     li(
