@@ -11,22 +11,25 @@ import { CACHE_DIR } from '#src/constants.js'
 // execution (no shared mutable state between tests).
 const makeRoot = (name: string) => path.join(CACHE_DIR, 'viteConfig', 'loadViteAliases', name)
 
+// Each test drops ONLY its own root's cache entries (scoped deletes) instead
+// of cache.clear(): sibling suites run concurrently on the main thread and
+// share this module graph — a blanket clear wipes THEIR entries too (e.g.
+// the parseTsConfig suite's tsconfig cache mid-test).
+const dropRootCaches = (root: string) => {
+  aliasCache.delete(root + ':vite')
+  aliasCache.delete(root + ':tsconfig')
+  configCache.delete(root + ':vite-full')
+}
+
 export default {
-  beforeAll: async () => {
-    await aliasCache.clear()
-    await configCache.clear()
-  },
   afterAll: async () => {
     await fs.rmrf(path.join(CACHE_DIR, 'viteConfig', 'loadViteAliases'))
-    await aliasCache.clear()
-    await configCache.clear()
   },
   tests: [
     {
       fn: async () => {
-        await aliasCache.clear()
-        await configCache.clear()
         const root = makeRoot('no-config')
+        dropRootCaches(root)
         await fs.mkdirp(root)
         const result = await loadViteAliases(root)
         return result
@@ -36,9 +39,8 @@ export default {
     },
     {
       fn: async () => {
-        await aliasCache.clear()
-        await configCache.clear()
         const root = makeRoot('valid-config')
+        dropRootCaches(root)
         await fs.mkdirp(root)
         await fs.writeFile(
           path.join(root, 'vite.config.js'),
@@ -56,9 +58,8 @@ export default {
     },
     {
       fn: async () => {
-        await aliasCache.clear()
-        await configCache.clear()
         const root = makeRoot('broken-config')
+        dropRootCaches(root)
         await fs.mkdirp(root)
         await fs.writeFile(path.join(root, 'vite.config.js'), `invalid syntax`)
 
@@ -72,9 +73,8 @@ export default {
     },
     {
       fn: async () => {
-        await aliasCache.clear()
-        await configCache.clear()
         const root = makeRoot('cached')
+        dropRootCaches(root)
         await fs.mkdirp(root)
         const configPath = path.join(root, 'vite.config.js')
 

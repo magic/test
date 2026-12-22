@@ -114,16 +114,25 @@ export default [
   {
     fn: async () =>
       withDefDir({ 'test/defines.mjs': `export default {` }, async dir => {
-        const originalWarn = console.warn
+        // Chain + conditional restore — see the note in
+        // test/lib/svelte/viteConfig/parseTsConfig.ts: sibling suites swap
+        // console.warn concurrently on this shared thread; a plain
+        // save/restore pair clobbers their wrap (observed flake vs the
+        // parseTsConfig suite).
+        const prev = console.warn
         let warned = false
-        console.warn = (() => {
+        const wrap = ((...args: unknown[]) => {
           warned = true
+          ;(prev as ((...a: unknown[]) => void) | undefined)?.apply(console, args)
         }) as typeof console.warn
+        console.warn = wrap
         try {
           const result = await loadTestDefines(dir)
           return { result, warned }
         } finally {
-          console.warn = originalWarn
+          if (console.warn === wrap) {
+            console.warn = prev
+          }
         }
       }),
     expect: (v: { result: unknown; warned: boolean }) =>

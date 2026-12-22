@@ -55,6 +55,21 @@ const tryCatchRm = async (file: string) => {
   }
 }
 
+// Drop ONLY this suite's cache entries (the project root's alias/config
+// state). A blanket cache.clear() would also wipe entries of sibling suites
+// running concurrently on the main thread (all suites share one module
+// graph) — e.g. the viteConfig/parseTsConfig suite's tsconfig cache between
+// its two parse calls, making its same-reference assertion flake. The
+// entries are mtime/size-validated on every read anyway, so dropping the
+// project root's entries is exactly what the written/removed vite.config.js
+// already implies for every consumer.
+const dropRootCaches = () => {
+  const root = process.cwd()
+  aliasCache.delete(root + ':vite')
+  aliasCache.delete(root + ':tsconfig')
+  configCache.delete(root + ':vite-full')
+}
+
 export default {
   beforeAll: async () => {
     await fs.mkdirp(TEST_ALIAS_DIR)
@@ -65,8 +80,7 @@ export default {
     await fs.writeFile(TEST_COMPONENT_FILE, TEST_COMPONENT_CONTENT)
     await fs.writeFile('vite.config.js', VITE_CONFIG)
 
-    configCache.clear()
-    aliasCache.clear()
+    dropRootCaches()
 
     return async () => {
       await Promise.all([
@@ -76,8 +90,7 @@ export default {
         tryCatchRm(TEST_COMPONENT_FILE),
       ])
 
-      configCache.clear()
-      aliasCache.clear()
+      dropRootCaches()
     }
   },
   tests: [

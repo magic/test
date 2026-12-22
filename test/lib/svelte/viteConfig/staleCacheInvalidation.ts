@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fs } from '@magic/fs'
 
 import { has } from '#lib/has.js'
-import { configCache, aliasCache } from '#lib/svelte/viteConfig/cache.js'
+import { defineCache, configCache, aliasCache } from '#lib/svelte/viteConfig/cache.js'
 import { loadViteAliases } from '#lib/svelte/viteConfig/loadViteAliases.js'
 import { loadViteConfig } from '#lib/svelte/viteConfig/loadViteConfig.js'
 import { CACHE_DIR } from '#src/constants.js'
@@ -25,24 +25,30 @@ const configIn = (root: string) => path.join(root, 'vite.config.js')
 // Small delay so consecutive writes get distinct mtimes (fs tick granularity)
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+// Drop ONLY this suite's fixture-root cache entries. A blanket
+// cache.clear() would also wipe entries of sibling suites running
+// concurrently on the main thread (shared module graph) — e.g. the
+// parseTsConfig suite's tsconfig cache mid-test.
+const dropRootCaches = (root: string) => {
+  aliasCache.delete(root + ':vite')
+  aliasCache.delete(root + ':tsconfig')
+  configCache.delete(root + ':vite-full')
+  defineCache.delete(root + ':vite-define')
+}
+
 export default {
   beforeAll: async () => {
-    await configCache.clear()
-    await aliasCache.clear()
     await fs.mkdirp(BASE)
   },
   afterAll: async () => {
     await fs.rmrf(BASE)
-    await configCache.clear()
-    await aliasCache.clear()
   },
   tests: [
     {
       fn: async () => {
         const root = makeRoot('negative')
         await fs.mkdirp(root)
-        await configCache.clear()
-        await aliasCache.clear()
+        dropRootCaches(root)
 
         // Negative lookup, then a config appears — the stale "no aliases"
         // state must be invalidated.
@@ -62,8 +68,7 @@ export default {
       fn: async () => {
         const root = makeRoot('positive-change')
         await fs.mkdirp(root)
-        await configCache.clear()
-        await aliasCache.clear()
+        dropRootCaches(root)
         await fs.writeFile(
           configIn(root),
           `export default { resolve: { alias: { find: '$sc', replacement: '/a' } } }`,
@@ -87,8 +92,7 @@ export default {
       fn: async () => {
         const root = makeRoot('positive-delete')
         await fs.mkdirp(root)
-        await configCache.clear()
-        await aliasCache.clear()
+        dropRootCaches(root)
         await fs.writeFile(
           configIn(root),
           `export default { resolve: { alias: { find: '$sc', replacement: '/a' } } }`,
@@ -115,8 +119,7 @@ export default {
       fn: async () => {
         const root = makeRoot('load-config-change')
         await fs.mkdirp(root)
-        await configCache.clear()
-        await aliasCache.clear()
+        dropRootCaches(root)
         await fs.writeFile(configIn(root), `export default { define: { MODE: '"one"' } }`)
         const first = (await loadViteConfig(root)).define
 

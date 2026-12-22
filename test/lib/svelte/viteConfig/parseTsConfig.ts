@@ -179,16 +179,28 @@ export default [
   {
     fn: async () =>
       withDir({ 'tsconfig.json': `{"compilerOptions": {"paths": ` }, async dir => {
-        const originalWarn = console.warn
+        // Sibling suites swap console.warn CONCURRENTLY on this shared
+        // thread (all suites run in parallel on the main thread). Chain to
+        // the previous warn and restore conditionally (only when our wrap
+        // is still on top): a plain save/restore pair clobbers a sibling's
+        // wrap installed after ours, and warnings get lost or crossed
+        // (observed flake vs loadTestDefines). Chaining keeps every active
+        // capture intact regardless of swap order; foreign messages in the
+        // capture are tolerated (the assertion uses includes()).
+        const prev = console.warn
         let warned = ''
-        console.warn = ((m: unknown) => {
-          warned += String(m)
+        const wrap = ((...args: unknown[]) => {
+          warned += args.map(String).join(' ')
+          ;(prev as ((...a: unknown[]) => void) | undefined)?.apply(console, args)
         }) as typeof console.warn
+        console.warn = wrap
         try {
           const result = await parseTsConfig(dir)
           return { result, warned }
         } finally {
-          console.warn = originalWarn
+          if (console.warn === wrap) {
+            console.warn = prev
+          }
         }
       }),
     expect: (v: { result: unknown; warned: string }) =>
