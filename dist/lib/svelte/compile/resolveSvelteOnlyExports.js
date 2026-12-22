@@ -16,7 +16,7 @@ import { getSvelteCompiler } from '../compiler-cache.js';
 import { hasSvelteRunes } from './astParse.js';
 import { parseFile, extractExports, extractImports } from './astParse.js';
 import { compileSvelteWithWrite } from './compileSvelteWithWrite.js';
-import { ddl, ddlInitWatchdog, ddlHold, ddlRelease } from './ddl.js';
+import { ddl, ddlHold, ddlRelease } from './ddl.js';
 import { extractNamedExportsRecursive, findSvelteFileForExport, findExportSourceFile, extractNamedImportsFromCode, } from './exportAnalysis.js';
 import { getTempFilePath } from './getTempFilePath.js';
 import { isSkipPattern, resolveFilePath, SHIM_EXTENSION_CANDIDATES } from './pathUtils.js';
@@ -26,7 +26,6 @@ import { computeTempPath, writeTempFile } from './tempFiles.js';
 import { transformForNode } from './transformForNode.js';
 // Re-exported for import compatibility (tsLoader, readRecursive, tests)
 export { writeTempFile } from './tempFiles.js';
-ddlInitWatchdog();
 // Resolve $app/* imports to shim files
 const shimCache = new LRUCache(50);
 const resolveAppImport = async (importPath) => {

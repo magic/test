@@ -680,6 +680,12 @@ let manifestWorker = null;
 // process that mutates then exits) alive forever.
 let manifestWorkerPort = null;
 let manifestWorkerBroken = false;
+// Bounded respawn: a transient break (e.g. EMFILE at spawn under load) must not
+// cost the whole run its speedup, but a persistently broken worker must not be
+// respawned forever either. After this many breaks the worker is given up on
+// and mutations fall back to the local apply for the rest of the process.
+const MANIFEST_WORKER_MAX_BREAKS = 3;
+let manifestWorkerBreaks = 0;
 let manifestMutationId = 1;
 const pendingManifestMutations = new Map();
 const rejectAllPendingManifestMutations = (err) => {
@@ -687,6 +693,18 @@ const rejectAllPendingManifestMutations = (err) => {
         p.reject(err);
     }
     pendingManifestMutations.clear();
+};
+// One worker break: count it, drop the dead references, and fail the in-flight
+// mutations (their callers fall back to a local apply). Once the break budget is
+// exhausted the worker is marked broken for good.
+const recordManifestWorkerBreak = (err) => {
+    manifestWorkerBreaks++;
+    if (manifestWorkerBreaks >= MANIFEST_WORKER_MAX_BREAKS) {
+        manifestWorkerBroken = true;
+    }
+    manifestWorker = null;
+    manifestWorkerPort = null;
+    rejectAllPendingManifestMutations(err);
 };
 const ensureManifestWorker = () => {
     if (manifestWorkerBroken) {
@@ -730,9 +748,6 @@ const ensureManifestWorker = () => {
             }
         });
         const breakWorker = (err) => {
-            manifestWorkerBroken = true;
-            manifestWorker = null;
-            manifestWorkerPort = null;
             try {
                 channel.port1.close();
             }
@@ -745,25 +760,26 @@ const ensureManifestWorker = () => {
             catch {
                 // already gone
             }
-            rejectAllPendingManifestMutations(err);
+            recordManifestWorkerBreak(err);
         };
+        // Guard on `manifestWorker === worker` so an error+exit pair for the same
+        // worker counts as ONE break regardless of which fires first.
         worker.on('error', err => {
-            breakWorker(err instanceof Error ? err : new Error(String(err)));
+            if (manifestWorker === worker) {
+                breakWorker(err instanceof Error ? err : new Error(String(err)));
+            }
         });
         worker.on('exit', () => {
             if (manifestWorker === worker) {
-                manifestWorkerBroken = true;
-                manifestWorker = null;
-                manifestWorkerPort = null;
-                rejectAllPendingManifestMutations(new Error('manifest writer worker exited'));
+                recordManifestWorkerBreak(new Error('manifest writer worker exited'));
             }
         });
         manifestWorker = worker;
         manifestWorkerPort = channel.port1;
         return true;
     }
-    catch {
-        manifestWorkerBroken = true;
+    catch (e) {
+        recordManifestWorkerBreak(e instanceof Error ? e : new Error(String(e)));
         return false;
     }
 };
