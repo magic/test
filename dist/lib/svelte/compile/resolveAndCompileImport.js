@@ -68,14 +68,17 @@ const resolveSvelteOnlyImport = async (resolved, importPath, sourceDir, importCh
     }
     if (resolved.isSvelteOnlyPackage) {
         // Svelte-only package (only has svelte export, no import/node condition):
-        // skip processing because the compiled output would contain imports
-        // Node.js can't resolve.
+        // keep the bare import as-is in the compiled output. The runtime loader
+        // resolves these through compileSvelteFile (tsLoader's scoped and
+        // unscoped svelte-only blocks, .plans/COMPONENTS.md P1). The old stub
+        // (`const X = {}`, added in 94fb1c8a before the loader could resolve
+        // svelte-only packages) silently replaced the component with an empty
+        // object, breaking every test that rendered it (e.g. svelte-easy-crop).
         return {
             filePath: importPath,
             js: '',
             url: null,
             skipProcessing: true,
-            isSvelteOnlyPackage: true,
         };
     }
     let onDemandUrl = null;

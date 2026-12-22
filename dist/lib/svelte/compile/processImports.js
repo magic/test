@@ -57,7 +57,6 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
         .filter(imp => imp.source != null)
         .map(imp => ({
         imported: imp.specifiers,
-        stub: imp.stub,
         path: imp.source,
         type: imp.type,
         full: imp.originalText,
@@ -70,7 +69,7 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
     // Add current sourceFilePath to chain to detect circular imports
     const chainWithCurrent = [...importChain, sourceFilePath];
     const results = await parallelMap(imports.map((item, i) => ({ item, index: i })), async ({ item, index }) => {
-        const { imported, stub, path: importPath, start, end, type, localNames } = item;
+        const { imported, path: importPath, start, end, type, localNames } = item;
         if (item.type === 'sideEffect') {
             // Side-effect imports (no specifiers): CSS/asset imports have no
             // Node.js equivalent → drop the statement; JS side-effect imports
@@ -79,7 +78,6 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
             if (/\.(css|scss|sass|less|styl|pcss)$/i.test(base) || isAssetFile(base)) {
                 return {
                     imported,
-                    stub,
                     importPath,
                     start,
                     end,
@@ -90,7 +88,6 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
             }
             return {
                 imported,
-                stub,
                 importPath,
                 start,
                 end,
@@ -104,7 +101,7 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
         try {
             const result = await resolveAndCompileImport(importPath, sourceDir, sourceFilePath, chainWithCurrent, code);
             traceEnd(resolveId);
-            return { imported, stub, importPath, start, end, type, localNames, result };
+            return { imported, importPath, start, end, type, localNames, result };
         }
         catch (e) {
             traceEnd(resolveId, 'ERROR');
@@ -116,7 +113,7 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
     // Apply replacements in order (sequential to avoid conflicts)
     // Sort by start position descending so replacements don't affect later positions
     const sortedResults = results.sort((a, b) => b.start - a.start);
-    for (const { imported, stub, start, end, result, type, localNames } of sortedResults) {
+    for (const { imported, start, end, result, type, localNames } of sortedResults) {
         // Handle circular imports - keep the import statement for self-referencing.
         // Removing the import breaks self-references because Svelte compilers rename exports
         // (e.g., RenderJSX -> RenderJSX_1) but internal code still references the original name.
@@ -130,16 +127,11 @@ const processImportsImplWithEdits = async (code, sourceFilePath, importChain = [
             continue;
         }
         if ('skipProcessing' in result && result.skipProcessing) {
-            const isSvelteOnlyPackage = 'isSvelteOnlyPackage' in result && result.isSvelteOnlyPackage;
-            if (isSvelteOnlyPackage) {
-                // Use AST position for direct replacement. `stub` is a const
-                // declarator list matching every local binding (default + named +
-                // namespace), so all import shapes produce a valid statement.
-                // The range includes the original semicolon, so add our own.
-                const stubText = `const ${stub};`;
-                processedCode = processedCode.slice(0, start) + stubText + processedCode.slice(end);
-                recordEdit(start, end, stubText);
-            }
+            // Keep the import statement as-is: Node.js (or the svelte-aware loader,
+            // which compiles svelte-only packages via compileSvelteFile) resolves
+            // the bare specifier at runtime. Never stub it — a stub silently
+            // replaces the imported component with {} and breaks every test that
+            // renders it.
             continue;
         }
         // Side-effect asset imports (CSS and friends) — drop the statement
