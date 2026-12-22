@@ -22,6 +22,39 @@ const TASK_TIMEOUTS = {
 const taskTimeout = (type) => type === 'remote' || type === 'remoteSource'
     ? parseInt(process.env.MAGIC_TEST_REMOTE_TIMEOUT_MS || '30000', 10) + 5_000
     : (TASK_TIMEOUTS[type] ?? 60_000);
+// The worker script must be a REAL file: Worker URLs bypass the ESM
+// loader hooks entirely, so in source runs (this module lives under
+// src/, where no compiled bridgeWorker.js exists) the specifier has to
+// point at the dist layout directly — the same pattern typeCheckDts
+// uses for its eval worker. src/ and dist/ sit at the same depth under
+// the package root, so one relative specifier resolves from both.
+const bridgeWorkerUrl = new URL('../../../../dist/bin/lib/sync/bridgeWorker.js', import.meta.url);
+const spawnBridgeWorker = (channel, sab, execArgv) => {
+    // The main-side port is only polled (receiveMessageOnPort) — never let it
+    // keep the event loop alive; the worker is unref'd for the same reason.
+    channel.port1.unref();
+    try {
+        return {
+            worker: new Worker(bridgeWorkerUrl, {
+                workerData: { port: channel.port2, sab },
+                transferList: [channel.port2],
+                execArgv,
+            }),
+            port: channel.port1,
+        };
+    }
+    catch (error) {
+        if (execArgv.length > 0 &&
+            error.code === 'ERR_WORKER_INVALID_EXEC_ARGV') {
+            // A fresh channel per attempt: the failed spawn may have consumed the
+            // transferred port2.
+            const retryChannel = new MessageChannel();
+            retryChannel.port1.unref();
+            return spawnBridgeWorker(retryChannel, sab, []);
+        }
+        throw error;
+    }
+};
 const ensureBridge = () => {
     // A dead worker (bug, OOM kill) is replaced on the next call. The exit
     // listener is the liveness signal — note it only fires once the event loop
@@ -41,9 +74,6 @@ const ensureBridge = () => {
     const sab = new SharedArrayBuffer(4);
     signal = new Int32Array(sab);
     const channel = new MessageChannel();
-    // The main-side port is only polled (receiveMessageOnPort) — never let it
-    // keep the event loop alive; the worker is unref'd for the same reason.
-    channel.port1.unref();
     // execArgv is INHERITED by worker threads by default. --input-type only
     // applies to --eval/--print/STDIN input, so a parent started with
     // `--input-type=module` (test child processes are spawned that way) would
@@ -51,18 +81,17 @@ const ensureBridge = () => {
     // string input..."), and every bridge call would block until its timeout.
     // The bridgeWorker is a plain ESM file needing no flags — drop it.
     const execArgv = process.execArgv.filter(a => !a.startsWith('--input-type'));
-    worker = new Worker(
-    // The worker script must be a REAL file: Worker URLs bypass the ESM
-    // loader hooks entirely, so in source runs (this module lives under
-    // src/, where no compiled bridgeWorker.js exists) the specifier has to
-    // point at the dist layout directly — the same pattern typeCheckDts
-    // uses for its eval worker. src/ and dist/ sit at the same depth under
-    // the package root, so one relative specifier resolves from both.
-    new URL('../../../../dist/bin/lib/sync/bridgeWorker.js', import.meta.url), {
-        workerData: { port: channel.port2, sab },
-        transferList: [channel.port2],
-        execArgv,
-    });
+    // Node rejects V8 flags (--max-old-space-size, --node-snapshot,
+    // --secure-heap, ...) and process-affecting flags (--title, ...) in a
+    // worker's execArgv with ERR_WORKER_INVALID_EXEC_ARGV — thrown SYNCHRONOUSLY
+    // from the constructor. A parent launched through a wrapper that bakes such
+    // flags into its command line would take every bridge call down with it, so
+    // when the inherited flags are worker-invalid, respawn with none: the
+    // bridgeWorker needs no flags of its own (and NODE_OPTIONS from the env is
+    // still inherited either way).
+    const spawned = spawnBridgeWorker(channel, sab, execArgv);
+    worker = spawned.worker;
+    port = spawned.port;
     worker.unref();
     worker.on('error', error => {
         workerError = error instanceof Error ? error.message : String(error);
@@ -73,9 +102,8 @@ const ensureBridge = () => {
         port = null;
         signal = null;
     });
-    port = channel.port1;
     const created = worker;
-    getBridgeWorkerRegistry().add({ worker: created, port: channel.port1 });
+    getBridgeWorkerRegistry().add({ worker: created, port: spawned.port });
     created.on('exit', () => {
         for (const entry of [...getBridgeWorkerRegistry()]) {
             if (entry.worker === created) {
