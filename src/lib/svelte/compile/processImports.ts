@@ -90,7 +90,6 @@ const processImportsImplWithEdits = async (
     .filter(imp => imp.source != null)
     .map(imp => ({
       imported: imp.specifiers,
-      stub: imp.stub,
       path: imp.source,
       type: imp.type,
       full: imp.originalText,
@@ -108,7 +107,7 @@ const processImportsImplWithEdits = async (
   const results = await parallelMap(
     imports.map((item, i) => ({ item, index: i })),
     async ({ item, index }) => {
-      const { imported, stub, path: importPath, start, end, type, localNames } = item
+      const { imported, path: importPath, start, end, type, localNames } = item
       if (item.type === 'sideEffect') {
         // Side-effect imports (no specifiers): CSS/asset imports have no
         // Node.js equivalent → drop the statement; JS side-effect imports
@@ -117,7 +116,6 @@ const processImportsImplWithEdits = async (
         if (/\.(css|scss|sass|less|styl|pcss)$/i.test(base) || isAssetFile(base)) {
           return {
             imported,
-            stub,
             importPath,
             start,
             end,
@@ -128,7 +126,6 @@ const processImportsImplWithEdits = async (
         }
         return {
           imported,
-          stub,
           importPath,
           start,
           end,
@@ -150,7 +147,7 @@ const processImportsImplWithEdits = async (
           code,
         )
         traceEnd(resolveId)
-        return { imported, stub, importPath, start, end, type, localNames, result }
+        return { imported, importPath, start, end, type, localNames, result }
       } catch (e) {
         traceEnd(resolveId, 'ERROR')
         const message = is.error(e) ? e.message : String(e)
@@ -165,7 +162,7 @@ const processImportsImplWithEdits = async (
   // Sort by start position descending so replacements don't affect later positions
   const sortedResults = results.sort((a, b) => b.start - a.start)
 
-  for (const { imported, stub, start, end, result, type, localNames } of sortedResults) {
+  for (const { imported, start, end, result, type, localNames } of sortedResults) {
     // Handle circular imports - keep the import statement for self-referencing.
     // Removing the import breaks self-references because Svelte compilers rename exports
     // (e.g., RenderJSX -> RenderJSX_1) but internal code still references the original name.
@@ -180,16 +177,11 @@ const processImportsImplWithEdits = async (
     }
 
     if ('skipProcessing' in result && result.skipProcessing) {
-      const isSvelteOnlyPackage = 'isSvelteOnlyPackage' in result && result.isSvelteOnlyPackage
-      if (isSvelteOnlyPackage) {
-        // Use AST position for direct replacement. `stub` is a const
-        // declarator list matching every local binding (default + named +
-        // namespace), so all import shapes produce a valid statement.
-        // The range includes the original semicolon, so add our own.
-        const stubText = `const ${stub};`
-        processedCode = processedCode.slice(0, start) + stubText + processedCode.slice(end)
-        recordEdit(start, end, stubText)
-      }
+      // Keep the import statement as-is: Node.js (or the svelte-aware loader,
+      // which compiles svelte-only packages via compileSvelteFile) resolves
+      // the bare specifier at runtime. Never stub it — a stub silently
+      // replaces the imported component with {} and breaks every test that
+      // renders it.
       continue
     }
 
