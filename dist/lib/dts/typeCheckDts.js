@@ -304,9 +304,9 @@ const failPendingChecks = (error) => {
  * The entry is bootstrapped through an eval worker instead of being passed
  * as the worker URL directly: a worker thread has no loader hooks before its
  * entry loads, and the entry is a .ts file in source runs. The bootstrap
- * registers the compiled loader first (same relative position from the src/
- * and dist/ layouts — three levels below the package root) and then imports
- * the real entry through it.
+ * registers the synchronous loader hooks first (same relative position from
+ * the src/ and dist/ layouts — three levels below the package root) and then
+ * imports the real entry through them.
  */
 const getDtsWorker = () => {
     if (dtsWorker) {
@@ -314,26 +314,27 @@ const getDtsWorker = () => {
         clearDtsWorkerIdleTimer();
         return dtsWorker;
     }
-    const loaderUrl = new URL('../../../dist/bin/lib/loader.js', import.meta.url).href;
+    const loaderUrl = new URL('../../../dist/bin/lib/tsLoader.js', import.meta.url).href;
     const entryUrl = new URL('./typeCheckWorker.js', import.meta.url).href;
     /*
      * The bootstrap must not be fire-and-forget: an unhandled rejection in the
      * worker's main script kills the thread (exit code 1), and EVERY pending
      * check dies with it (`dts type-check worker exited with code 1`). A
-     * transient loader/import failure under load — fd/IO contention, the
-     * register/import handoff racing — is exactly that kind of hiccup, so:
+     * transient loader/import failure under load — fd/IO contention, a flaky
+     * import — is exactly that kind of hiccup, so:
      * await the registration, retry the whole sequence once after a short
      * pause, and only then exit non-zero (the parent's exit handler turns
      * that into a descriptive rejection of the pending set).
      */
     const bootstrap = [
-        "const { register } = require('node:module')",
+        "const { registerHooks } = require('node:module')",
         `const loaderUrl = ${JSON.stringify(loaderUrl)}`,
         `const entryUrl = ${JSON.stringify(entryUrl)}`,
         'let registered = false',
         'const attempt = async () => {',
         '  if (!registered) {',
-        '    await register(loaderUrl)',
+        '    const { resolve, load } = await import(loaderUrl)',
+        '    registerHooks({ resolve, load })',
         '    registered = true',
         '  }',
         '  await import(entryUrl)',

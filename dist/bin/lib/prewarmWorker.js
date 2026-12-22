@@ -15,18 +15,17 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     }
     return path;
 };
-import mod from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 /**
  * Prewarm worker: imports a slice of component graphs.
  *
- * Spawned by prewarmComponents (main thread). The Svelte/TS loader must be
- * registered HERE: module.register() is per-thread, so the registration the
- * main process did (unit.js → registerLoader) does NOT reach worker threads.
- * Without it, importing a .svelte/.ts URL fails with ERR_UNKNOWN_FILE_EXTENSION
- * ("Unknown file extension \".svelte\"") — the prewarm then silently warms
- * nothing and the noise shows up as a failure under
- * MAGIC_TEST_VERBOSE_ERRORS (.plans/COMPONENTS.md, P6).
+ * The Svelte/TS loader must be registered HERE: module.registerHooks() is
+ * per-thread (sync hooks are not inherited by worker threads), so the
+ * registration the main process did (unit.js → registerLoader) does NOT
+ * reach worker threads. Without it, importing a .svelte/.ts URL fails with
+ * ERR_UNKNOWN_FILE_EXTENSION ("Unknown file extension \".svelte\"") — the
+ * prewarm then silently warms nothing and the noise shows up as a failure
+ * under MAGIC_TEST_VERBOSE_ERRORS (.plans/COMPONENTS.md, P6).
  *
  * Prewarm is best-effort: import failures are reported, never fatal — the
  * real test (with a full DOM) will surface genuine errors.
@@ -37,10 +36,11 @@ const main = async () => {
     const results = [];
     try {
         // Same loader the main process registers (resolve + load hooks for .ts /
-        // .svelte / svelte-only packages). Await it so the hooks are live before
-        // the first import races ahead of the registration.
-        const { href } = new URL('./loader.js', import.meta.url);
-        await mod.register(href, { parentURL: new URL(import.meta.url) });
+        // .svelte / svelte-only packages): importing registerLoader registers the
+        // synchronous hooks in THIS thread and runs the loader init (DOM, alias
+        // warm). Awaited so the hooks are live before the first import races
+        // ahead of the registration.
+        await import('./registerLoader.js');
     }
     catch (e) {
         // Loader registration failed: imports of .ts/.svelte will fail below and

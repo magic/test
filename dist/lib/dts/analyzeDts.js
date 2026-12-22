@@ -28,8 +28,7 @@ export const analyzeDts = (source, fileName) => {
         };
         const isExported = (node) => (node.modifiers ?? []).some(m => m.kind === SyntaxKind.ExportKeyword);
         const getTypeParameterCount = (node) => {
-            const tp = node
-                .typeParameters;
+            const tp = node.typeParameters;
             return tp?.length;
         };
         /**
@@ -50,7 +49,9 @@ export const analyzeDts = (source, fileName) => {
             let lines;
             if (scope === 'file' && !isModule) {
                 // ambient script file: names are global, the probe references them directly
-                lines = [{ kind: 'typeRef', alias: `p_${name}`, target: name, value: isValue, via: 'plain' }];
+                lines = [
+                    { kind: 'typeRef', alias: `p_${name}`, target: name, value: isValue, via: 'plain' },
+                ];
             }
             else if (isValue) {
                 lines = [
@@ -173,8 +174,7 @@ export const analyzeDts = (source, fileName) => {
         };
         for (const stmt of sf.statements) {
             if (isModuleDeclaration(stmt)) {
-                const isGlobal = stmt.name.kind === SyntaxKind.Identifier &&
-                    stmt.name.text === 'global';
+                const isGlobal = stmt.name.kind === SyntaxKind.Identifier && stmt.name.text === 'global';
                 if (isGlobal) {
                     collectGlobal(stmt);
                 }

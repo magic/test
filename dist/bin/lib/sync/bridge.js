@@ -1,0 +1,120 @@
+import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
+let worker = null;
+let port = null;
+let signal = null;
+let nextId = 1;
+let workerError = null;
+let workerDead = false;
+const TASK_TIMEOUTS = {
+    // A vite config import is a plain module evaluation — 30s is already
+    // pathological (a config that hangs here hangs the old async loader too).
+    aliases: 30_000,
+    // Full svelte compiles are ms-scale; 2 minutes means "the worker died".
+    compileSvelte: 120_000,
+    compileSvelteJs: 120_000,
+};
+// The remote fetch bound lives in the worker (MAGIC_TEST_REMOTE_TIMEOUT_MS,
+// lib/remote); this outer wait only catches a dead worker thread. It stays
+// tight (fetch timeout + 5s) so a dead worker surfaces as a readable bridge
+// error well within callers' guards (e.g. the workerDeath remote-fetch test
+// SIGKILLs its child after 15s). Computed per call so a late env change is
+// still honoured.
+const taskTimeout = (type) => type === 'remote' || type === 'remoteSource'
+    ? parseInt(process.env.MAGIC_TEST_REMOTE_TIMEOUT_MS || '30000', 10) + 5_000
+    : (TASK_TIMEOUTS[type] ?? 60_000);
+const ensureBridge = () => {
+    // A dead worker (bug, OOM kill) is replaced on the next call. The exit
+    // listener is the liveness signal — note it only fires once the event loop
+    // runs again, so a worker that dies mid-burst still costs this call its
+    // timeout (the async loader had NO bound at all — a dead loader thread
+    // hung the hook promise forever).
+    if (workerDead) {
+        worker = null;
+        port = null;
+        signal = null;
+        workerError = null;
+        workerDead = false;
+    }
+    if (worker && port && signal) {
+        return;
+    }
+    const sab = new SharedArrayBuffer(4);
+    signal = new Int32Array(sab);
+    const channel = new MessageChannel();
+    // The main-side port is only polled (receiveMessageOnPort) — never let it
+    // keep the event loop alive; the worker is unref'd for the same reason.
+    channel.port1.unref();
+    // execArgv is INHERITED by worker threads by default. --input-type only
+    // applies to --eval/--print/STDIN input, so a parent started with
+    // `--input-type=module` (test child processes are spawned that way) would
+    // kill this FILE worker at spawn ("--input-type can only be used with
+    // string input..."), and every bridge call would block until its timeout.
+    // The bridgeWorker is a plain ESM file needing no flags — drop it.
+    const execArgv = process.execArgv.filter(a => !a.startsWith('--input-type'));
+    worker = new Worker(
+    // The worker script must be a REAL file: Worker URLs bypass the ESM
+    // loader hooks entirely, so in source runs (this module lives under
+    // src/, where no compiled bridgeWorker.js exists) the specifier has to
+    // point at the dist layout directly — the same pattern typeCheckDts
+    // uses for its eval worker. src/ and dist/ sit at the same depth under
+    // the package root, so one relative specifier resolves from both.
+    new URL('../../../../dist/bin/lib/sync/bridgeWorker.js', import.meta.url), {
+        workerData: { port: channel.port2, sab },
+        transferList: [channel.port2],
+        execArgv,
+    });
+    worker.unref();
+    worker.on('error', error => {
+        workerError = error instanceof Error ? error.message : String(error);
+    });
+    worker.on('exit', () => {
+        workerDead = true;
+        worker = null;
+        port = null;
+        signal = null;
+    });
+    port = channel.port1;
+};
+/**
+ * Run one task in the bridge worker and block until it completes.
+ * Throws on task error, worker death, or timeout — callers surface the
+ * message as the import error, exactly like a rejected async hook did.
+ */
+export const callBridge = (task) => {
+    ensureBridge();
+    const portRef = port;
+    const signalRef = signal;
+    const id = nextId++;
+    const request = { ...task, id };
+    const timeoutMs = taskTimeout(task.type);
+    const prev = Atomics.load(signalRef, 0);
+    portRef.postMessage(request);
+    let waitResult = Atomics.wait(signalRef, 0, prev, timeoutMs);
+    for (;;) {
+        if (waitResult === 'timed-out') {
+            throw new Error(`magic-test bridge: task "${task.type}" did not complete within ${timeoutMs} ms` +
+                (workerError ? ` (worker error: ${workerError})` : ''));
+        }
+        const message = receiveMessageOnPort(portRef);
+        if (!message) {
+            // The worker signals only after posting its response, so a wakeup
+            // without a queued message means the slot changed underneath us —
+            // wait for the next signal instead of spinning.
+            waitResult = Atomics.wait(signalRef, 0, Atomics.load(signalRef, 0), timeoutMs);
+            continue;
+        }
+        const response = message.message;
+        if (response.id !== id) {
+            // Stale response from an earlier task that outlived its timeout —
+            // skip it and wait for ours.
+            waitResult = Atomics.wait(signalRef, 0, Atomics.load(signalRef, 0), timeoutMs);
+            continue;
+        }
+        if (response.error) {
+            throw new Error(response.error);
+        }
+        const { id: _id, error: _error, ...result } = response;
+        return result;
+    }
+};
+//# sourceMappingURL=bridge.js.map

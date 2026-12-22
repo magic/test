@@ -117,6 +117,42 @@ export declare const isStaleManifest: (m: Pick<CacheManifest, 'svelteVersion' | 
 }) => boolean;
 export declare const loadManifest: () => Promise<CacheManifest | null>;
 export declare const saveManifest: (manifest?: CacheManifest) => Promise<void>;
+export declare const mutateManifestLocked: (fn: (m: CacheManifest) => void | Promise<void>) => Promise<CacheManifest | null>;
+export interface ManifestMutationResult {
+    /** How many source entries the mutation actually removed. */
+    deleted: number;
+    /** False when the mutation was skipped (manifest unreadable) — nothing written. */
+    written: boolean;
+}
+export type ManifestMutation = {
+    kind: 'set-source';
+    path: string;
+    entry: SourceVersion;
+} | {
+    kind: 'drop-sources';
+    paths: string[];
+};
+export interface ManifestWorkerRequest {
+    id: number;
+    mutation: ManifestMutation;
+}
+export interface ManifestWorkerResponse {
+    id: number;
+    result?: ManifestMutationResult;
+    error?: string;
+}
+/**
+ * Apply one mutation on the CALLING thread under the file lock. Used by the
+ * dedicated worker (its normal job) and by callers as a fallback when the
+ * worker is unavailable. Exported for the worker.
+ */
+export declare const applyManifestMutationOnDisk: (mutation: ManifestMutation) => Promise<ManifestMutationResult>;
+/**
+ * Apply one manifest mutation. Routed through the dedicated writer worker so a
+ * starved calling thread never holds the file lock; falls back to a local apply
+ * when the worker is unavailable.
+ */
+export declare const mutateManifest: (mutation: ManifestMutation) => Promise<ManifestMutationResult>;
 export declare const getCachedCompile: (sourcePath: string) => Promise<{
     js: string;
     css: unknown;

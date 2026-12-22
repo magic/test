@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { open as openFile, rm as rmFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MessageChannel, Worker } from 'node:worker_threads';
 import fs from '@magic/fs';
 import { CACHE_DIR } from '../../constants.js';
 import { clearResolveTransformCache } from './resolveTransformCache.js';
@@ -533,7 +534,7 @@ const startManifestLockHeartbeat = (token) => {
  */
 /* Bounded re-read/re-apply attempts in mutateManifest before writing anyway. */
 const MANIFEST_RMW_RETRIES = 3;
-const mutateManifest = async (fn) => {
+export const mutateManifestLocked = async (fn) => {
     /*
      * Outer loop: the write fence below can find our lock stolen (a holder
      * starved of event-loop time ages past the 10s steal threshold while its
@@ -644,6 +645,185 @@ const mutateManifest = async (fn) => {
         }
     }
 };
+const applyManifestMutation = (m, mutation) => {
+    if (mutation.kind === 'set-source') {
+        m.sources[mutation.path] = mutation.entry;
+        return 0;
+    }
+    let deleted = 0;
+    for (const p of mutation.paths) {
+        if (m.sources[p]) {
+            delete m.sources[p];
+            deleted++;
+        }
+    }
+    return deleted;
+};
+/**
+ * Apply one mutation on the CALLING thread under the file lock. Used by the
+ * dedicated worker (its normal job) and by callers as a fallback when the
+ * worker is unavailable. Exported for the worker.
+ */
+export const applyManifestMutationOnDisk = async (mutation) => {
+    let deleted = 0;
+    const m = await mutateManifestLocked(manifest => {
+        deleted = applyManifestMutation(manifest, mutation);
+    });
+    return { deleted, written: m !== null };
+};
+// --- dedicated manifest writer worker ------------------------------------
+const MANIFEST_WORKER_TIMEOUT_MS = 30_000;
+let manifestWorker = null;
+// The main-side MessagePort. An EXPLICIT channel (not worker.postMessage) is
+// used so the port can be unref()'d directly: worker.unref() alone does NOT
+// unref the implicit IPC port, which would keep the event loop (and any child
+// process that mutates then exits) alive forever.
+let manifestWorkerPort = null;
+let manifestWorkerBroken = false;
+let manifestMutationId = 1;
+const pendingManifestMutations = new Map();
+const rejectAllPendingManifestMutations = (err) => {
+    for (const [, p] of pendingManifestMutations) {
+        p.reject(err);
+    }
+    pendingManifestMutations.clear();
+};
+const ensureManifestWorker = () => {
+    if (manifestWorkerBroken) {
+        return false;
+    }
+    if (manifestWorker) {
+        return true;
+    }
+    try {
+        // The worker script must be a REAL file (Worker URLs bypass the ESM loader
+        // hooks), so it points at the dist layout — the same pattern the sync
+        // bridge uses. src/ and dist/ sit at the same depth under the package root,
+        // so one relative specifier resolves from both. --input-type is dropped for
+        // the same reason as the bridge: it only applies to eval/STDIN input and
+        // would kill a FILE worker spawned from a `--input-type=module` parent.
+        const execArgv = process.execArgv.filter(a => !a.startsWith('--input-type'));
+        const channel = new MessageChannel();
+        const worker = new Worker(new URL('../../../dist/lib/caches/manifestWorker.js', import.meta.url), {
+            execArgv,
+            workerData: { port: channel.port2 },
+            transferList: [channel.port2],
+        });
+        // Neither the worker nor its main-side port may keep the process alive on
+        // their own (a child process that mutates then exits must still exit). The
+        // port is ref'd ONLY while a mutation is in flight (see
+        // routeManifestMutation) and unref'd when idle: an attached 'message'
+        // listener auto-refs the port, so the idle state must unref it explicitly.
+        worker.unref();
+        channel.port1.unref();
+        channel.port1.on('message', (msg) => {
+            const pending = pendingManifestMutations.get(msg.id);
+            if (!pending) {
+                return;
+            }
+            pendingManifestMutations.delete(msg.id);
+            if (msg.error) {
+                pending.reject(new Error(msg.error));
+            }
+            else {
+                pending.resolve(msg.result);
+            }
+        });
+        const breakWorker = (err) => {
+            manifestWorkerBroken = true;
+            manifestWorker = null;
+            manifestWorkerPort = null;
+            try {
+                channel.port1.close();
+            }
+            catch {
+                // already gone
+            }
+            try {
+                worker.terminate();
+            }
+            catch {
+                // already gone
+            }
+            rejectAllPendingManifestMutations(err);
+        };
+        worker.on('error', err => {
+            breakWorker(err instanceof Error ? err : new Error(String(err)));
+        });
+        worker.on('exit', () => {
+            if (manifestWorker === worker) {
+                manifestWorkerBroken = true;
+                manifestWorker = null;
+                manifestWorkerPort = null;
+                rejectAllPendingManifestMutations(new Error('manifest writer worker exited'));
+            }
+        });
+        manifestWorker = worker;
+        manifestWorkerPort = channel.port1;
+        return true;
+    }
+    catch {
+        manifestWorkerBroken = true;
+        return false;
+    }
+};
+/**
+ * Send one mutation to the dedicated worker and await its result. Resolves to
+ * null when the worker is unavailable / failed / stalled, signalling the caller
+ * to apply the mutation locally instead.
+ */
+const routeManifestMutation = (mutation) => {
+    if (!ensureManifestWorker()) {
+        return Promise.resolve(null);
+    }
+    const id = manifestMutationId++;
+    const port = manifestWorkerPort;
+    return new Promise(resolve => {
+        let settled = false;
+        const settle = (value) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            pendingManifestMutations.delete(id);
+            // Last in-flight mutation? Let the process exit again.
+            if (pendingManifestMutations.size === 0) {
+                port.unref();
+            }
+            resolve(value);
+        };
+        const timer = setTimeout(() => settle(null), MANIFEST_WORKER_TIMEOUT_MS);
+        pendingManifestMutations.set(id, { resolve: r => settle(r), reject: () => settle(null) });
+        try {
+            // Ref the port so the response can wake the event loop while this
+            // mutation is in flight; settle() unrefs it once none remain.
+            port.ref();
+            port.postMessage({ id, mutation });
+        }
+        catch {
+            settle(null);
+        }
+    });
+};
+/**
+ * Apply one manifest mutation. Routed through the dedicated writer worker so a
+ * starved calling thread never holds the file lock; falls back to a local apply
+ * when the worker is unavailable.
+ */
+export const mutateManifest = async (mutation) => {
+    let result = null;
+    try {
+        result = await routeManifestMutation(mutation);
+    }
+    catch {
+        result = null;
+    }
+    if (result) {
+        return result;
+    }
+    return applyManifestMutationOnDisk(mutation);
+};
 export const getCachedCompile = async (sourcePath) => {
     const m = await loadManifest();
     if (!m) {
@@ -669,9 +849,7 @@ export const getCachedCompile = async (sourcePath) => {
             // manifest doesn't grow unboundedly (e.g. /tmp fixture packages from
             // test runs). Fire-and-forget, under the manifest lock so the deletion
             // is not re-merged from a stale on-disk copy.
-            void mutateManifest(m => {
-                delete m.sources[sourcePath];
-            }).catch(() => undefined);
+            void mutateManifest({ kind: 'drop-sources', paths: [sourcePath] }).catch(() => undefined);
         }
         // Any other error is transient (EMFILE/EIO/…): report a miss, but keep
         // the entry — deleting it here would evict a perfectly good cache entry
@@ -733,9 +911,7 @@ export const recordCompile = async (sourcePath, compiledJs, version) => {
     }
     // Update manifest (locked read-modify-write; concurrent workers' entries
     // are preserved by the lock + fresh disk read)
-    await mutateManifest(manifest => {
-        manifest.sources[sourcePath] = { mtime, size, hash };
-    });
+    await mutateManifest({ kind: 'set-source', path: sourcePath, entry: { mtime, size, hash } });
 };
 export const clearCache = async () => {
     try {
@@ -782,18 +958,10 @@ export const sweepStaleManifest = async () => {
     if (missing.length === 0) {
         return 0;
     }
-    let dropped = 0;
-    const written = await mutateManifest(mm => {
-        for (const key of missing) {
-            if (mm.sources[key]) {
-                delete mm.sources[key];
-                dropped++;
-            }
-        }
-    });
+    const res = await mutateManifest({ kind: 'drop-sources', paths: missing });
     // The mutation is skipped when the manifest could not be read (transient
     // error) — nothing was deleted, so nothing was dropped.
-    return written ? dropped : 0;
+    return res.written ? res.deleted : 0;
 };
 /**
  * Drop manifest entries by source path.
@@ -811,16 +979,8 @@ export const dropManifestEntries = async (keys) => {
     if (set.size === 0) {
         return 0;
     }
-    let dropped = 0;
-    const written = await mutateManifest(m => {
-        for (const key of set) {
-            if (m.sources[key]) {
-                delete m.sources[key];
-                dropped++;
-            }
-        }
-    });
-    return written ? dropped : 0;
+    const res = await mutateManifest({ kind: 'drop-sources', paths: [...set] });
+    return res.written ? res.deleted : 0;
 };
 export const getCacheDir = () => CACHE_DIR;
 //# sourceMappingURL=persistentCache.js.map

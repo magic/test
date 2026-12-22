@@ -20,7 +20,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-import(__rewriteRelativeImportExtension(path.join(__dirname, 'lib/registerLoader.js')));
+// Register the loader hooks BEFORE any test file is imported: registerLoader
+// registers the synchronous module.registerHooks() hooks synchronously, and
+// awaiting the import guarantees they are live before the first test import.
+await import(__rewriteRelativeImportExtension(path.join(__dirname, 'lib/registerLoader.js')));
 import { describe, before, after, beforeEach, afterEach, it } from 'node:test';
 import cli from '@magic/cli';
 import fs from '@magic/fs';

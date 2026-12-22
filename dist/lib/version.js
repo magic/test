@@ -41,7 +41,7 @@ export const test = (lib = {}, spec = {}, parent = '') => {
                 return parentTest;
             }
             if (is.object(subLib) && is.object(subSpecChildren)) {
-                const subTests = test(subLib, subSpecChildren, `${parent}${name}`);
+                const subTests = test(subLib, subSpecChildren, fullName);
                 return [parentTest, ...subTests].flat();
             }
             return parentTest;
