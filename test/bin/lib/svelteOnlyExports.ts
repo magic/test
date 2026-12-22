@@ -1,14 +1,15 @@
 import type { Test } from '#src/types.js'
 
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { mount as svelteMount } from 'svelte'
 import is from '@magic/types'
 
 import { resolve } from '#src/bin/lib/tsLoader.js'
 import { getCwd } from '#src/constants.js'
+import { compileSvelteWithWrite } from '#src/lib/svelte/compile/compileSvelteWithWrite.js'
 import { resolveComponentSpecifier } from '#src/lib/svelte/compile/resolveComponentSpecifier.js'
 import { mount } from '#src/svelte.js'
 
@@ -25,6 +26,13 @@ import { mount } from '#src/svelte.js'
 const FIXTURE_ROOT = path.join(getCwd(), 'node_modules', '@magic-test-fixture')
 const SVELTE_ONLY = path.join(FIXTURE_ROOT, 'svelte-only-exports')
 const SVELTE_AND_IMPORT = path.join(FIXTURE_ROOT, 'svelte-and-import')
+// Unscoped fixtures: the compile pipeline (processImports) must keep the
+// bare import instead of stubbing it — the svelte-easy-crop regression.
+const UNSCOPED_SVELTE_ONLY = path.join(getCwd(), 'node_modules', 'svelte-only-exports-fixture')
+// The svelte-easy-crop shape: svelte condition -> JS barrel that imports a
+// raw .svelte file.
+const UNSCOPED_BARREL = path.join(getCwd(), 'node_modules', 'svelte-only-barrel-fixture')
+const CONSUMER_DIR = path.join(FIXTURE_ROOT, 'consumer')
 
 const COMPONENT_SOURCE = `<script>
   let { name = 'world' } = $props()
@@ -81,10 +89,78 @@ const beforeAll = async (): Promise<void> => {
   )
   await writeFile(path.join(SVELTE_AND_IMPORT, 'index.js'), "export default 'plain-js'\n")
   await writeFile(path.join(SVELTE_AND_IMPORT, 'index.svelte'), COMPONENT_SOURCE)
+
+  // Unscoped svelte-only package (svelte condition -> raw .svelte file)
+  await mkdir(UNSCOPED_SVELTE_ONLY, { recursive: true })
+  await writeFile(
+    path.join(UNSCOPED_SVELTE_ONLY, 'package.json'),
+    JSON.stringify(
+      {
+        name: 'svelte-only-exports-fixture',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          '.': {
+            types: './index.d.ts',
+            svelte: './index.svelte',
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  )
+  await writeFile(path.join(UNSCOPED_SVELTE_ONLY, 'index.svelte'), COMPONENT_SOURCE)
+
+  // Unscoped svelte-only package in the svelte-easy-crop shape:
+  // svelte condition -> JS barrel importing a raw .svelte file
+  await mkdir(UNSCOPED_BARREL, { recursive: true })
+  await writeFile(
+    path.join(UNSCOPED_BARREL, 'package.json'),
+    JSON.stringify(
+      {
+        name: 'svelte-only-barrel-fixture',
+        version: '1.0.0',
+        type: 'module',
+        exports: {
+          '.': {
+            types: './index.d.ts',
+            svelte: './index.js',
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  )
+  await writeFile(
+    path.join(UNSCOPED_BARREL, 'index.js'),
+    "import Widget from './Widget.svelte'\nexport default Widget\n",
+  )
+  await writeFile(path.join(UNSCOPED_BARREL, 'Widget.svelte'), COMPONENT_SOURCE)
+
+  // Consumer components importing the svelte-only packages by bare specifier
+  const consumer = (specifier: string): string =>
+    `<script>\n  import Widget from '${specifier}'\n</script>\n<div><Widget name="dep" /></div>\n`
+  await mkdir(CONSUMER_DIR, { recursive: true })
+  await writeFile(
+    path.join(CONSUMER_DIR, 'ConsumerUnscoped.svelte'),
+    consumer('svelte-only-exports-fixture'),
+  )
+  await writeFile(
+    path.join(CONSUMER_DIR, 'ConsumerBarrel.svelte'),
+    consumer('svelte-only-barrel-fixture'),
+  )
+  await writeFile(
+    path.join(CONSUMER_DIR, 'ConsumerScoped.svelte'),
+    consumer('@magic-test-fixture/svelte-only-exports'),
+  )
 }
 
 const afterAll = async (): Promise<void> => {
   await rm(FIXTURE_ROOT, { recursive: true, force: true })
+  await rm(UNSCOPED_SVELTE_ONLY, { recursive: true, force: true })
+  await rm(UNSCOPED_BARREL, { recursive: true, force: true })
 }
 
 // A nextResolve stub that throws: if the loader short-circuits a specifier,
@@ -218,6 +294,63 @@ const tests: Test[] = [
     },
     expect: (v: unknown) => is.string(v) && (v as string).includes('sub'),
     info: 'mount() resolves subpath bare specifiers (exports "./widget") to the package component',
+  },
+  // ---- compile pipeline: svelte-only package imports are kept, never stubbed ----
+  // Regression (systemkollektiv/components ImageInput + svelte-easy-crop):
+  // processImports used to replace these imports with `const Widget = {}`,
+  // so every test rendering the imported component failed with a TypeError.
+  // The runtime loader resolves svelte-only packages instead.
+  {
+    fn: async () => {
+      const result = await compileSvelteWithWrite(
+        path.join(CONSUMER_DIR, 'ConsumerUnscoped.svelte'),
+      )
+      const code = result.importUrl
+        ? await readFile(fileURLToPath(result.importUrl), 'utf-8')
+        : (result.js ?? '')
+      return {
+        keepsImport: code.includes('svelte-only-exports-fixture'),
+        noStub: !/const\s+Widget\s*=\s*\{\s*\}/.test(code),
+      }
+    },
+    expect: (v: { keepsImport: boolean; noStub: boolean }) => v.keepsImport && v.noStub,
+    info: 'the compile pipeline keeps a bare svelte-only package import instead of stubbing it',
+  },
+  {
+    fn: async () => {
+      const result = await mount(path.join(CONSUMER_DIR, 'ConsumerUnscoped.svelte'), {
+        props: {},
+      })
+      const html = result.target.innerHTML
+      await result.unmount()
+      return html
+    },
+    expect: (v: unknown) => is.string(v) && (v as string).includes('hello dep'),
+    info: 'a component importing an unscoped svelte-only package mounts and renders the dependency',
+  },
+  {
+    fn: async () => {
+      const result = await mount(path.join(CONSUMER_DIR, 'ConsumerBarrel.svelte'), {
+        props: {},
+      })
+      const html = result.target.innerHTML
+      await result.unmount()
+      return html
+    },
+    expect: (v: unknown) => is.string(v) && (v as string).includes('hello dep'),
+    info: 'the svelte-easy-crop shape (svelte condition -> JS barrel -> .svelte) mounts and renders',
+  },
+  {
+    fn: async () => {
+      const result = await mount(path.join(CONSUMER_DIR, 'ConsumerScoped.svelte'), {
+        props: {},
+      })
+      const html = result.target.innerHTML
+      await result.unmount()
+      return html
+    },
+    expect: (v: unknown) => is.string(v) && (v as string).includes('hello dep'),
+    info: 'a component importing a scoped svelte-only package mounts and renders the dependency',
   },
 ]
 
