@@ -71,8 +71,8 @@
     "@magic/types": "0.1.43",
     "@napi-rs/canvas": "1.2.1",
     "happy-dom": "21.0.4",
-    "oxc-parser": "0.163.0",
-    "typescript": "npm:@typescript/typescript6"
+    "oxc-parser": "0.164.0",
+    "typescript": "7.1.2"
   },
   "devDependencies": {
     "@magic-modules/git-badges": "0.0.12",
