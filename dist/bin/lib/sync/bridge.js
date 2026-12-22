@@ -74,6 +74,76 @@ const ensureBridge = () => {
         signal = null;
     });
     port = channel.port1;
+    const created = worker;
+    getBridgeWorkerRegistry().add({ worker: created, port: channel.port1 });
+    created.on('exit', () => {
+        for (const entry of [...getBridgeWorkerRegistry()]) {
+            if (entry.worker === created) {
+                getBridgeWorkerRegistry().delete(entry);
+            }
+        }
+    });
+};
+/**
+ * Cross-module-copy registry (globalThis): dogfood runs load the bridge
+ * module from both dist and src (test files resolve '#lib/...' to src, the
+ * runner to dist), and each copy may own a worker on the same thread. The
+ * CLI's end-of-run teardown drains the registry so no copy's worker outlives
+ * the run with its channel ref'd.
+ */
+const bridgeWorkerRegistryKey = '__magicTestBridgeWorkers';
+const getBridgeWorkerRegistry = () => {
+    const g = globalThis;
+    if (!(g[bridgeWorkerRegistryKey] instanceof Set)) {
+        g[bridgeWorkerRegistryKey] = new Set();
+    }
+    return g[bridgeWorkerRegistryKey];
+};
+const closeBridgeEntry = (entry) => {
+    try {
+        entry.port.close();
+    }
+    catch {
+        // already closed
+    }
+    try {
+        void entry.worker.terminate().catch(() => undefined);
+    }
+    catch {
+        // already dead
+    }
+};
+/**
+ * Terminate every bridge worker on this thread and close their channels.
+ * Called by the CLI once the run is over: no loader task can arrive after
+ * the last import, and a live worker's message channel keeps the event loop
+ * ref'd (worker.unref() does not unref the implicit IPC port).
+ */
+export const teardownBridgeWorkers = () => {
+    for (const entry of getBridgeWorkerRegistry()) {
+        closeBridgeEntry(entry);
+    }
+    getBridgeWorkerRegistry().clear();
+    // reset this copy's state too
+    if (port) {
+        try {
+            port.close();
+        }
+        catch {
+            // already closed
+        }
+    }
+    if (worker) {
+        try {
+            void worker.terminate().catch(() => undefined);
+        }
+        catch {
+            // already dead
+        }
+    }
+    worker = null;
+    port = null;
+    signal = null;
 };
 /**
  * Run one task in the bridge worker and block until it completes.

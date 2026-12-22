@@ -148,6 +148,12 @@ export interface ManifestWorkerResponse {
  */
 export declare const applyManifestMutationOnDisk: (mutation: ManifestMutation) => Promise<ManifestMutationResult>;
 /**
+ * Terminate every manifest worker on this thread and close their channels.
+ * Called by the CLI once the run is over: no further mutations can arrive,
+ * and a live worker's channel keeps the event loop ref'd.
+ */
+export declare const teardownManifestWorkers: () => void;
+/**
  * Apply one manifest mutation. Routed through the dedicated writer worker so a
  * starved calling thread never holds the file lock; falls back to a local apply
  * when the worker is unavailable.

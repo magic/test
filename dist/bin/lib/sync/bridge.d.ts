@@ -28,6 +28,13 @@ export interface BridgeTask {
     [key: string]: unknown;
 }
 /**
+ * Terminate every bridge worker on this thread and close their channels.
+ * Called by the CLI once the run is over: no loader task can arrive after
+ * the last import, and a live worker's message channel keeps the event loop
+ * ref'd (worker.unref() does not unref the implicit IPC port).
+ */
+export declare const teardownBridgeWorkers: () => void;
+/**
  * Run one task in the bridge worker and block until it completes.
  * Throws on task error, worker death, or timeout — callers surface the
  * message as the import error, exactly like a rejected async hook did.

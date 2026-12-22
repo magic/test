@@ -694,6 +694,65 @@ const rejectAllPendingManifestMutations = (err) => {
     }
     pendingManifestMutations.clear();
 };
+const manifestWorkerRegistryKey = '__magicTestManifestWorkers';
+const getManifestWorkerRegistry = () => {
+    const g = globalThis;
+    if (!(g[manifestWorkerRegistryKey] instanceof Set)) {
+        g[manifestWorkerRegistryKey] = new Set();
+    }
+    return g[manifestWorkerRegistryKey];
+};
+const registerManifestWorker = (worker, port) => {
+    const reg = getManifestWorkerRegistry();
+    reg.add({ worker, port });
+    worker.on('exit', () => {
+        for (const entry of [...reg]) {
+            if (entry.worker === worker) {
+                reg.delete(entry);
+            }
+        }
+    });
+};
+/**
+ * Terminate every manifest worker on this thread and close their channels.
+ * Called by the CLI once the run is over: no further mutations can arrive,
+ * and a live worker's channel keeps the event loop ref'd.
+ */
+export const teardownManifestWorkers = () => {
+    for (const entry of getManifestWorkerRegistry()) {
+        try {
+            entry.port.close();
+        }
+        catch {
+            // already closed
+        }
+        try {
+            void entry.worker.terminate().catch(() => undefined);
+        }
+        catch {
+            // already dead
+        }
+    }
+    getManifestWorkerRegistry().clear();
+    if (manifestWorkerPort) {
+        try {
+            manifestWorkerPort.close();
+        }
+        catch {
+            // already closed
+        }
+    }
+    if (manifestWorker) {
+        try {
+            void manifestWorker.terminate().catch(() => undefined);
+        }
+        catch {
+            // already dead
+        }
+    }
+    manifestWorker = null;
+    manifestWorkerPort = null;
+};
 // One worker break: count it, drop the dead references, and fail the in-flight
 // mutations (their callers fall back to a local apply). Once the break budget is
 // exhausted the worker is marked broken for good.
@@ -701,6 +760,18 @@ const recordManifestWorkerBreak = (err) => {
     manifestWorkerBreaks++;
     if (manifestWorkerBreaks >= MANIFEST_WORKER_MAX_BREAKS) {
         manifestWorkerBroken = true;
+    }
+    // Close the main-side port before dropping it: the worker 'exit' path
+    // reaches here WITHOUT breakWorker's close(), and an orphaned open port
+    // (auto-ref'd by its 'message' listener) would keep the event loop alive
+    // after the run - the process would sit until the CLI's exit backstop.
+    if (manifestWorkerPort) {
+        try {
+            manifestWorkerPort.close();
+        }
+        catch {
+            // already gone
+        }
     }
     manifestWorker = null;
     manifestWorkerPort = null;
@@ -734,6 +805,7 @@ const ensureManifestWorker = () => {
         // listener auto-refs the port, so the idle state must unref it explicitly.
         worker.unref();
         channel.port1.unref();
+        registerManifestWorker(worker, channel.port1);
         channel.port1.on('message', (msg) => {
             const pending = pendingManifestMutations.get(msg.id);
             if (!pending) {

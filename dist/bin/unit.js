@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import fs from '@magic/fs';
 import log from '@magic/log';
 import is from '@magic/types';
-import { sweepStaleManifest } from '../lib/caches/persistentCache.js';
+import { sweepStaleManifest, teardownManifestWorkers } from '../lib/caches/persistentCache.js';
+import { teardownDtsWorkers } from '../lib/dts/typeCheckDts.js';
+import { teardownBridgeWorkers } from './lib/sync/bridge.js';
 import { releaseDomHandles } from '../lib/dom/globals.js';
 import { buildDtsTestSuites } from '../lib/dts/index.js';
 import { getFNS } from '../lib/getFNS.js';
@@ -261,6 +263,21 @@ const init = async () => {
         // process.exitCode (not process.exit) lets stdout flush first: a hard
         // exit under load can drop the still-queued report (rare flake).
         process.exitCode = is.instance(outcome, Error) || (outcome && outcome.failed) ? 1 : 0;
+        // The run is over: tear down the helper workers (dts type-check, loader
+        // bridge, manifest writer). Their message channels keep the event loop
+        // REF'D even after worker.unref() - the implicit IPC port cannot be
+        // unref'd - so without this the process sits idle after the final
+        // "Ran ..." line until each worker's quiet-period timer fires: seconds
+        // of dead time per run. No loader task or type check can arrive after
+        // run() returns, so terminating them here is safe.
+        for (const teardown of [teardownDtsWorkers, teardownBridgeWorkers, teardownManifestWorkers]) {
+            try {
+                teardown();
+            }
+            catch {
+                // teardown must never break the run
+            }
+        }
         // The TS loader installs happy-dom globals process-wide (needed for
         // .svelte.ts imports); the per-test/suite timer scopes already swept
         // what tests owned. Whatever is still pending in the process registry

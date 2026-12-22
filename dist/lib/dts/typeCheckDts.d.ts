@@ -59,5 +59,14 @@ export declare const summarizeErrors: (errors: FormattedError[]) => string;
  */
 export declare const checkDtsFileImpl: (file: string, root: string) => Promise<DtsCheckResult>;
 export declare const checkDtsFile: (file: string, root: string) => Promise<DtsCheckResult>;
+/**
+ * Terminate every dts worker on this thread, regardless of which module copy
+ * created it. Called by the CLI once the run is over: the channel of a live
+ * worker keeps the event loop REF'D (worker.unref() does not unref the
+ * implicit IPC port - see the note on DTS_WORKER_IDLE_MS), so without this
+ * the process would sit idle until each worker's 5s quiet-period timer
+ * fired - seconds of dead time after the final "Ran ..." line.
+ */
+export declare const teardownDtsWorkers: () => void;
 /** Drop cached results (used by tests). */
 export declare const clearDtsCheckCache: () => void;
