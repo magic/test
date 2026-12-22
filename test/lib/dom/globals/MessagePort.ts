@@ -2,6 +2,11 @@ import is from '@magic/types'
 
 import { initGlobals } from '#lib/dom/globals.js'
 
+// Node's MessagePort has unref(); the DOM lib type used in tests doesn't.
+const unref = (port: MessagePort) => {
+  ;(port as { unref?: () => void }).unref?.()
+}
+
 // Every channel in this suite must have BOTH ports unref()'d before the test
 // returns: an open, ref'd MessagePort keeps the runner's event loop alive,
 // and the ports are garbage right after the test - the process would then
@@ -13,8 +18,8 @@ export default {
     {
       fn: () => {
         const { port1, port2 } = new MessageChannel()
-        port1.unref()
-        port2.unref()
+        unref(port1)
+        unref(port2)
         return port1
       },
       expect: is.object,
@@ -23,8 +28,8 @@ export default {
     {
       fn: () => {
         const { port1, port2 } = new MessageChannel()
-        port1.unref()
-        port2.unref()
+        unref(port1)
+        unref(port2)
         return port2
       },
       expect: is.object,
@@ -33,8 +38,8 @@ export default {
     {
       fn: () => {
         const { port1, port2 } = new MessageChannel()
-        port1.unref()
-        port2.unref()
+        unref(port1)
+        unref(port2)
         return port1.postMessage
       },
       expect: is.fn,
@@ -43,8 +48,8 @@ export default {
     {
       fn: () => {
         const { port1, port2 } = new MessageChannel()
-        port1.unref()
-        port2.unref()
+        unref(port1)
+        unref(port2)
         return port1.start
       },
       expect: is.fn,
@@ -53,8 +58,8 @@ export default {
     {
       fn: () => {
         const { port1, port2 } = new MessageChannel()
-        port1.unref()
-        port2.unref()
+        unref(port1)
+        unref(port2)
         return port1.close
       },
       expect: is.fn,
