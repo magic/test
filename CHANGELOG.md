@@ -1,5 +1,9 @@
 ### Changelog
 
+#### 0.3.71
+
+- test(dom): the MessageChannel globals suite works with ports that lack `unref()` — the DOM environment exposes happy-dom's `MessagePort` polyfill, which has no Node `unref()` (and the DOM lib type used in tests doesn't declare it either), while the suite called `port.unref()` directly; unref now runs through an optional call, so the suite's event-loop-free-exit guarantee holds for Node's ports and the polyfill's alike
+
 #### 0.3.70
 
 - fix typescript code generators for 7

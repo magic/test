@@ -1312,6 +1312,7 @@ Available: `has.not.property`, `has.not.properties`, `has.not.any`, `has.not.nes
 - Events: `Event`, `CustomEvent`, `MouseEvent`, `KeyboardEvent`, `InputEvent`, `TouchEvent`, `PointerEvent`, `ErrorEvent`, `WheelEvent`, `FocusEvent`, `ProgressEvent`, `AnimationEvent`, `TransitionEvent`, `PopStateEvent`, `HashChangeEvent`, `UIEvent`
 - Forms: `FormData`, `File`, `FileList`, `Blob`
 - Networking: `URL`, `URLSearchParams`, `XMLHttpRequest`, `fetch`, `WebSocket`
+- Messaging: `MessageChannel`, `MessagePort` — the polyfilled `MessagePort` has no Node-style `unref()`; an open, ref'd port keeps the runner's event loop alive, so unref or close ports by the end of a test
 - Storage: `Storage`, `sessionStorage`, `localStorage`
 - Observers: `MutationObserver`, `IntersectionObserver`, `ResizeObserver`
 - File APIs: `FileReader`, `AbortController`, `AbortSignal`
