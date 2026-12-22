@@ -457,6 +457,13 @@ const getDtsWorker = (): Worker => {
   const worker = new Worker(bootstrap, { eval: true })
   // Never keeps the run alive on its own.
   worker.unref()
+  getDtsWorkerRegistry().add(worker)
+  worker.on(
+    'exit',
+    () => {
+      getDtsWorkerRegistry().delete(worker)
+    },
+  )
   worker.on(
     'message',
     (msg: {
@@ -522,6 +529,42 @@ export const checkDtsFile = (file: string, root: string): Promise<DtsCheckResult
   cache.set(file, { mtimeMs, tsconfigMtimeMs, promise })
   promise.catch(() => cache.delete(file))
   return promise
+}
+
+/**
+ * Cross-module-copy worker registry, on globalThis so the CLI's end-of-run
+ * teardown reaches workers created by ANY copy of this module on the thread
+ * (dogfood runs load both the dist and the src copy: test files resolve
+ * '#lib/...' to src, the runner to dist). Without it a worker owned by the
+ * OTHER copy would survive the teardown and keep its channel ref'd.
+ */
+const dtsWorkerRegistryKey = '__magicTestDtsWorkers'
+const getDtsWorkerRegistry = (): Set<Worker> => {
+  const g = globalThis as Record<string, unknown>
+  if (!(g[dtsWorkerRegistryKey] instanceof Set)) {
+    g[dtsWorkerRegistryKey] = new Set<Worker>()
+  }
+  return g[dtsWorkerRegistryKey] as Set<Worker>
+}
+
+/**
+ * Terminate every dts worker on this thread, regardless of which module copy
+ * created it. Called by the CLI once the run is over: the channel of a live
+ * worker keeps the event loop REF'D (worker.unref() does not unref the
+ * implicit IPC port - see the note on DTS_WORKER_IDLE_MS), so without this
+ * the process would sit idle until each worker's 5s quiet-period timer
+ * fired - seconds of dead time after the final "Ran ..." line.
+ */
+export const teardownDtsWorkers = (): void => {
+  for (const worker of getDtsWorkerRegistry()) {
+    try {
+      void worker.terminate().catch(() => undefined)
+    } catch {
+      // already dead
+    }
+  }
+  getDtsWorkerRegistry().clear()
+  terminateDtsWorker()
 }
 
 /** Drop cached results (used by tests). */

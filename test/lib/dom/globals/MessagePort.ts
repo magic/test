@@ -2,12 +2,19 @@ import is from '@magic/types'
 
 import { initGlobals } from '#lib/dom/globals.js'
 
+// Every channel in this suite must have BOTH ports unref()'d before the test
+// returns: an open, ref'd MessagePort keeps the runner's event loop alive,
+// and the ports are garbage right after the test - the process would then
+// linger until a major GC collects them (seconds of dead time after the
+// final "Ran ..." line, worse under coverage's bigger heap).
 export default {
   beforeAll: initGlobals,
   tests: [
     {
       fn: () => {
-        const { port1 } = new MessageChannel()
+        const { port1, port2 } = new MessageChannel()
+        port1.unref()
+        port2.unref()
         return port1
       },
       expect: is.object,
@@ -15,7 +22,9 @@ export default {
     },
     {
       fn: () => {
-        const { port2 } = new MessageChannel()
+        const { port1, port2 } = new MessageChannel()
+        port1.unref()
+        port2.unref()
         return port2
       },
       expect: is.object,
@@ -23,7 +32,9 @@ export default {
     },
     {
       fn: () => {
-        const { port1 } = new MessageChannel()
+        const { port1, port2 } = new MessageChannel()
+        port1.unref()
+        port2.unref()
         return port1.postMessage
       },
       expect: is.fn,
@@ -31,7 +42,9 @@ export default {
     },
     {
       fn: () => {
-        const { port1 } = new MessageChannel()
+        const { port1, port2 } = new MessageChannel()
+        port1.unref()
+        port2.unref()
         return port1.start
       },
       expect: is.fn,
@@ -39,7 +52,9 @@ export default {
     },
     {
       fn: () => {
-        const { port1 } = new MessageChannel()
+        const { port1, port2 } = new MessageChannel()
+        port1.unref()
+        port2.unref()
         return port1.close
       },
       expect: is.fn,
