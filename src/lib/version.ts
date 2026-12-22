@@ -65,7 +65,7 @@ export const test = (
           const subTests = test(
             subLib as Record<string, unknown>,
             subSpecChildren as Record<string, unknown>,
-            `${parent}${name}`,
+            fullName,
           )
 
           return [parentTest, ...subTests].flat()
