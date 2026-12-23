@@ -72,17 +72,27 @@ const checkErrorMessage = (error, relFile) => `d.ts check could not run for ${re
  *
  * `excludes` are CLI --exclude glob patterns: matching declaration files
  * (or everything below a matching directory) are not collected or checked.
+ *
+ * Returns the virtual suites plus the per-file verdicts (`results`): a file
+ * passes when it compiles AND every declared symbol checks. The runners
+ * persist the verdicts via writeDtsCoverageResults so the coverage report can
+ * count declaration files as covered (see lib/dts/coverageResults.ts).
  */
 export const buildDtsTestSuites = async (root, excludes = []) => {
     const files = await collectDtsFiles(root, excludes);
     const checks = await checkAll(files, root);
     const suites = {};
+    const results = [];
     for (const check of checks) {
         const relFile = rel(root, check.file);
         const suiteKey = `${DTS_SUITE_PREFIX}${relFile}`;
         const tests = [];
         if (check.ok) {
             const r = check.result;
+            results.push({
+                file: check.file,
+                pass: r.filePass && r.symbols.every(sr => sr.pass),
+            });
             const fileError = r.filePass
                 ? ''
                 : `declaration file has type errors (${relFile}): ${summarizeErrors(r.fileErrors)}`;
@@ -119,6 +129,7 @@ export const buildDtsTestSuites = async (root, excludes = []) => {
         }
         else {
             const message = checkErrorMessage(check.error, relFile);
+            results.push({ file: check.file, pass: false });
             tests.push({
                 name: 'file compiles',
                 key: suiteKey,
@@ -131,6 +142,6 @@ export const buildDtsTestSuites = async (root, excludes = []) => {
         }
         suites[suiteKey] = tests;
     }
-    return suites;
+    return { suites, results };
 };
 //# sourceMappingURL=buildDtsTests.js.map

@@ -15,6 +15,7 @@ import is from '@magic/types'
 import { sweepStaleManifest } from '../lib/caches/persistentCache.js'
 import { releaseDomHandles } from '../lib/dom/globals.js'
 import { buildDtsTestSuites } from '../lib/dts/index.js'
+import { writeDtsCoverageResults } from '../lib/dts/coverageResults.js'
 import { getFNS } from '../lib/getFNS.js'
 import { describeSystem, shouldDescribeSystem } from '../lib/system/index.js'
 import { teardownWorkers } from '../lib/teardown.js'
@@ -179,10 +180,16 @@ const init = async () => {
       // Disable with MAGIC_TEST_SKIP_DTS_TESTS=1.
       if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
         try {
-          const dtsSuites = await buildDtsTestSuites(process.cwd(), getDtsExcludes())
+          const { suites: dtsSuites, results: dtsResults } = await buildDtsTestSuites(
+            process.cwd(),
+            getDtsExcludes(),
+          )
           for (const [key, suite] of Object.entries(dtsSuites)) {
             tests[key] = suite
           }
+          // hand the per-file verdicts to the parent so the coverage report
+          // can count declaration files as covered (no-op without the env)
+          await writeDtsCoverageResults(dtsResults)
         } catch (e) {
           // d.ts test generation must never break test collection
           console.error('Failed to generate .d.ts type tests:', e)

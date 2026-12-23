@@ -10,7 +10,9 @@ import fs from '@magic/fs';
 import is from '@magic/types';
 import { convertScript, mergeFileCoverage } from './convert.js';
 import { FileFilter } from './filter.js';
+import { DTS_COVERAGE_EXCLUDE } from './types.js';
 import { loadCoverage } from './v8read.js';
+import { countLines, dtsFileCoverage, readDtsCoverageResults, } from '../dts/coverageResults.js';
 const readCache = new Map();
 /** reads a source file, null when it cannot be read */
 const readSource = async (p) => {
@@ -164,6 +166,30 @@ export const buildCoverageMap = async (opts) => {
         });
         for (const fc of results) {
             mergeFileCoverage(files, fc);
+        }
+    }
+    // .d.ts files are never executed, so the V8 pass above can never contain
+    // them - and the pipeline excludes them (**/*.d.ts). Their coverage IS the
+    // type-check verdict the test child wrote: a passing file is reported as
+    // fully covered, a failing one as 0%. Include/exclude still apply (minus
+    // the d.ts exclusion itself), so --include/--exclude behave as expected.
+    if (opts.dtsResultsFile) {
+        const verdicts = await readDtsCoverageResults(opts.dtsResultsFile);
+        if (verdicts.length > 0) {
+            const dtsFilter = new FileFilter({
+                cwd: opts.cwd,
+                include: opts.include,
+                exclude: opts.exclude.filter(p => p !== DTS_COVERAGE_EXCLUDE),
+                extensions: opts.extensions,
+            });
+            for (const verdict of verdicts) {
+                if (files.has(verdict.file))
+                    continue;
+                if (!dtsFilter.shouldInstrument(verdict.file))
+                    continue;
+                const source = (await readSource(verdict.file)) ?? '';
+                files.set(verdict.file, dtsFileCoverage(verdict.file, verdict.pass, countLines(source)));
+            }
         }
     }
     return files;

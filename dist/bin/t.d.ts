@@ -28,6 +28,8 @@ export interface CoverageRuntimeOptions {
     extensions: string[];
     all: boolean;
     excludeAfterRemap: boolean;
+    /** JSON file the child writes the per-file .d.ts type-check verdicts to */
+    dtsResultsFile: string;
 }
 export interface UnitCommand {
     cmd: string;

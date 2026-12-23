@@ -32,6 +32,7 @@ import is from '@magic/types';
 import { CACHE_DIR } from '../constants.js';
 import { beginTimerScope } from '../lib/dom/globals.js';
 import { buildDtsTestSuites } from '../lib/dts/index.js';
+import { writeDtsCoverageResults } from '../lib/dts/coverageResults.js';
 import { getFNS } from '../lib/getFNS.js';
 import { isBeforeAllFile, isAfterAllFile, beforeAllFileNames, afterAllFileNames, } from '../lib/hookFiles.js';
 import { stats, warnLazySuite, lazySuiteWarning } from '../lib/index.js';
@@ -543,13 +544,16 @@ const registerTests = async () => {
     // MAGIC_TEST_SKIP_DTS_TESTS=1.
     if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
         try {
-            const dtsSuites = await buildDtsTestSuites(cwd, getDtsExcludes());
+            const { suites: dtsSuites, results: dtsResults } = await buildDtsTestSuites(cwd, getDtsExcludes());
             for (const [key, suite] of Object.entries(dtsSuites)) {
                 const tests = await convertSuite(suite, key);
                 if (tests.length > 0) {
                     allSuites.push({ name: key, tests, hooks: {} });
                 }
             }
+            // hand the per-file verdicts to the parent so the coverage report can
+            // count declaration files as covered (no-op without the env)
+            await writeDtsCoverageResults(dtsResults);
         }
         catch (e) {
             // d.ts test generation must never break test collection

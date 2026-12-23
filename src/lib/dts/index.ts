@@ -10,3 +10,11 @@ export {
 } from './typeCheckDts.js'
 export type { DtsCheckResult, SymbolResult, FormattedError } from './typeCheckDts.js'
 export { buildDtsTestSuites, DTS_SUITE_PREFIX } from './buildDtsTests.js'
+export {
+  DTS_COVERAGE_FILE_ENV,
+  readDtsCoverageResults,
+  writeDtsCoverageResults,
+  dtsFileCoverage,
+  countLines,
+} from './coverageResults.js'
+export type { DtsCoverageEntry } from './coverageResults.js'

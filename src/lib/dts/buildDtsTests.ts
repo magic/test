@@ -1,5 +1,6 @@
 import type { Test } from '../../types.js'
 import type { DtsCheckResult } from './typeCheckDts.js'
+import type { DtsCoverageEntry } from './coverageResults.js'
 
 import path from 'node:path'
 
@@ -89,14 +90,20 @@ const checkErrorMessage = (error: unknown, relFile: string): string =>
  *
  * `excludes` are CLI --exclude glob patterns: matching declaration files
  * (or everything below a matching directory) are not collected or checked.
+ *
+ * Returns the virtual suites plus the per-file verdicts (`results`): a file
+ * passes when it compiles AND every declared symbol checks. The runners
+ * persist the verdicts via writeDtsCoverageResults so the coverage report can
+ * count declaration files as covered (see lib/dts/coverageResults.ts).
  */
 export const buildDtsTestSuites = async (
   root: string,
   excludes: string[] = [],
-): Promise<Record<string, Test[]>> => {
+): Promise<{ suites: Record<string, Test[]>; results: DtsCoverageEntry[] }> => {
   const files = await collectDtsFiles(root, excludes)
   const checks = await checkAll(files, root)
   const suites: Record<string, Test[]> = {}
+  const results: DtsCoverageEntry[] = []
 
   for (const check of checks) {
     const relFile = rel(root, check.file)
@@ -105,6 +112,10 @@ export const buildDtsTestSuites = async (
 
     if (check.ok) {
       const r = check.result
+      results.push({
+        file: check.file,
+        pass: r.filePass && r.symbols.every(sr => sr.pass),
+      })
 
       const fileError = r.filePass
         ? ''
@@ -144,6 +155,7 @@ export const buildDtsTestSuites = async (
       }
     } else {
       const message = checkErrorMessage(check.error, relFile)
+      results.push({ file: check.file, pass: false })
       tests.push({
         name: 'file compiles',
         key: suiteKey,
@@ -158,5 +170,5 @@ export const buildDtsTestSuites = async (
     suites[suiteKey] = tests
   }
 
-  return suites
+  return { suites, results }
 }

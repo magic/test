@@ -101,6 +101,11 @@ export interface CoverageSummary {
   lines: MetricSummary
 }
 
+/** The glob t.ts always excludes from the V8 coverage pipeline: .d.ts files
+ * are never executed, so they can only appear via the d.ts type-check
+ * verdicts (see lib/dts/coverageResults.ts and buildCoverageMap). */
+export const DTS_COVERAGE_EXCLUDE = '**/*.d.ts'
+
 /** Options for generating the coverage report */
 export interface CoverageOptions {
   /** directory Node.js wrote the coverage-*.json files to (NODE_V8_COVERAGE) */
@@ -118,6 +123,10 @@ export interface CoverageOptions {
   /** apply exclude/include to the source-map-remapped path instead of the
    *  generated path */
   excludeAfterRemap?: boolean
+  /** JSON file with the per-file .d.ts type-check verdicts written by the
+   *  test child; verdict files are merged into the report as synthetic
+   *  (100% / 0%) file coverages */
+  dtsResultsFile?: string
   /** whether output supports ANSI colors */
   color?: boolean
   /** max table width, defaults to stdout columns */

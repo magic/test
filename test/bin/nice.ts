@@ -84,6 +84,7 @@ const tests: Test[] = [
         extensions: ['.js'],
         all: true,
         excludeAfterRemap: true,
+        dtsResultsFile: '/proj/coverage/tmp/dts-coverage.json',
       }
       const wrapped = wrapWithNice({ ...base, coverage }, 10)
       return { sameCoverage: wrapped.coverage === coverage, wrapped: wrapped.cmd }

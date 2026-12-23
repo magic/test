@@ -14,6 +14,7 @@ const COVERAGE_BASE = {
   extensions: ['.js', '.mjs', '.ts', '.svelte'],
   all: true,
   excludeAfterRemap: true,
+  dtsResultsFile: '/proj/coverage/tmp/dts-coverage.json',
 }
 
 export default [

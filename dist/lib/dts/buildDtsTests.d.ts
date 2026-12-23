@@ -1,4 +1,5 @@
 import type { Test } from '../../types.js';
+import type { DtsCoverageEntry } from './coverageResults.js';
 /**
  * Suite key prefix for the virtual .d.ts test suites.
  *
@@ -31,5 +32,13 @@ export declare const DTS_SUITE_PREFIX = "/__dts__/";
  *
  * `excludes` are CLI --exclude glob patterns: matching declaration files
  * (or everything below a matching directory) are not collected or checked.
+ *
+ * Returns the virtual suites plus the per-file verdicts (`results`): a file
+ * passes when it compiles AND every declared symbol checks. The runners
+ * persist the verdicts via writeDtsCoverageResults so the coverage report can
+ * count declaration files as covered (see lib/dts/coverageResults.ts).
  */
-export declare const buildDtsTestSuites: (root: string, excludes?: string[]) => Promise<Record<string, Test[]>>;
+export declare const buildDtsTestSuites: (root: string, excludes?: string[]) => Promise<{
+    suites: Record<string, Test[]>;
+    results: DtsCoverageEntry[];
+}>;

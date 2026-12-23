@@ -11,6 +11,8 @@ import is from '@magic/types'
 
 import * as stats from '../lib/stats/index.js'
 import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
+import { DTS_COVERAGE_FILE_ENV } from '../lib/dts/coverageResults.js'
+import { DTS_COVERAGE_EXCLUDE } from '../lib/coverage/types.js'
 import {
   describeSystem,
   getMaxOldSpaceMb,
@@ -164,6 +166,8 @@ export interface CoverageRuntimeOptions {
   extensions: string[]
   all: boolean
   excludeAfterRemap: boolean
+  /** JSON file the child writes the per-file .d.ts type-check verdicts to */
+  dtsResultsFile: string
 }
 
 export interface UnitCommand {
@@ -317,10 +321,12 @@ export const buildUnitCommand = ({
 
   const excludes = (exclude ?? ['test']).map(String)
 
-  // Always exclude declaration files from coverage. A bare `.d.ts` glob would
-  // only match a literal hidden file named `.d.ts`, so use `**/*.d.ts` to
-  // match declaration files at any depth.
-  const DTS_EXCLUDE = '**/*.d.ts'
+  // Always exclude declaration files from the V8 coverage pipeline: they are
+  // never executed, so runtime coverage can never contain them. Their coverage
+  // comes from the d.ts type-check verdicts instead (dtsResultsFile below).
+  // A bare `.d.ts` glob would only match a literal hidden file named `.d.ts`,
+  // so use `**/*.d.ts` to match declaration files at any depth.
+  const DTS_EXCLUDE = DTS_COVERAGE_EXCLUDE
   if (!excludes.includes(DTS_EXCLUDE)) {
     excludes.push(DTS_EXCLUDE)
   }
@@ -338,6 +344,7 @@ export const buildUnitCommand = ({
       extensions: ['.js', '.mjs', '.ts', '.svelte'],
       all: true,
       excludeAfterRemap: true,
+      dtsResultsFile: path.join(reportsDir, 'tmp', 'dts-coverage.json'),
     },
   }
 }
@@ -549,6 +556,7 @@ const run = async () => {
     spawnEnv = {
       ...process.env,
       NODE_V8_COVERAGE: coverage.tempDir,
+      [DTS_COVERAGE_FILE_ENV]: coverage.dtsResultsFile,
       ...(resultsFile ? { [RESULTS_FILE_ENV]: resultsFile } : {}),
     }
   }
@@ -578,6 +586,7 @@ const run = async () => {
           extensions: coverage.extensions,
           all: coverage.all,
           excludeAfterRemap: coverage.excludeAfterRemap,
+          dtsResultsFile: coverage.dtsResultsFile,
         })
       } catch (err) {
         log.error(err as Error)
