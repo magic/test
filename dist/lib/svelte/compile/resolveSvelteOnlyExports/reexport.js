@@ -24,6 +24,34 @@ import { resolvePackageExport } from '../resolvePackageExport.js';
 import { computeTempPath, writeTempFile } from '../tempFiles.js';
 import { transformForNode } from '../transformForNode.js';
 import { degradedStore, resolveAppImport, resolveRelativeToUrl, withCompileTimeout, SVELTE_EXPORT_COMPILE_TIMEOUT_MS, } from './state.js';
+/**
+ * Classify a failed svelte-only barrel compile (OPEN_ISSUES §7 P1.1).
+ *
+ * The old placeholder (`export const X = {}`) turned the real cause into a
+ * baffling "X is not a function" at test time, far from the failure — and a
+ * NON-timeout compile error was stubbed with no warning at all. `cause` is
+ * the message the throwing placeholder carries; `isTimeout` decides whether
+ * the transform must be marked degraded (uncached — a retry next run may
+ * succeed under less load; a content-addressed cache key would otherwise
+ * serve the stub forever for an unchanged source).
+ */
+export const degradedCompileInfo = (sourcePath, e) => {
+    const err = is.instance(e, Error) ? e : new Error(String(e));
+    const isTimeout = err.message.startsWith('compile timeout');
+    const detail = isTimeout
+        ? `did not compile within ${SVELTE_EXPORT_COMPILE_TIMEOUT_MS / 1000}s (machine load?)`
+        : `failed to compile: ${err.message}`;
+    return {
+        isTimeout,
+        cause: `svelte-only barrel: ${path.basename(sourcePath)} ${detail}. This export is a placeholder — this error is the real cause of the failure.`,
+    };
+};
+/**
+ * Placeholder export for a degraded compile: callable, and throws the cause
+ * WHEN USED, so the failure points at the compile that failed instead of a
+ * generic TypeError. Property access behaves like the old `{}` (undefined).
+ */
+export const degradedExportStub = (name, cause) => `export const ${name} = function ${name}() { throw new Error(${JSON.stringify(cause)}) }`;
 // Process a `.js` file reachable via re-exports. When it was already processed in this
 // traversal (shared `visited` set, e.g. the same file re-exported both via
 // `export * from './x.js'` and `export * as X from './x.js'`), reuse the already-written
@@ -84,17 +112,21 @@ export const handleJsWithSvelteReexports = async (code, jsFilePath, _sourceDir, 
                 });
             }
             catch (e) {
-                if (is.instance(e, Error) && e.message.startsWith('compile timeout')) {
+                const { isTimeout, cause } = degradedCompileInfo(absoluteSveltePath, e);
+                if (isTimeout) {
                     const degraded = degradedStore.getStore();
                     if (degraded) {
                         degraded.hit = true;
                     }
-                    log.warn(`svelte-only barrel: ${path.basename(absoluteSveltePath)} did not compile within ${SVELTE_EXPORT_COMPILE_TIMEOUT_MS / 1000}s (machine load?) — emitting a {} placeholder. The result is not cached; the next run retries.`);
+                    log.warn(`${cause} Emitting a throwing placeholder. The result is not cached; the next run retries.`);
+                }
+                else {
+                    log.warn(`${cause} Emitting a throwing placeholder.`);
                 }
                 const svelteDefaultName = path.basename(absoluteSveltePath, '.svelte');
                 replacements.push({
                     original: firstExp.originalText || `export * from '${firstExp.source}'`,
-                    replacement: `export const ${svelteDefaultName} = {}`,
+                    replacement: degradedExportStub(svelteDefaultName, cause),
                 });
             }
         }
@@ -136,19 +168,23 @@ export const handleJsWithSvelteReexports = async (code, jsFilePath, _sourceDir, 
                 }
             }
             catch (e) {
-                if (is.instance(e, Error) && e.message.startsWith('compile timeout')) {
+                const { isTimeout, cause } = degradedCompileInfo(absoluteSveltePath, e);
+                if (isTimeout) {
                     const degraded = degradedStore.getStore();
                     if (degraded) {
                         degraded.hit = true;
                     }
-                    log.warn(`svelte-only barrel: ${path.basename(absoluteSveltePath)} did not compile within ${SVELTE_EXPORT_COMPILE_TIMEOUT_MS / 1000}s (machine load?) — emitting a {} placeholder. The result is not cached; the next run retries.`);
+                    log.warn(`${cause} Emitting throwing placeholders. The result is not cached; the next run retries.`);
+                }
+                else {
+                    log.warn(`${cause} Emitting throwing placeholders.`);
                 }
                 exps.forEach(exp => {
                     const exportName = exp.alias || exp.name;
                     replacements.push({
                         original: firstExp.originalText ||
                             `export { ${exps.map(e => e.name).join(', ')} } from '${firstExp.source}'`,
-                        replacement: `export const ${exportName} = {}`,
+                        replacement: degradedExportStub(exportName, cause),
                     });
                 });
             }
