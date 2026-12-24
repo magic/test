@@ -68,20 +68,35 @@ export default [
   },
   {
     fn: () => {
-      const before = describePendingImageDecodes()
+      // The registry is process-shared: a full-suite run can have decodes
+      // in flight from earlier image tests, so assert the registry GREW by
+      // one (and the fake entry is the oldest) instead of assuming idle.
       const list = getPendingImageDecodes()
+      const beforeCount = list.length
+      const before = describePendingImageDecodes()
       list.push({ start: Date.now() - 5000, label: 'data:image/png;base64,TEST' })
       try {
-        return { before, after: describePendingImageDecodes() }
+        const after = describePendingImageDecodes()
+        return {
+          grew: list.length === beforeCount + 1,
+          mentionsCount: after.includes(`image decodes pending: ${beforeCount + 1}`),
+          mentionsOldest: after.includes('oldest 500'),
+          idleDescribesEmpty: beforeCount === 0 ? before === '' : true,
+        }
       } finally {
-        list.length = 0
+        list.splice(
+          list.findIndex(d => d.label === 'data:image/png;base64,TEST'),
+          1,
+        )
       }
     },
     expect: has.properties({
-      before: '',
-      after: has.string('image decodes pending: 1', 'oldest 500'),
+      grew: true,
+      mentionsCount: true,
+      mentionsOldest: true,
+      idleDescribesEmpty: true,
     }),
-    info: 'the pending-decode registry describes in-flight native decodes (oldest elapsed) and is empty when idle',
+    info: 'the pending-decode registry describes in-flight native decodes (count + oldest elapsed) and survives pre-existing entries from other tests',
   },
   {
     fn: () => collectTimeoutDiagnostics(new Error('some assertion blew up')),
@@ -94,17 +109,27 @@ export default [
         { setTimeout: () => undefined },
         async () => {
           const list = getPendingImageDecodes()
+          const beforeCount = list.length
           list.push({ start: Date.now() - 30000, label: 'data:image/png;base64,TEST' })
           try {
-            return await collectTimeoutDiagnostics(
+            const diagnostics = await collectTimeoutDiagnostics(
               new Error('Test timed out after 30000ms: /lib/dom/image.ts.isImageTransparent'),
             )
+            return {
+              mentionsDecodes: diagnostics.includes(
+                `image decodes pending: ${beforeCount + 1}`,
+              ),
+              mentionsStarved: diagnostics.includes('dom timer probe: starved'),
+            }
           } finally {
-            list.length = 0
+            list.splice(list.findIndex(d => d.label === 'data:image/png;base64,TEST'), 1)
           }
         },
       ),
-    expect: has.string('image decodes pending: 1', 'dom timer probe: starved'),
+    expect: has.properties({
+      mentionsDecodes: true,
+      mentionsStarved: true,
+    }),
     info: 'a timed-out test with a pending decode AND a starved timer system reports both — the P4 discriminating data',
   },
 ] satisfies Test[]
