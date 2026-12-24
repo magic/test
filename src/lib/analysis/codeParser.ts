@@ -176,7 +176,10 @@ export const getPortPatterns = (code: string): string[] => {
     ports.push(...fetchMatch)
   }
 
-  const globalMatch = code.match(/globalThis\[\w*port\w*\]|globalThis\.\w*port\w*/gi)
+  // A cast like `(globalThis as X).apiPort` survives strip-mode type stripping
+  // as `globalThis    ).apiPort` (annotation replaced by whitespace), so allow
+  // whitespace + closing parens between `globalThis` and the property.
+  const globalMatch = code.match(/globalThis\s*\)*\s*(?:\[\w*port\w*\]|\.\w*port\w*)/gi)
   if (globalMatch) {
     ports.push(...globalMatch)
   }
@@ -197,7 +200,7 @@ export const getFilePaths = (code: string): string[] => {
     })
   }
 
-  const globalFileMatch = code.match(/globalThis\.\w+File\w*/gi)
+  const globalFileMatch = code.match(/globalThis\s*\)*\s*\.\w+File\w*/gi)
   if (globalFileMatch) {
     files.push(...globalFileMatch)
   }

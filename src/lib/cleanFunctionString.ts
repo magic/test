@@ -14,6 +14,22 @@ const CLEAN_PATTERNS: [RegExp, string][] = [
   [/(?:\(\s*\)\s*=>\s+)/g, ''],
 ]
 
+/**
+ * Node's type stripper (`stripTypeScriptTypes`, mode: 'strip') replaces type
+ * annotations with whitespace so line/column positions survive, which leaves
+ * arrow parameter lists padded: `(x        , y        ) => x + y`. Collapse
+ * that back to `(x, y) => x + y` so cleaned output is stable regardless of
+ * which transpiler loaded the file.
+ */
+export const normalizeArrowParams = (str: string): string =>
+  str.replace(/\(([^()]*?)\)(\s*=>)/g, (_match, params: string, arrow: string) => {
+    const normalized = params
+      .replace(/\s*,\s*/g, ', ')
+      .replace(/^\s+/, '')
+      .replace(/\s+$/, '')
+    return `(${normalized})${arrow}`
+  })
+
 export const cleanFunctionString = (fn: unknown): string => {
   if (!fn) {
     return 'false'
@@ -28,7 +44,7 @@ export const cleanFunctionString = (fn: unknown): string => {
     for (const [pattern, replacement] of CLEAN_PATTERNS) {
       str = str.replace(pattern, replacement)
     }
-    return str
+    return normalizeArrowParams(str)
   }
 
   if (is.object(fn)) {
@@ -41,7 +57,7 @@ export const cleanFunctionString = (fn: unknown): string => {
     for (const [pattern, replacement] of CLEAN_PATTERNS) {
       str = str.replace(pattern, replacement)
     }
-    return str
+    return normalizeArrowParams(str)
   }
 
   return JSON.stringify(fn)

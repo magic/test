@@ -2,6 +2,7 @@ import type { InputValue, JsonSafe } from '../types.js'
 
 import is from '@magic/types'
 
+import { normalizeArrowParams } from './cleanFunctionString.js'
 import { env } from './env.js'
 
 /**
@@ -36,7 +37,9 @@ export const stringify = (object: InputValue): JsonSafe => {
     }
     return object.substring(0, limit)
   } else if (is.function(object)) {
-    return object.toString()
+    // strip-mode type stripping pads parameter lists with whitespace
+    // (`(x        ) => x + 1`); normalize so output is transpiler-stable
+    return normalizeArrowParams(object.toString())
   } else if (is.array(object)) {
     return object.map(item => stringify(item as InputValue))
   } else if (is.objectNative(object)) {

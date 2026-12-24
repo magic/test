@@ -1,4 +1,5 @@
 import is from '@magic/types';
+import { normalizeArrowParams } from './cleanFunctionString.js';
 import { env } from './env.js';
 /**
  * Recursively stringifies parts of an input value to make it JSON-safe.
@@ -31,7 +32,9 @@ export const stringify = (object) => {
         return object.substring(0, limit);
     }
     else if (is.function(object)) {
-        return object.toString();
+        // strip-mode type stripping pads parameter lists with whitespace
+        // (`(x        ) => x + 1`); normalize so output is transpiler-stable
+        return normalizeArrowParams(object.toString());
     }
     else if (is.array(object)) {
         return object.map(item => stringify(item));

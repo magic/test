@@ -2,6 +2,7 @@
 
 #### Unreleased
 
+- fix: function-string cleaning and the isolation analysis tolerate strip-mode type padding — Node's `stripTypeScriptTypes` (mode `strip`) replaces type annotations with whitespace, so hook sources arrive as `(x        , y        ) => x + y` and `(globalThis    ).apiPort`; `cleanFunctionString`/`stringify` normalize arrow parameter lists, and the `globalThis` port/file regexes tolerate the stripped cast's parens and whitespace. Behavior is unchanged for transpiler output
 - feat(coverage): the .d.ts type-check verdicts count as coverage. Declaration files are never executed, so V8 coverage can never report anything for them — and since 204d331a they were excluded from the report entirely, leaving types-only packages (e.g. @systemkollektiv/types) with an empty coverage table. The runners (unit.js and the native runner) now persist the per-file verdicts of the virtual d.ts suites to the coverage temp dir (`MAGIC_TEST_DTS_COVERAGE_FILE`), and the report merges them back in: a file whose suite passes (file compiles + every declared symbol checks) is reported as 100%, a failing one as 0% with its lines listed as uncovered. `--include`/`--exclude` still apply (minus the internal d.ts exclusion), `MAGIC_TEST_SKIP_DTS_TESTS=1` and `--filter` runs simply report no d.ts entries
 
 #### 0.3.71
