@@ -10,8 +10,6 @@ export const View = () => [
   Pre(`
 # fast mode - no coverage, only shows failures
 t -p
-# or via the recommended npm script
-npm test
 `),
 
   h2({}, 'Shard Large Test Suites'),

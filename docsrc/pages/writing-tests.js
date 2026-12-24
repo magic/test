@@ -210,7 +210,7 @@ export default [
 import type { Test } from '@magic/test'
 
 export default [
-  { fn: () => true, expect: true, info: 'TypeScript test works!' }
+  { fn: () => true, expect: true, info: 'TypeScript test works' }
 ] satisfies Test[]
 `),
 

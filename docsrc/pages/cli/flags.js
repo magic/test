@@ -29,9 +29,9 @@ export const View = () => [
   h3({}, 'Basic Test Run'),
 
   Pre(`
-npm run coverage  # runs with coverage
+npm run coverage  # runs with coverage (same as npm test)
 
-npm test  # t -p, no coverage (faster)
+npm run test:ci  # t -p, no coverage (faster)
 `),
 
   h3({}, 'Shard Large Test Suite'),
