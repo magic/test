@@ -29,8 +29,7 @@ import { load, resolve } from './tsLoader.js';
 const defaultWarningListeners = process.listeners('warning');
 process.removeAllListeners('warning');
 process.on('warning', warning => {
-    if (warning.name === 'ExperimentalWarning' &&
-        warning.message.includes('stripTypeScriptTypes')) {
+    if (warning.name === 'ExperimentalWarning' && warning.message.includes('stripTypeScriptTypes')) {
         return;
     }
     for (const listener of defaultWarningListeners) {

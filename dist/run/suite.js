@@ -4,7 +4,9 @@ import error from '@magic/error';
 import log from '@magic/log';
 import is from '@magic/types';
 import { beginTimerScope } from '../lib/dom/globals.js';
+import { env } from '../lib/env.js';
 import { getFNS, ERRORS, getTestFileImportNames, analyzeTestHooks, warnLazySuite, } from '../lib/index.js';
+import { runCapturedHook } from '../lib/outputCapture.js';
 import { Store } from '../lib/store.js';
 import { isolation } from './isolation.js';
 import { handleSuiteHooks, suiteHasBeforeAllOrAfterAll, runIsolatedArray, runSequentialHooked, runParallelArray, isSuite, } from './lib/index.js';
@@ -209,7 +211,9 @@ const runSuiteCore = async (props) => {
         // Single source of truth for isolation decisions (array and object suites alike)
         const analysis = await analyzeSuite(tests, testFilePath);
         const executeSuite = async () => {
-            const { afterAllCleanup } = await handleSuiteHooks(tests);
+            // --failed-only: beforeAll/afterAll output is dropped on success,
+            // flushed if the hook throws
+            const { afterAllCleanup } = await runCapturedHook(() => handleSuiteHooks(tests), `${name} beforeAll`);
             if (is.array(tests)) {
                 results = await runTestArray(tests, analysis, name, parent, pkg, store, rawResults, testFileUrl);
             }
@@ -228,12 +232,13 @@ const runSuiteCore = async (props) => {
                 const cleanupResult = afterAllCleanup();
                 // If the cleanup returns a Promise, await it; otherwise continue synchronously
                 if (cleanupResult && is.promise(cleanupResult)) {
-                    await cleanupResult;
+                    await runCapturedHook(() => cleanupResult, `${name} beforeAll cleanup`);
                 }
             }
             // Then run afterAll hook
-            if (is.objectNative(tests) && is.function(tests.afterAll)) {
-                await tests.afterAll();
+            const afterAll = is.objectNative(tests) ? tests.afterAll : undefined;
+            if (is.function(afterAll)) {
+                await runCapturedHook(() => afterAll(), `${name} afterAll`);
             }
             return suite;
         };
@@ -260,7 +265,13 @@ const runSuiteCore = async (props) => {
     }
     catch (e) {
         if (is.error(e) && hasErrorCode(e) && e.code === ERRORS.E_EMPTY_SUITE) {
-            log.error(e.code, e.message);
+            // --failed-only (quiet): an empty suite produces no test results, so
+            // this line would be the ONLY trace - but fixture test files export
+            // empty suites on purpose (e.g. nestedObjectExport), making it
+            // pass-side noise. Verbose mode keeps it.
+            if (!env.isFailedOnly() || env.isVerbose()) {
+                log.error(e.code, e.message);
+            }
         }
         else {
             log.error(ERRORS.E_RUN_SUITE_UNKNOWN, { suite: name, error: e });

@@ -35,6 +35,32 @@ const childBackstopEnv = (): Record<string, string> => ({
  */
 const busyScale = (): number => ((os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 12 : 1)
 
+/**
+ * Each child is a FULL unit.js startup (discovery, TS import, prewarm,
+ * worker shims) and the whole tree inherits the parent's nice'd priority —
+ * five concurrent child runners oversubscribe the machine and starve each
+ * other, which stretches every child's wall time and trips the busyScale
+ * budgets. Serialize the child runs: one child process at a time.
+ * Same promise-chain pattern as the infoReport suite lock.
+ */
+let spawnChain: Promise<unknown> = Promise.resolve()
+const lockChildRun = <T>(fn: () => Promise<T>): Promise<T> => {
+  const run = spawnChain.then(fn)
+  spawnChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
+/**
+ * Per-test budget for the serialized runs: a test may queue behind up to
+ * four other child runs, each bounded by its own 30s×scale guard, so the
+ * stock 30s per-test timeout would fire on the queue wait alone. Scales
+ * with the same busy factor as the guards (6 = one run + 4 queued slots).
+ */
+const childQueueTimeoutMs = (): number => 30_000 * 6 * busyScale()
+
 type ChildResult = {
   code: number | null
   signal: string | null
@@ -63,6 +89,11 @@ const runChild = async (
   // The children are a vehicle, not a target: their own V8 coverage data
   // would land in the parent's temp dir and skew the merged report.
   delete childEnv.NODE_V8_COVERAGE
+  // The parent's output flags reshape the child's report (--fail suppresses
+  // 100%-pass suite summaries, --verbose adds pass lines); the assertions
+  // below expect the default report shape.
+  delete childEnv.MAGIC_TEST_FAILED_ONLY
+  delete childEnv.MAGIC_TEST_VERBOSE
   const child = spawn(process.execPath, args, {
     cwd,
     env: childEnv,
@@ -114,7 +145,7 @@ const withChildProject = async (
   )
   await writeFile(path.join(dir, 'test', 'main.ts'), source)
   try {
-    return { ...(await runChild([unitBin], dir, env)), label }
+    return { ...(await lockChildRun(() => runChild([unitBin], dir, env))), label }
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
   }
@@ -153,6 +184,7 @@ export default {
       r.out.includes('hooks boom') &&
       r.out.includes('Pass: 2/3') &&
       r.ms < 25000 * r.scale,
+    timeout: childQueueTimeoutMs(),
     info: 'beforeAll/beforeEach/afterEach run in the batch worker; a throwing test is reported and does not hang the run',
   },
   {
@@ -189,6 +221,7 @@ export default [
       ),
     expect: (r: ChildResult) =>
       !r.timedOut && r.code === 0 && r.out.includes('Ran 2 tests') && r.out.includes('100%'),
+    timeout: childQueueTimeoutMs(),
     info: 'MAGIC_TEST_WORKER_REUSE=0 runs each hooked test in its own single-mode worker',
   },
   {
@@ -217,6 +250,7 @@ export default {
       ),
     expect: (r: ChildResult) =>
       !r.timedOut && r.code === 1 && r.out.includes('Pass: 0/1') && !r.out.includes('100%'),
+    timeout: childQueueTimeoutMs(),
     info: 'a test-file import failure inside the worker fails the whole batch (suite 0/1, exit 1)',
   },
   {
@@ -250,6 +284,7 @@ export default [
       ),
     expect: (r: ChildResult) =>
       !r.timedOut && r.code === 0 && r.out.includes('Ran 2 tests') && r.out.includes('100%'),
+    timeout: childQueueTimeoutMs(),
     info: 'isolated array suite without beforeAll: hooked test in worker, unhooked test in parallel on the main thread',
   },
   {
@@ -277,6 +312,7 @@ export default [
       ),
     expect: (r: ChildResult) =>
       !r.timedOut && r.code === 0 && r.out.includes('Ran 1 test') && r.ms < 25000 * r.scale,
+    timeout: childQueueTimeoutMs(),
     info: 'a leaked fire-and-forget timer does not stall the exit — the child reports and exits well under the 30s backstop',
   },
 ] satisfies Test[]

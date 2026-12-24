@@ -55,7 +55,7 @@ const res = cli({
             '--timing': 'show slowest tests (alias: --slow, -s)',
             '--workers': 'max parallel workers (default: auto, env: MAGIC_TEST_WORKERS)',
             '--nice': 'CPU nice value 0-19 for the test process (default 10 on macOS/Linux: keeps the machine responsive; 0 = no throttling, env: MAGIC_TEST_NICE)',
-            '--failed-only': 'print only failing suites and their fail blocks (no pass lines, no coverage table) — built for feeding test output to an LLM; pair with --error-length 0 for untruncated error strings (unit runner; ignored with --native)',
+            '--failed-only': 'silent except failing tests: no banner/progress/pass lines, tests’ own console output of passing suites is dropped (failures still print theirs) — a final summary is always printed; built for feeding test output to an LLM, pair with --error-length 0 for untruncated error strings (unit runner; ignored with --native)',
             '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
             '--cache': 'print what is in the compile cache after the run (size, entries, stamps, cap)',
         },
@@ -250,7 +250,12 @@ const run = async () => {
     const pkgPath = path.join(cwd, 'package.json');
     const content = await fs.readFile(pkgPath, 'utf-8');
     const { name, version } = JSON.parse(content);
-    log(`### ${log.color('green', 'Testing package:')} ${name}@${version}\n`);
+    // --failed-only (quiet): no banner, no system describe, no pass-side noise -
+    // failing tests and the final summary only. -l/--verbose brings everything back.
+    const failedOnlyQuiet = env.isFailedOnly() && !env.isVerbose();
+    if (!failedOnlyQuiet) {
+        log(`### ${log.color('green', 'Testing package:')} ${name}@${version}\n`);
+    }
     const isProd = res.args.production;
     if (isProd) {
         process.env.MAGIC_TEST_ENV = 'production';
@@ -381,7 +386,7 @@ const run = async () => {
     if (workerTimeout) {
         process.env.MAGIC_TEST_WORKER_TIMEOUT_MS = workerTimeout;
     }
-    if (shouldDescribeSystem()) {
+    if (shouldDescribeSystem() && !failedOnlyQuiet) {
         log(`${describeSystem()} · budgets: discovery ${process.env.MAGIC_TEST_DISCOVERY_TIMEOUT ?? '30000'}ms, ` +
             `test ${process.env.MAGIC_TEST_TIMEOUT ?? '30000'}ms, workers ${getEffectiveWorkerLimit()}` +
             (maxOldSpaceMb ? `, heap ${maxOldSpaceMb}MiB` : ''));
@@ -432,8 +437,7 @@ const run = async () => {
         if (coverage) {
             // --failed-only: the coverage table is pass-side noise; only the run
             // summary (below) survives. -l brings the table back.
-            const failedOnlyQuiet = env.isFailedOnly() && !process.env.MAGIC_TEST_VERBOSE && !res.args.cache;
-            if (!failedOnlyQuiet) {
+            if (!failedOnlyQuiet || res.args.cache) {
                 try {
                     await stats.coverage({
                         tempDir: coverage.tempDir,

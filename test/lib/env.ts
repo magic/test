@@ -95,13 +95,16 @@ export default [
     info: 'isProd returns false without -p flag',
   },
   // isVerbose
+  // The runner's own flags leak into the test process (`t -l` sets
+  // MAGIC_TEST_VERBOSE=*** so pin the env to empty for the argv contrast -
+  // same pattern as the getErrorLength tests below.
   {
-    fn: () => withArgv(['--verbose'], () => env.isVerbose()),
+    fn: () => withEnv({}, () => withArgv(['--verbose'], () => env.isVerbose())),
     expect: true,
     info: 'isVerbose returns true with --verbose flag',
   },
   {
-    fn: () => withArgv(['-v'], () => env.isVerbose()),
+    fn: () => withEnv({}, () => withArgv(['-v'], () => env.isVerbose())),
     expect: false,
     info: 'isVerbose returns false with -v flag',
   },

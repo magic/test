@@ -2,6 +2,7 @@ import log from '@magic/log';
 import is from '@magic/types';
 import { beginTimerScope } from '../lib/dom/globals.js';
 import { toCleanError, cleanFunctionString, getTestKey, ERRORS } from '../lib/index.js';
+import { beginOutputCapture, endOutputCapture, runCaptured } from '../lib/outputCapture.js';
 import { Store } from '../lib/store.js';
 import { isolation } from './isolation.js';
 import { executeTest, prepareTest, runTestCore, testNeedsIsolation } from './lib/index.js';
@@ -35,6 +36,9 @@ export const runTest = async (test, store, rawResults) => {
     const testName = test.name || '';
     const testParent = test.parent || '';
     const { componentFile, componentProps, componentContext } = prepareTest(test);
+    // --failed-only capture session for this test (see below); hoisted so the
+    // outer catch can flush it when the test blows up before producing a result
+    let captureSession = null;
     try {
         const { fn, name, pkg, before, parent, tests, info } = test;
         if (!is.ownProp(test, 'fn')) {
@@ -60,6 +64,13 @@ export const runTest = async (test, store, rawResults) => {
         const msg = cleanFunctionString(fn);
         const key = test.key || getTestKey(pkg, parent, name);
         const needsIsolation = testNeedsIsolation(test);
+        // --failed-only: capture this test's own output (console/stdout writes
+        // from the test and the libraries it exercises) and print it ONLY when
+        // the test failed - a passing test's logs are dropped, keeping the run
+        // silent. Attribution is per-async-context (AsyncLocalStorage), so even
+        // parallel main-thread tests get their own buffer. beginOutputCapture()
+        // returns null outside quiet mode; runCaptured is then a plain passthrough.
+        captureSession = beginOutputCapture();
         let isolatedResult;
         // Per-test timer scope: everything this test schedules (before/fn/after
         // hooks, component mount, the runner's own test timeout) is cleared when
@@ -67,7 +78,7 @@ export const runTest = async (test, store, rawResults) => {
         // fire into later tests or keep the process alive.
         const timerScope = beginTimerScope();
         try {
-            isolatedResult = await timerScope.run(async () => {
+            isolatedResult = await runCaptured(captureSession, () => timerScope.run(async () => {
                 if (needsIsolation) {
                     return await isolation.executeIsolated(key, async () => {
                         let afterCleanup;
@@ -92,10 +103,10 @@ export const runTest = async (test, store, rawResults) => {
                     });
                 }
                 return await executeTestNoIsolation(test, key, componentFile, componentProps, componentContext);
-            });
+            }));
             const afterCleanup = isolatedResult.afterCleanup;
             if (is.function(afterCleanup)) {
-                await timerScope.run(async () => {
+                await runCaptured(captureSession, () => timerScope.run(async () => {
                     try {
                         await afterCleanup();
                     }
@@ -107,13 +118,19 @@ export const runTest = async (test, store, rawResults) => {
                             error: toCleanError(e),
                         });
                     }
-                });
+                }));
             }
         }
         finally {
             // The test is done (result evaluated, afterCleanup run): clear whatever
             // timers it left behind. finally so failed tests get swept too.
             timerScope.end();
+        }
+        if (captureSession) {
+            // flush the captured output of a FAILING test (before the FAIL line so
+            // the log sits above the failure detail); drop it silently on pass
+            endOutputCapture(captureSession, { flush: !isolatedResult.pass, label: key });
+            captureSession = null;
         }
         if (!isolatedResult.pass) {
             let testName = name;
@@ -141,6 +158,11 @@ export const runTest = async (test, store, rawResults) => {
         return testResult;
     }
     catch (e) {
+        if (captureSession) {
+            // the test blew up before a result existed: that IS a failure
+            endOutputCapture(captureSession, { flush: true, label: testKey });
+            captureSession = null;
+        }
         log.error(ERRORS.E_TEST_FN, {
             testKey: testKey,
             testName: testName,

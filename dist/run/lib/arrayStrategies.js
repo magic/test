@@ -12,6 +12,7 @@
  * - runParallelArray:    no isolation needed → plain parallel execution.
  * -------------------------------------------------------------------------- */
 import is from '@magic/types';
+import { runCapturedHook } from '../../lib/outputCapture.js';
 import { getWorkerPool } from '../../lib/workerPool.js';
 import { isolation } from '../isolation.js';
 import { runTest } from '../test.js';
@@ -157,15 +158,18 @@ export const runSequentialHooked = async (args) => {
     const results = [];
     for (const t of tests) {
         const test = wrapTest(t, name, parent, pkg);
-        if (suiteObj && is.function(suiteObj.beforeEach)) {
-            await suiteObj.beforeEach();
+        const beforeEach = suiteObj?.beforeEach;
+        if (is.function(beforeEach)) {
+            // --failed-only: hook output is dropped on success, flushed if it throws
+            await runCapturedHook(() => beforeEach(), `${name} beforeEach`);
         }
         const result = await runTest(test, store, rawResults);
         if (result) {
             results.push(result);
         }
-        if (suiteObj && is.function(suiteObj.afterEach)) {
-            await suiteObj.afterEach();
+        const afterEach = suiteObj?.afterEach;
+        if (is.function(afterEach)) {
+            await runCapturedHook(() => afterEach(), `${name} afterEach`);
         }
     }
     return results;

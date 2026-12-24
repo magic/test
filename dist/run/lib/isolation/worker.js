@@ -6,6 +6,7 @@
  * owning Isolation instance can terminate them all on shutdown.
  * -------------------------------------------------------------------------- */
 import { Worker } from 'node:worker_threads';
+import { rawStdoutWrite } from '../../../lib/outputCapture.js';
 /**
  * Terminations in flight: a settled round-trip calls worker.terminate(), but
  * the thread keeps running (and its ref'd handle keeps the main process
@@ -76,9 +77,28 @@ export const resolveWorkerTimeoutMs = (timeoutMs) => {
     return DEFAULT_WORKER_TIMEOUT_MS;
 };
 /**
+ * Unwrap a failed-only worker envelope (see src/run/worker.ts): the worker
+ * attaches its captured console/stdout output ONLY when the batch had a
+ * failing test. Print it here (raw write, bypassing any active main-thread
+ * capture session) and resolve with the bare results.
+ */
+const unwrapCapturedOutput = (message, label) => {
+    if (message &&
+        typeof message === 'object' &&
+        '__mtCapturedOutput' in message &&
+        'results' in message) {
+        const envelope = message;
+        rawStdoutWrite(`\n[captured output of failing tests: ${label}]\n${envelope.__mtCapturedOutput}`);
+        return envelope.results;
+    }
+    return message;
+};
+/**
  * Create a worker promise with shared error/signal handling.
  */
-const createWorkerPromise = (worker, transform, activeWorkers, timeoutMs) => {
+const createWorkerPromise = (worker, transform, activeWorkers, timeoutMs, 
+/** suite/file label for failed-only captured-output headers */
+outputLabel = '') => {
     const WORKER_TIMEOUT_MS = resolveWorkerTimeoutMs(timeoutMs);
     return new Promise((resolve, reject) => {
         activeWorkers.add(worker);
@@ -110,7 +130,7 @@ const createWorkerPromise = (worker, transform, activeWorkers, timeoutMs) => {
             settled = true;
             cleanup();
             trackTermination(worker);
-            resolve(transform(result));
+            resolve(transform(unwrapCapturedOutput(result, outputLabel)));
         });
         worker.on('error', err => {
             if (settled) {
@@ -166,7 +186,7 @@ export const executeInWorker = (options, activeWorkers) => {
         testName: options.testName,
         suiteSnapshot: options.suiteSnapshot,
     });
-    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs);
+    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs, options.testPkg);
 };
 /**
  * Run multiple tests in a single worker for better performance.
@@ -181,6 +201,6 @@ export const executeBatchInWorker = (options, activeWorkers) => {
         suiteSnapshot: options.suiteSnapshot,
         batchMode: true,
     });
-    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs);
+    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs, options.testPkg);
 };
 //# sourceMappingURL=worker.js.map

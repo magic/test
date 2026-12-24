@@ -250,20 +250,15 @@ export default [
   {
     fn: () =>
       lock(async () => {
-        const quietLines = await capture(() => {
-          printSuite(
-            suite({
-              name: 'verboseSuite',
-              duration: '3ms',
-              tests: [result({ key: 'verboseSuite', pass: true, result: 1, expString: 1 })],
-            }),
-            { verboseSuite: { all: 1, pass: 1 } },
-          )
-        })
-        const quiet = quietLines.join('\n')
-        const restoreVerbose = withEnv('MAGIC_TEST_VERBOSE', '1')
+        // The runner's own flags leak into the test process: --fail sets
+        // MAGIC_TEST_FAILED_ONLY=*** (which suppresses the 100%-pass
+        // summary line the quiet phase asserts on) and --verbose would add
+        // pass lines to it. Pin both to the defaults for the duration — the
+        // quiet/verbose contrast IS the test.
+        const restoreFailedOnly = withEnv('MAGIC_TEST_FAILED_ONLY', '0')
+        const restoreQuietVerbose = withEnv('MAGIC_TEST_VERBOSE', '0')
         try {
-          const verboseLines = await capture(() => {
+          const quietLines = await capture(() => {
             printSuite(
               suite({
                 name: 'verboseSuite',
@@ -273,16 +268,33 @@ export default [
               { verboseSuite: { all: 1, pass: 1 } },
             )
           })
-          const verbose = verboseLines.join('\n')
-          return {
-            // 100% passing and not verbose: no header
-            quietHasHeader: quiet.includes('--- verboseSuite'),
-            quietHasSummary: quiet.includes('verboseSuite => Pass: 1/1'),
-            verboseHasHeader: verbose.includes('--- verboseSuite'),
-            verboseHasPassLine: verbose.includes('* pass:'),
+          const quiet = quietLines.join('\n')
+          const restoreVerbose = withEnv('MAGIC_TEST_VERBOSE', '1')
+          try {
+            const verboseLines = await capture(() => {
+              printSuite(
+                suite({
+                  name: 'verboseSuite',
+                  duration: '3ms',
+                  tests: [result({ key: 'verboseSuite', pass: true, result: 1, expString: 1 })],
+                }),
+                { verboseSuite: { all: 1, pass: 1 } },
+              )
+            })
+            const verbose = verboseLines.join('\n')
+            return {
+              // 100% passing and not verbose: no header
+              quietHasHeader: quiet.includes('--- verboseSuite'),
+              quietHasSummary: quiet.includes('verboseSuite => Pass: 1/1'),
+              verboseHasHeader: verbose.includes('--- verboseSuite'),
+              verboseHasPassLine: verbose.includes('* pass:'),
+            }
+          } finally {
+            restoreVerbose()
           }
         } finally {
-          restoreVerbose()
+          restoreQuietVerbose()
+          restoreFailedOnly()
         }
       }),
     expect: has.properties({

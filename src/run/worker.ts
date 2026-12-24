@@ -1,3 +1,4 @@
+import type { OutputCaptureSession } from '../lib/outputCapture.js'
 import type { TestResult } from '../types.js'
 
 import { parentPort, workerData } from 'node:worker_threads'
@@ -5,6 +6,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import is from '@magic/types'
 
 import { beginTimerScope } from '../lib/dom/globals.js'
+import { beginOutputCapture, endOutputCapture, runCaptured } from '../lib/outputCapture.js'
 import { restoreFromSnapshot } from './isolation.js'
 import { createFailResult } from './lib/index.js'
 import { runSingleTestFromFileInWorker, importFileInWorker, makeSafeClone } from './lib/index.js'
@@ -97,6 +99,42 @@ const safeResult = (r: TestResult): TestResult =>
     afterError: r.afterError !== undefined ? makeSafeClone(r.afterError) : undefined,
   }) as TestResult
 
+/* --failed-only: capture everything this worker writes (test logs, library
+ * noise) in ONE session and hand it to the parent ONLY when the batch
+ * contained a failing test - a passing batch's output is dropped, keeping
+ * the run silent. beginOutputCapture() returns null outside quiet mode. */
+let captureSession: OutputCaptureSession | null = beginOutputCapture()
+
+const takeCapturedOutput = (): string => {
+  if (!captureSession) {
+    return ''
+  }
+  const session = captureSession
+  captureSession = null
+  endOutputCapture(session)
+  return session.buffer.join('')
+}
+
+/**
+ * Post the batch/single result, attaching captured output when this worker
+ * ran in failed-only quiet mode AND the batch had a failure. The parent
+ * (lib/isolation/worker.ts) prints the attached output; otherwise it is
+ * dropped with the passing batch.
+ */
+const postResults = (payload: TestResult | TestResult[]): void => {
+  if (!parentPort) {
+    return
+  }
+  const list = Array.isArray(payload) ? payload : [payload]
+  const hasFailure = list.some(r => !r || !r.pass)
+  const output = takeCapturedOutput()
+  if (output && hasFailure) {
+    parentPort.postMessage({ __mtCapturedOutput: output, results: payload })
+    return
+  }
+  parentPort.postMessage(payload)
+}
+
 const main = async () => {
   const batchMode = workerData.batchMode === true
 
@@ -106,9 +144,15 @@ const main = async () => {
   // test's timers leak into the next batch item or outlive the suite.
   const suiteScope = beginTimerScope()
   try {
-    await suiteScope.run(() => (batchMode ? runBatchMode() : runSingleMode()))
+    await runCaptured(captureSession, () =>
+      suiteScope.run(() => (batchMode ? runBatchMode() : runSingleMode())),
+    )
   } finally {
     suiteScope.end()
+    // the batch is posted inside the run; end the scope so the streams are
+    // restored before the worker winds down (no-op when already taken)
+    endOutputCapture(captureSession)
+    captureSession = null
   }
 }
 
@@ -131,14 +175,9 @@ const runSingleMode = async () => {
       await cleanupSuite(tests, afterAllCleanup)
     }
 
-    const payload = safeResult(result)
-    if (parentPort) {
-      parentPort.postMessage(payload)
-    }
+    postResults(safeResult(result))
   } catch (e) {
-    if (parentPort) {
-      parentPort.postMessage(safeResult(makeErrorResult(testName, e)))
-    }
+    postResults(safeResult(makeErrorResult(testName, e)))
   }
 }
 
@@ -178,16 +217,12 @@ const runBatchMode = async () => {
       await cleanupSuite(tests, afterAllCleanup)
     }
 
-    if (parentPort) {
-      parentPort.postMessage(results)
-    }
+    postResults(results)
   } catch (e) {
-    if (parentPort) {
-      const results: TestResult[] = testNames.map((name: string) =>
-        safeResult(makeErrorResult(name, e)),
-      )
-      parentPort.postMessage(results)
-    }
+    const results: TestResult[] = testNames.map((name: string) =>
+      safeResult(makeErrorResult(name, e)),
+    )
+    postResults(results)
   }
 }
 

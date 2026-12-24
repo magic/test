@@ -9,7 +9,9 @@ import { sweepStaleManifest } from '../lib/caches/persistentCache.js';
 import { releaseDomHandles } from '../lib/dom/globals.js';
 import { writeDtsCoverageResults } from '../lib/dts/coverageResults.js';
 import { buildDtsTestSuites } from '../lib/dts/index.js';
+import { env } from '../lib/env.js';
 import { getFNS } from '../lib/getFNS.js';
+import { beginOutputCapture, endOutputCapture, runCaptured } from '../lib/outputCapture.js';
 import { describeSystem, shouldDescribeSystem } from '../lib/system/index.js';
 import { teardownWorkers } from '../lib/teardown.js';
 import { run, abort } from '../run.js';
@@ -100,6 +102,9 @@ const failCollection = (errors) => {
 };
 const init = async () => {
     try {
+        // --failed-only (quiet): silent except failing tests and the final
+        // summary - no banner, no progress line, no system describe.
+        const failedOnlyQuiet = env.isFailedOnly() && !env.isVerbose();
         // Consume the sharding IPC env vars (set by the t.ts CLI for this
         // unit.js child) as early as possible: worker threads snapshot
         // process.env at creation, so any thread or child spawned before this
@@ -107,13 +112,28 @@ const init = async () => {
         // processes (fixture `t` runs spawned by self-spawning tests would
         // otherwise inherit a sharded view and report a different test count).
         const shardConfig = getShardConfig();
-        await maybeInjectMagic();
+        // The magic-app injection is setup noise (it logs a "prepare" timing
+        // line): capture and drop its output in failed-only quiet mode. A thrown
+        // error still propagates - the finally restores the streams before the
+        // catch in init() logs it.
+        if (failedOnlyQuiet) {
+            const injectSession = beginOutputCapture();
+            try {
+                await runCaptured(injectSession, () => maybeInjectMagic());
+            }
+            finally {
+                endOutputCapture(injectSession);
+            }
+        }
+        else {
+            await maybeInjectMagic();
+        }
         // Reset state between runs to prevent stale cache issues
         resetVisitedDirs();
         // One-line environment summary (cgroup limits, effective cpus, memory,
         // pressure). Cheap, and the difference between a solvable CI log and an
         // archaeology session.
-        if (shouldDescribeSystem()) {
+        if (shouldDescribeSystem() && !failedOnlyQuiet) {
             log(describeSystem());
         }
         // Drop compile-cache manifest entries whose source no longer exists
@@ -126,7 +146,9 @@ const init = async () => {
         const onProgress = (count) => {
             if (count > testFileCount) {
                 testFileCount = count;
-                process.stdout.write(`\rCollecting tests: ${count} files processed`);
+                if (!failedOnlyQuiet) {
+                    process.stdout.write(`\rCollecting tests: ${count} files processed`);
+                }
             }
         };
         // --filter selection: collect only the given files/dirs and skip the
@@ -172,7 +194,9 @@ const init = async () => {
             }
         }
         // Clear the progress line
-        process.stdout.write('\r' + ' '.repeat(50) + '\r');
+        if (!failedOnlyQuiet) {
+            process.stdout.write('\r' + ' '.repeat(50) + '\r');
+        }
         // A dropped test file is a silent lie: the run would report a green suite
         // that never executed most of the tests (and publish the package). Fail the
         // run instead; MAGIC_TEST_ALLOW_PARTIAL=1 opts back into the old behaviour.
@@ -250,7 +274,9 @@ const init = async () => {
                 return 0;
             };
             const totalTests = countTests(tests);
-            log.annotate(`Found ${totalTests} tests across ${testFileCount} files\n`);
+            if (!failedOnlyQuiet) {
+                log.annotate(`Found ${totalTests} tests across ${testFileCount} files\n`);
+            }
         }
         if (!tests) {
             log.error('NO tests specified');

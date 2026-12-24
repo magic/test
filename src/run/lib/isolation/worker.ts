@@ -10,6 +10,8 @@ import type { Snapshot, TestResult } from '../../../types.js'
 
 import { Worker } from 'node:worker_threads'
 
+import { rawStdoutWrite } from '../../../lib/outputCapture.js'
+
 /**
  * Terminations in flight: a settled round-trip calls worker.terminate(), but
  * the thread keeps running (and its ref'd handle keeps the main process
@@ -86,6 +88,26 @@ export const resolveWorkerTimeoutMs = (timeoutMs?: number): number => {
 }
 
 /**
+ * Unwrap a failed-only worker envelope (see src/run/worker.ts): the worker
+ * attaches its captured console/stdout output ONLY when the batch had a
+ * failing test. Print it here (raw write, bypassing any active main-thread
+ * capture session) and resolve with the bare results.
+ */
+const unwrapCapturedOutput = (message: unknown, label: string): unknown => {
+  if (
+    message &&
+    typeof message === 'object' &&
+    '__mtCapturedOutput' in message &&
+    'results' in (message as Record<string, unknown>)
+  ) {
+    const envelope = message as { __mtCapturedOutput: string; results: unknown }
+    rawStdoutWrite(`\n[captured output of failing tests: ${label}]\n${envelope.__mtCapturedOutput}`)
+    return envelope.results
+  }
+  return message
+}
+
+/**
  * Create a worker promise with shared error/signal handling.
  */
 const createWorkerPromise = <T>(
@@ -93,6 +115,8 @@ const createWorkerPromise = <T>(
   transform: (result: unknown) => T,
   activeWorkers: Set<Worker>,
   timeoutMs?: number,
+  /** suite/file label for failed-only captured-output headers */
+  outputLabel = '',
 ): Promise<T> => {
   const WORKER_TIMEOUT_MS = resolveWorkerTimeoutMs(timeoutMs)
 
@@ -130,7 +154,7 @@ const createWorkerPromise = <T>(
       settled = true
       cleanup()
       trackTermination(worker)
-      resolve(transform(result))
+      resolve(transform(unwrapCapturedOutput(result, outputLabel)))
     })
 
     worker.on('error', err => {
@@ -202,7 +226,13 @@ export const executeInWorker = (
     suiteSnapshot: options.suiteSnapshot,
   })
 
-  return createWorkerPromise(worker, r => r as TestResult, activeWorkers, options.timeoutMs)
+  return createWorkerPromise(
+    worker,
+    r => r as TestResult,
+    activeWorkers,
+    options.timeoutMs,
+    options.testPkg,
+  )
 }
 
 /**
@@ -231,5 +261,11 @@ export const executeBatchInWorker = (
     batchMode: true,
   })
 
-  return createWorkerPromise(worker, r => r as TestResult[], activeWorkers, options.timeoutMs)
+  return createWorkerPromise(
+    worker,
+    r => r as TestResult[],
+    activeWorkers,
+    options.timeoutMs,
+    options.testPkg,
+  )
 }
