@@ -1,6 +1,7 @@
 import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
+import { CACHE_DIR } from '#src/constants.js'
 import { is } from '#src/index.js'
 import {
   getCacheRelPath,
@@ -49,7 +50,11 @@ export default [
     expect: has.properties({
       relPath: 'outside/tmp/foo.ts',
       relSvelte: 'outside/tmp/foo.svelte.js',
-      dir: 'node_modules/.magic-test-cache',
+      // Compare against the CACHE_DIR constant, not the literal default:
+      // MAGIC_TEST_CACHE_DIR moves the dir (bench harness, CI), and the
+      // constant is frozen at module load. The default-value behaviour is
+      // covered env-isolated in test/constants.ts.
+      dir: CACHE_DIR,
     }),
     info: 'getCacheRelPath anchors outside files and maps .svelte to .svelte.js; getCacheDir returns CACHE_DIR',
   },

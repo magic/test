@@ -187,7 +187,12 @@ const runOnce = async ({ mode, file, cold, timeoutMs }) => {
   clearTimeout(timer)
 
   const wall = Date.now() - started
-  const ranMatch = /Ran (\d+) tests in (.+?)\. Passed (\d+)\/(\d+)/.exec(out)
+  // The FINAL summary is the LAST "Ran N tests" line: nested child runners
+  // (e.g. workerE2e spawning `t` in a tmp project) print their own summaries
+  // into the captured stream, and the first match would silently report the
+  // child's numbers (and mask the parent's failures).
+  const ranMatches = [...out.matchAll(/Ran (\d+) tests in (.+?)\. Passed (\d+)\/(\d+)/g)]
+  const ranMatch = ranMatches[ranMatches.length - 1]
   const reported = ranMatch ? parseDurationMs(ranMatch[2]) : null
   const tests = ranMatch ? Number(ranMatch[1]) : null
   const pass = ranMatch ? Number(ranMatch[3]) : null
