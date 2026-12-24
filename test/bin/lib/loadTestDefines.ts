@@ -121,9 +121,11 @@ export default [
         // parseTsConfig suite).
         const prev = console.warn
         let warned = false
-        const wrap = ((...args: unknown[]) => {
+        // Swallow the warning instead of forwarding it: the intentionally
+        // broken defines file makes the runner print a scary ESM stack that
+        // looks like a real failure in otherwise clean test output.
+        const wrap = (() => {
           warned = true
-          ;(prev as ((...a: unknown[]) => void) | undefined)?.apply(console, args)
         }) as typeof console.warn
         console.warn = wrap
         try {
