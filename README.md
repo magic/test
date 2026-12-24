@@ -1580,6 +1580,13 @@ the loader resolves **all** `$app/*` imports to shims, not just environment:
 | `$app/paths`                    | `resolve`, `match`, `asset`, `base`, `assets`                       |
 | `$app/environment` / `$app/env` | `browser`, `dev`, `prod`, `building`, `version`                     |
 
+`match()` is a test shim, not SvelteKit's router: the shim has no route
+manifest, so it matches a few built-in patterns (`/blog/[slug]`,
+`/users/[userId]`, `/[lang]/[...rest]`) and returns `null` for everything
+else. `resolve()`/`asset()` honor `base`/`assets` scraped from your
+`vite.config.*` `kit` block (brace-balanced extraction; nested `kit` objects
+are handled).
+
 ###### <a name="lib-sveltekit-static"></a>compileSvelte and ensureSvelte
 
 **compileSvelte:**
