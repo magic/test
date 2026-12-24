@@ -59,7 +59,12 @@
     "tsc": "tsc -p tsconfig.app.json --noEmit",
     "tsc:test": "tsc -p tsconfig.test.json --noEmit",
     "check": "npm run tsc && npm run tsc:test && npm run lint",
-    "lint": "lint"
+    "lint": "lint",
+    "bench": "node scripts/perf/bench-run.mjs run",
+    "bench:compare": "node scripts/perf/bench-run.mjs compare",
+    "exit-guard": "node scripts/perf/exit-guard.mjs",
+    "profile": "node scripts/perf/profile.mjs",
+    "micro": "node scripts/perf/micro/run-all.mjs"
   },
   "dependencies": {
     "@magic/cases": "0.0.16",
