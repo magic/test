@@ -31,19 +31,23 @@ export const isVerbose = () =>
  */
 export const isFailedOnly = () =>
   process.env.MAGIC_TEST_FAILED_ONLY === '1' ||
-  process.argv.includes('--failed-only') ||
-  process.argv.includes('--failures-only')
+  ['--failed-only', '--failures-only', '--failed', '--fail'].some(flag =>
+    process.argv.includes(flag),
+  )
 
 /**
  * Get the error length limit from environment variable
- * Returns 0 for no limit (--verbose and --failed-only set this), undefined if not set
+ * Returns 0 for no limit (--verbose sets this), undefined if not set.
+ * Deliberately NOT influenced by --failed-only: the flag changes output,
+ * not behavior — the suite's own truncation tests must stay green under
+ * every flag combination. Pass --error-length 0 for untruncated strings.
  */
 export const getErrorLength = () => {
   const envVal = process.env.MAGIC_TEST_ERROR_LENGTH
   if (envVal !== undefined) {
     return parseInt(envVal, 10)
   }
-  if (isVerbose() || isFailedOnly()) {
+  if (isVerbose()) {
     return 0
   }
   return undefined

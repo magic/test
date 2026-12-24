@@ -9,11 +9,11 @@ import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
 
-import * as stats from '../lib/stats/index.js'
-import { env } from '../lib/env.js'
-import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
-import { DTS_COVERAGE_FILE_ENV } from '../lib/dts/coverageResults.js'
 import { DTS_COVERAGE_EXCLUDE } from '../lib/coverage/types.js'
+import { DTS_COVERAGE_FILE_ENV } from '../lib/dts/coverageResults.js'
+import { env } from '../lib/env.js'
+import * as stats from '../lib/stats/index.js'
+import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
 import {
   describeSystem,
   getMaxOldSpaceMb,
@@ -46,7 +46,7 @@ const res = cli({
     ['--workers', '--w', '-w'],
     ['--nice'],
     ['--production', '--prod', '--p', '-p'],
-    ['--failed-only', '--failures-only'],
+    ['--failed-only', '--failures-only', '--failed', '--fail'],
     ['--native'],
     ['--cache'],
   ],
@@ -70,7 +70,7 @@ const res = cli({
       '--nice':
         'CPU nice value 0-19 for the test process (default 10 on macOS/Linux: keeps the machine responsive; 0 = no throttling, env: MAGIC_TEST_NICE)',
       '--failed-only':
-        'print only failing suites and their fail blocks (no pass lines, no coverage table); untruncated error strings — built for feeding test output to an LLM (unit runner; ignored with --native)',
+        'print only failing suites and their fail blocks (no pass lines, no coverage table) — built for feeding test output to an LLM; pair with --error-length 0 for untruncated error strings (unit runner; ignored with --native)',
       '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
       '--cache': 'print what is in the compile cache after the run (size, entries, stamps, cap)',
     },
@@ -399,7 +399,7 @@ const run = async () => {
   if (res.args.verbose) {
     process.env.MAGIC_TEST_VERBOSE = '1'
   }
-  if (res.args.failedOnly || res.args.failuresOnly) {
+  if (res.args.failedOnly || res.args.failuresOnly || res.args.failed || res.args.fail) {
     process.env.MAGIC_TEST_FAILED_ONLY = '1'
   }
   if (res.args.slow || res.args.timing) {

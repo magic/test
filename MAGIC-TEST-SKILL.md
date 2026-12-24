@@ -19,15 +19,15 @@ description: >
 
 ## Commands
 
-| Command                                    | Purpose                                                                                                                                                                             |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run test`                             | project's test task                                                                                                                                                                 |
-| `npx t`                                    | all tests, dev/coverage mode, oxc-parser                                                                                                                                            |
-| `npx t -p`                                 | all tests, `NODE_ENV=production`, faster; stale `node_modules/.magic-test-cache` can mask breakage                                                                                  |
-| `npx t -p --failed-only`                   | only failing suites + fail blocks (no pass lines, no coverage table, untruncated errors) — use in agent error loops                                                                 |
-| `npx t -p -f <path>`                       | only tests under `<path>` (file or dir under `test/`, repeatable = union); skips .d.ts suites; via npm use `npm run test -- -f <path>` (npm swallows option-like args without `--`) |
-| `npx t -e <file>`                          | dev mode; excludes `<file>` from coverage; full per-file coverage table                                                                                                             |
-| `MAGIC_TEST_VERBOSE_ERRORS=1 npx t -e ...` | full import error stacks during collection                                                                                                                                          |
+| Command                                    | Purpose                                                                                                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run test`                             | project's test task                                                                                                                                                                                    |
+| `npx t`                                    | all tests, dev/coverage mode, oxc-parser                                                                                                                                                               |
+| `npx t -p`                                 | all tests, `NODE_ENV=production`, faster; stale `node_modules/.magic-test-cache` can mask breakage                                                                                                     |
+| `npx t -p --failed-only`                   | only failing suites + fail blocks (no pass lines, no coverage table; aliases `--failures-only`, `--failed`, `--fail`; pair with `--error-length 0` for untruncated strings) — use in agent error loops |
+| `npx t -p -f <path>`                       | only tests under `<path>` (file or dir under `test/`, repeatable = union); skips .d.ts suites; via npm use `npm run test -- -f <path>` (npm swallows option-like args without `--`)                    |
+| `npx t -e <file>`                          | dev mode; excludes `<file>` from coverage; full per-file coverage table                                                                                                                                |
+| `MAGIC_TEST_VERBOSE_ERRORS=1 npx t -e ...` | full import error stacks during collection                                                                                                                                                             |
 
 ## Test file format
 
@@ -255,7 +255,7 @@ Rules:
 | Flaky test results                                                  | Run suite 2–3 times; if passes sometimes, look for shared state touched by parallel tests                                                                                                                                                                                                           |
 | `npm run test` passes but `npx t -p` fails (or vice versa)          | Compare modes; `-p` hides parse-level breakage via stale `.magic-test-cache`                                                                                                                                                                                                                        |
 | Unclear framework behavior                                          | Read installed source in `node_modules/@magic/test/`: `README.md`, `dist/lib/svelte/*`, `dist/bin/lib/readRecursive.js`, `dist/run/lib/*`                                                                                                                                                           |
-| Need clean failure output for an LLM to fix                          | `--failed-only`: only failing suites + fail blocks, untruncated errors; `[DDL]` compile traces never touch stdout (`MAGIC_TEST_DDL=1` appends to `node_modules/.magic-test-ddl.log`)                                                                                                              |
+| Need clean failure output for an LLM to fix                         | `--failed-only`: only failing suites + fail blocks (pair with `--error-length 0` for untruncated strings); `[DDL]` compile traces never touch stdout (`MAGIC_TEST_DDL=1` appends to `node_modules/.magic-test-ddl.log`)                                                                             |
 
 ## Collection checks
 

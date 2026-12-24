@@ -27,7 +27,10 @@ export declare const isVerbose: () => boolean;
 export declare const isFailedOnly: () => boolean;
 /**
  * Get the error length limit from environment variable
- * Returns 0 for no limit (--verbose and --failed-only set this), undefined if not set
+ * Returns 0 for no limit (--verbose sets this), undefined if not set.
+ * Deliberately NOT influenced by --failed-only: the flag changes output,
+ * not behavior — the suite's own truncation tests must stay green under
+ * every flag combination. Pass --error-length 0 for untruncated strings.
  */
 export declare const getErrorLength: () => number | undefined;
 /**
