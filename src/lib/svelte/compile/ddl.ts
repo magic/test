@@ -3,11 +3,43 @@
 // wrote nothing and only "kept the process informed" — dead weight. Hold/
 // release tracking stays; the __DDL map is inspectable during a hang and the
 // isolation snapshot skips it (run/lib/isolation/skipProps.ts).
+//
+// Traces are APPENDED TO A FILE (MAGIC_TEST_DDL_FILE, default
+// node_modules/.magic-test-ddl.log) — never to stdout/stderr. Parallel
+// svelte compiles run while DDL-enabled tests hold the env var, and the trace
+// lines interleaved with test results, making the output unreadable for
+// humans and LLMs alike. A file append also bypasses the log stack, keeping
+// the original reason for process._rawDebug: a logging deadlock cannot hide
+// the trace that would explain it.
+import fs from 'node:fs'
+import path from 'node:path'
+
 const g = globalThis as typeof globalThis & { __DDL?: { map: Map<string, string[]> } }
 
+export const DDL_FILE_ENV = 'MAGIC_TEST_DDL_FILE'
+export const DEFAULT_DDL_FILE = path.join('node_modules', '.magic-test-ddl.log')
+
+/** dir whose existence is already ensured — avoids an mkdir per trace line */
+let ensuredDir: string | null = null
+
+/** The file ddl() appends to: MAGIC_TEST_DDL_FILE, else <cwd>/node_modules/.magic-test-ddl.log */
+export const ddlFile = (): string =>
+  process.env[DDL_FILE_ENV] || path.join(process.cwd(), DEFAULT_DDL_FILE)
+
 export const ddl = (msg: string): void => {
-  if (process.env.MAGIC_TEST_DDL) {
-    ;(process as unknown as { _rawDebug(m: string): void })._rawDebug(`[DDL] ${msg}`)
+  if (!process.env.MAGIC_TEST_DDL) {
+    return
+  }
+  const file = ddlFile()
+  try {
+    const dir = path.dirname(file)
+    if (ensuredDir !== dir) {
+      fs.mkdirSync(dir, { recursive: true })
+      ensuredDir = dir
+    }
+    fs.appendFileSync(file, `[DDL] ${msg}\n`)
+  } catch {
+    // tracing must never break the run
   }
 }
 

@@ -1,12 +1,17 @@
 import type { Test } from '#src/types.js'
 
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
 import { ddl, ddlHold, ddlRelease } from '#lib/svelte/compile/ddl.js'
 
-// The ddl helpers only act when MAGIC_TEST_DDL is set. `ddl` logs through
-// @magic/log (console.log) and the hold/release pair maintains a shared
-// globalThis.__DDL map.
+// The ddl helpers only act when MAGIC_TEST_DDL is set. `ddl` appends its
+// trace lines to the file at MAGIC_TEST_DDL_FILE (default
+// node_modules/.magic-test-ddl.log) — never to stdout — and the hold/release
+// pair maintains a shared globalThis.__DDL map.
 //
-// The env mutation lives in the `withEnv` helper below, NOT in any test fn
+// The env mutation lives in the `withDdlEnv` helper below, NOT in any test fn
 // source — source-level global detection therefore cannot see it, so every
 // test is flagged `__isolate: true`: the runner routes them to an isolated
 // worker batch, where process.env is a private copy, so MAGIC_TEST_DDL never
@@ -15,8 +20,8 @@ import { ddl, ddlHold, ddlRelease } from '#lib/svelte/compile/ddl.js'
 //
 // In the shared worker the tests run sequentially, but each still sets its
 // own state defensively and never deletes the shared __DDL object (only its
-// own keys). Captures pass sibling output through and filter for the test's
-// own messages, so shared console.log traffic can't pollute expectations.
+// own keys). Every output test gets its own fresh temp file via withDdlEnv,
+// so sibling output cannot pollute expectations.
 //
 // Cross-suite hazard: ddlHold creates globalThis.__DDL while other isolated
 // main-thread tests run their snapshot/restore cycles. __DDL is in the
@@ -24,36 +29,45 @@ import { ddl, ddlHold, ddlRelease } from '#lib/svelte/compile/ddl.js'
 // (the rare "waiting: false" flake). Covered by the "restore does not delete a
 // __DDL created after the snapshot" test in test/run/isolation.ts.
 
-/*
- * `ddl` writes through process._rawDebug, not console.log — it deliberately
- * bypasses the log stack so a logging deadlock cannot hide the trace that
- * would explain it. Capturing console.log therefore recorded nothing, and the
- * test passed anyway: `expect: ['[DDL] hello']` against `[]` compared equal,
- * because is.deep.equal walked the empty side and forgave the difference.
+let fileCounter = 0
+
+/**
+ * Runs fn with MAGIC_TEST_DDL=1 and MAGIC_TEST_DDL_FILE pointed at a fresh
+ * temp file; the env and the file are restored/removed afterwards.
  */
-const withEnv = async <T>(
-  fn: (capture: string[], stub: (...args: unknown[]) => void) => Promise<T>,
-): Promise<T> => {
-  const savedEnv = process.env.MAGIC_TEST_DDL
-  // process._rawDebug is not in the lib types — the ddl module casts it too
-  const proc = process as unknown as { _rawDebug?: (...args: unknown[]) => void }
-  const savedRawDebug = proc._rawDebug
-  const capture: string[] = []
-  const stub = (...args: unknown[]) => {
-    capture.push(args.map(String).join(' '))
-    savedRawDebug?.apply(process, args as never[])
-  }
+const withDdlEnv = async <T>(fn: (file: string) => Promise<T>): Promise<T> => {
+  const savedDdl = process.env.MAGIC_TEST_DDL
+  const savedFile = process.env.MAGIC_TEST_DDL_FILE
+  fileCounter += 1
+  const file = path.join(os.tmpdir(), `magic-test-ddl-${process.pid}-${fileCounter}.log`)
   process.env.MAGIC_TEST_DDL = '1'
-  proc._rawDebug = stub
+  process.env.MAGIC_TEST_DDL_FILE = file
   try {
-    return await fn(capture, stub)
+    return await fn(file)
   } finally {
-    if (savedEnv === undefined) {
+    if (savedDdl === undefined) {
       delete process.env.MAGIC_TEST_DDL
     } else {
-      process.env.MAGIC_TEST_DDL = savedEnv
+      process.env.MAGIC_TEST_DDL = savedDdl
     }
-    proc._rawDebug = savedRawDebug
+    if (savedFile === undefined) {
+      delete process.env.MAGIC_TEST_DDL_FILE
+    } else {
+      process.env.MAGIC_TEST_DDL_FILE = savedFile
+    }
+    try {
+      fs.rmSync(file, { force: true })
+    } catch {
+      // cleanup is best-effort
+    }
+  }
+}
+
+const readDdlFile = (file: string): string => {
+  try {
+    return fs.readFileSync(file, 'utf-8')
+  } catch {
+    return ''
   }
 }
 
@@ -65,33 +79,66 @@ const dropKey = (key: string) => {
 export default [
   {
     fn: () =>
-      withEnv(async capture => {
+      withDdlEnv(async file => {
         ddl('hello')
-        return capture.filter(m => m.includes('[DDL] hello'))
+        return readDdlFile(file)
       }),
-    expect: ['[DDL] hello'],
+    expect: '[DDL] hello\n',
     __isolate: true,
-    info: 'ddl logs a prefixed message via @magic/log when MAGIC_TEST_DDL is set',
+    info: 'ddl appends a prefixed trace line to MAGIC_TEST_DDL_FILE when set',
   },
   {
     fn: () =>
-      withEnv(async capture => {
-        const saved = process.env.MAGIC_TEST_DDL
+      withDdlEnv(async file => {
         delete process.env.MAGIC_TEST_DDL
-        try {
-          ddl('silent')
-          return capture.filter(m => m.includes('[DDL] silent')).length
-        } finally {
-          process.env.MAGIC_TEST_DDL = saved
-        }
+        ddl('silent')
+        return fs.existsSync(file)
       }),
-    expect: 0,
+    expect: false,
     __isolate: true,
     info: 'ddl is a no-op when MAGIC_TEST_DDL is unset',
   },
   {
+    fn: () => {
+      /*
+       * Without MAGIC_TEST_DDL_FILE the trace lands in
+       * <cwd>/node_modules/.magic-test-ddl.log. The file is removed before
+       * and after so the assertion is about THIS ddl() call only.
+       */
+      const savedDdl = process.env.MAGIC_TEST_DDL
+      const savedFile = process.env.MAGIC_TEST_DDL_FILE
+      const defaultFile = path.join(process.cwd(), 'node_modules', '.magic-test-ddl.log')
+      process.env.MAGIC_TEST_DDL = '1'
+      delete process.env.MAGIC_TEST_DDL_FILE
+      try {
+        fs.rmSync(defaultFile, { force: true })
+        ddl('default-path')
+        return readDdlFile(defaultFile).includes('[DDL] default-path')
+      } finally {
+        if (savedDdl === undefined) {
+          delete process.env.MAGIC_TEST_DDL
+        } else {
+          process.env.MAGIC_TEST_DDL = savedDdl
+        }
+        if (savedFile === undefined) {
+          delete process.env.MAGIC_TEST_DDL_FILE
+        } else {
+          process.env.MAGIC_TEST_DDL_FILE = savedFile
+        }
+        try {
+          fs.rmSync(defaultFile, { force: true })
+        } catch {
+          // cleanup is best-effort
+        }
+      }
+    },
+    expect: true,
+    __isolate: true,
+    info: 'ddl falls back to node_modules/.magic-test-ddl.log without MAGIC_TEST_DDL_FILE',
+  },
+  {
     fn: () =>
-      withEnv(async () => {
+      withDdlEnv(async () => {
         ddlHold('holdA', 'w1')
         ddlHold('holdA', 'w2')
         ddlHold('holdB', 'w3')
@@ -109,7 +156,7 @@ export default [
   },
   {
     fn: () =>
-      withEnv(async () => {
+      withDdlEnv(async () => {
         ddlHold('relA', 'w1')
         ddlHold('relA', 'w2')
         try {
@@ -133,7 +180,7 @@ export default [
     info: 'ddlRelease removes a waiter and drops the key once empty',
   },
   {
-    fn: () => withEnv(async () => (ddlRelease('missing', 'w'), 'no-throw')),
+    fn: () => withDdlEnv(async () => (ddlRelease('missing', 'w'), 'no-throw')),
     expect: 'no-throw',
     __isolate: true,
     info: 'ddlRelease tolerates unknown keys',

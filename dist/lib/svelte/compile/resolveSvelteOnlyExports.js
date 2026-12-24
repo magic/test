@@ -146,7 +146,7 @@ const waitForPendingCompile = async (pending, normalized) => {
         timer = setTimeout(() => {
             log.warn(`compileOnly: in-flight compile of ${normalized} did not settle within ` +
                 `${PENDING_COMPILE_WAIT_MS / 1000}s — breaking the cycle and pointing the importer at its temp file. ` +
-                `Set MAGIC_TEST_DDL=1 to trace the wait graph.`);
+                `Set MAGIC_TEST_DDL=1 to trace the wait graph into node_modules/.magic-test-ddl.log.`);
             resolve(reentryOutputPath(normalized));
         }, PENDING_COMPILE_WAIT_MS);
     });
