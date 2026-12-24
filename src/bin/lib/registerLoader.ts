@@ -21,6 +21,25 @@ import { load, resolve } from './tsLoader.js'
  * worker bootstrap each do.
  */
 
+// Silence the ExperimentalWarning that node:module's stripTypeScriptTypes()
+// emits on first call (used by tsLoader's stripTypesLinePreserving). Node's
+// --disable-warning flag only filters by warning TYPE, which would hide EVERY
+// experimental-feature warning; instead, drop just this one message and
+// re-emit everything else through Node's default 'warning' listeners, so all
+// other warnings keep their native formatting. Every thread that can trigger
+// the warning loads TS modules, and those all import this module to register
+// the hooks — one choke point covers main process, workers and bridge alike.
+const defaultWarningListeners = process.listeners('warning')
+process.removeAllListeners('warning')
+process.on('warning', warning => {
+  if (warning.name === 'ExperimentalWarning' && warning.message.includes('stripTypeScriptTypes')) {
+    return
+  }
+  for (const listener of defaultWarningListeners) {
+    listener(warning)
+  }
+})
+
 // Set up the DOM before any test module is imported: by default armDomLazy()
 // builds the happy-dom window eagerly here (before the first test module is
 // imported — .plans/COMPONENTS.md, P3), so .svelte.ts files using browser
