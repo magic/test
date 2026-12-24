@@ -103,9 +103,3 @@ export const recordWalkDir = (
 export const saveWalkCache = (w: WalkCache): void => {
   void writeAtomic(FILE, JSON.stringify(w)).catch(() => undefined)
 }
-
-/** Test hook: drop the in-process state (fresh load next call). */
-export const resetWalkCacheForTests = (): void => {
-  cache = null
-  loadPromise = null
-}

@@ -112,20 +112,6 @@ let manifestCache: CacheManifest | null = null
 let manifestMtime = 0
 let manifestSize = -1
 
-type StatsLike = { dev: number; ino: number; ctimeMs: number; mtimeMs: number; size: number }
-
-/**
- * The version identity of a file on disk.
- *
- * NOTE: identity alone can never decide "unchanged": filesystems with coarse
- * timestamp granularity (ext4 updates ctime on a ~4ms tick) report an
- * identical identity across an mtime- and size-preserving rewrite (`cp -p`,
- * `rsync -a`, `touch -r`) that lands within one tick. Identity is a cheap
- * hint, never a verdict — only a content read settles it (see hashFile).
- */
-export const fileIdentity = (stats: StatsLike): string =>
-  `${stats.dev}:${stats.ino}:${stats.ctimeMs}:${stats.mtimeMs}:${stats.size}`
-
 /**
  * SHA-256 of a source file's current bytes — recomputed on EVERY call.
  *

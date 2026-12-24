@@ -60,12 +60,3 @@ export const writeTextAtomic = (target: string, content: string): void => {
     throw e
   }
 }
-
-/** Best-effort removal (ENOENT is fine). */
-export const removeIfExists = (target: string): void => {
-  try {
-    fs.rmSync(target, { force: true })
-  } catch {
-    // best-effort
-  }
-}

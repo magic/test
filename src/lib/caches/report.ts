@@ -1,7 +1,6 @@
 import path from 'node:path'
 
 import fs from '@magic/fs'
-import log from '@magic/log'
 
 import { CACHE_DIR, getCwd } from '../../constants.js'
 import { getCacheMaxBytes, walkCache, type CacheWalk } from './cap.js'
@@ -216,13 +215,4 @@ export const formatCacheReport = (r: CacheReport): string[] => {
   }
 
   return lines
-}
-
-/** Convenience for the CLI: print the report through the logger. */
-export const printCacheReport = async (): Promise<void> => {
-  try {
-    log(`\n${formatCacheReport(await cacheReport()).join('\n')}\n`)
-  } catch (e) {
-    log.error(`cache report failed: ${e instanceof Error ? e.message : String(e)}`)
-  }
 }
