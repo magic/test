@@ -19,8 +19,7 @@
  * MAGIC_TEST_PREWARM_WORKERS sets the prewarm thread count (default: half the
  * effective CPU count, capped at 4 - see lib/system/derive.ts).
  */
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Worker } from 'node:worker_threads'
 
 import log from '@magic/log'
@@ -37,30 +36,29 @@ const DEFAULT_PREWARM_TIMEOUT_MS = 120_000
 const WARM_PROBE_SAMPLE = 5
 
 /**
- * Skip the prewarm when the package graph is already warm: a fresh/cold
+ * Skip the prewarm when the component graphs are already warm: a fresh/cold
  * cache is the case the prewarm protects against; on a warm cache it is pure
- * overhead. Probe a sample of the project's node_modules sources (stat/hash
- * check via getCachedCompile) — a mismatch (dep update) or an empty manifest
- * means the graph needs (re)building.
+ * overhead (measured: ~640ms per warm run when the probe misfires).
  *
- * Only entries under <cwd>/node_modules are probed: manifest keys from
- * outside the project (e.g. /tmp fixture packages created by test runs)
- * also contain "/node_modules/" in their path and would otherwise pollute
- * the probe with stale paths that always miss.
+ * The sample is the RESOLVED COMPONENT SOURCES themselves — the exact files
+ * the prewarm workers are about to compile. A hit means a previous run
+ * already compiled this graph and the test workers will reuse the disk cache.
+ *
+ * Probing arbitrary manifest entries instead (the previous approach) cannot
+ * work: the project's node_modules manifest keys are dominated by test
+ * fixture packages that runs create and delete (their entries always miss —
+ * the sources are gone — so the probe could never return true), or are swept
+ * to empty between runs (empty list → false). The components in hand are the
+ * only honest sample.
  */
-const graphLooksWarm = async (): Promise<boolean> => {
+const graphLooksWarm = async (urls: string[]): Promise<boolean> => {
   const m = await loadManifest()
   if (!m) {
     return false
   }
-  const projectNodeModules = path.join(process.cwd(), 'node_modules') + path.sep
-  const entries = Object.keys(m.sources).filter(k => k.startsWith(projectNodeModules))
-  if (entries.length === 0) {
-    return false
-  }
-  for (const sourcePath of entries.slice(0, WARM_PROBE_SAMPLE)) {
+  for (const url of urls.slice(0, WARM_PROBE_SAMPLE)) {
     try {
-      if (await getCachedCompile(sourcePath)) {
+      if (await getCachedCompile(fileURLToPath(url))) {
         return true
       }
     } catch {
@@ -125,12 +123,6 @@ export const prewarmComponentGraphs = async (tests: unknown): Promise<void> => {
     return
   }
 
-  // Warm cache → nothing to build; the test workers reuse the disk cache
-  // directly (the probe is a handful of hash checks, not a graph walk).
-  if (await graphLooksWarm()) {
-    return
-  }
-
   const urls: string[] = []
   for (const component of components) {
     const abs = await resolveComponentPath(component)
@@ -138,6 +130,16 @@ export const prewarmComponentGraphs = async (tests: unknown): Promise<void> => {
       urls.push(pathToFileURL(abs).href)
     }
   }
+  if (urls.length === 0) {
+    return
+  }
+
+  // Warm cache → nothing to build; the test workers reuse the disk cache
+  // directly (the probe is a handful of hash checks, not a graph walk).
+  if (await graphLooksWarm(urls)) {
+    return
+  }
+
   if (urls.length === 0) {
     return
   }
