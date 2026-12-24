@@ -460,6 +460,22 @@ export default [
     expect: true,
     info: 'checked sets checkbox checked state',
   },
+  // checked fires input BEFORE change, like a browser checkbox toggle
+  // (Svelte binds `change`; `input` listeners must see it too)
+  {
+    fn: () => {
+      const input = doc.createElement('input')
+      input.type = 'checkbox'
+      doc.body.appendChild(input)
+      const order: string[] = []
+      input.addEventListener('input', () => order.push('input'))
+      input.addEventListener('change', () => order.push('change'))
+      checked(input)
+      return order.join(',')
+    },
+    expect: 'input,change',
+    info: 'checked dispatches input before change (browser order)',
+  },
   // ended event
   {
     fn: async () => {

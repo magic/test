@@ -304,6 +304,11 @@ export const volumeChange = (target) => {
 };
 export const checked = (target) => {
     Object.defineProperty(target, 'checked', { value: true, writable: true, configurable: true });
+    // Browsers fire `input` BEFORE `change` when a checkbox/radio is toggled.
+    // Svelte's bind:checked listens for `change`, but anything listening for
+    // `input` (vanilla handlers, other frameworks) must see it too
+    // (OPEN_ISSUES §7 P2).
+    target.dispatchEvent(new Event('input', { bubbles: true, cancelable: false }));
     target.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
 };
 export const getEventClass = (eventName) => {
