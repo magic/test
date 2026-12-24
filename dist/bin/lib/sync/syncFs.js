@@ -58,13 +58,4 @@ export const writeTextAtomic = (target, content) => {
         throw e;
     }
 };
-/** Best-effort removal (ENOENT is fine). */
-export const removeIfExists = (target) => {
-    try {
-        fs.rmSync(target, { force: true });
-    }
-    catch {
-        // best-effort
-    }
-};
 //# sourceMappingURL=syncFs.js.map

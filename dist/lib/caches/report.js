@@ -1,6 +1,5 @@
 import path from 'node:path';
 import fs from '@magic/fs';
-import log from '@magic/log';
 import { CACHE_DIR, getCwd } from '../../constants.js';
 import { getCacheMaxBytes, walkCache } from './cap.js';
 import { getInstalledSvelteVersion, getPipelineStamp, loadManifest } from './persistentCache.js';
@@ -143,14 +142,5 @@ export const formatCacheReport = (r) => {
         lines.push(line('orphans', `${r.orphans.files} artifacts with no entry and no source · ${formatBytes(r.orphans.bytes)}`));
     }
     return lines;
-};
-/** Convenience for the CLI: print the report through the logger. */
-export const printCacheReport = async () => {
-    try {
-        log(`\n${formatCacheReport(await cacheReport()).join('\n')}\n`);
-    }
-    catch (e) {
-        log.error(`cache report failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
 };
 //# sourceMappingURL=report.js.map

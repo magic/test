@@ -1,24 +1,18 @@
+/**
+ * Compile a single export of a svelte-only package/barrel to a temp file.
+ *
+ * Decomposition (2026-12): this file keeps the compile entry point
+ * (compileSvelteOnlyExport / Impl — the cycle-break + pending-dedup core);
+ * the strategies live in submodules:
+ *   - resolveSvelteOnlyExports/state.ts     — shared memos, ALS stores, timeouts
+ *   - resolveSvelteOnlyExports/reexport.ts  — JS re-export rewriting
+ *   - resolveSvelteOnlyExports/barrel.ts    — on-demand minimal barrels
+ *   - resolveSvelteOnlyExports/transform.ts — test-file transform + disk cache
+ *
+ * All former exports are re-exported here so consumers (tsLoader,
+ * readRecursive, resolveAndCompileImport, tests) keep their import paths.
+ */
 export { writeTempFile } from './tempFiles.js';
+export { buildOnDemandSvelteBarrel } from './resolveSvelteOnlyExports/barrel.js';
+export { resolveSvelteOnlyExports } from './resolveSvelteOnlyExports/transform.js';
 export declare const compileSvelteOnlyExport: (sveltePath: string, sourceDir: string, exportNames?: string[], importChain?: string[]) => Promise<string>;
-/**
- * Build a MINIMAL on-demand barrel for a svelte barrel entry: for each
- * requested export name, resolve it to its `.svelte` file (transitively, via
- * `findSvelteFileForExport`), compile just that file (`compileSvelteOnlyExport`),
- * and emit a wrapper re-exporting only those names. This loads ONLY the
- * components the importer actually touches, instead of the barrel's full graph.
- *
- * Returns the temp file path of the minimal barrel, or null when any requested
- * name cannot be resolved to a unique `.svelte` file (caller must fall back to
- * loading the whole barrel). The wrapper path is deterministic in
- * (entryPath, sorted names) so repeated calls reuse the same file.
- */
-export declare const buildOnDemandSvelteBarrel: (entryPath: string, sourceDir: string, importedNames: string[]) => Promise<string | null>;
-/**
- * Cached wrapper around resolveSvelteOnlyExportsImpl.
- *
- * The transformation is pure in (code, sourceDir), so results are cached on
- * disk keyed by their combined hash. Most test files contain no svelte
- * imports and come out unchanged; the cache lets warm runs skip the full
- * AST parse + package resolution entirely.
- */
-export declare const resolveSvelteOnlyExports: (code: string, sourceDir: string) => Promise<string>;

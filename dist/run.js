@@ -216,6 +216,9 @@ export const run = async (tests, options = {}) => {
     else {
         log(`${logMsg}\n`);
     }
+    // Slow-test report (-s/--slow/--timing): the runner is the ONLY caller —
+    // info() is not on the runner's path, so the report used to never print.
+    stats.printSlowTests(validSuites, totalAll);
     // Print compile trace summary if enabled
     if (isTraceEnabled()) {
         printTraceSummary();

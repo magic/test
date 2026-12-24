@@ -9,8 +9,15 @@
  *
  * Node.js >= 12 reports coverage offsets without the CJS wrapper, so no
  * wrapper-length adjustment is needed.
+ *
+ * Decomposition (2026-12): this file keeps the conversion entry point
+ * (convertScript / toIstanbul); the machinery lives in submodules:
+ *   - convert/source.ts — CovSource line index, script source loading
+ *   - convert/remap.ts  — V8 range → original offset remapping
+ *   - convert/merge.ts  — istanbul merge semantics (mergeFileCoverage)
  */
 import type { FileCoverage, RawSourceMap, V8ScriptCoverage } from './types.js';
+export { mergeFileCoverage } from './convert/merge.js';
 export interface ConvertOptions {
     /** raw source map data for the script (from the source-map-cache) */
     sourceMap: RawSourceMap | null;
@@ -31,9 +38,3 @@ export interface ConvertOptions {
  * (one per original source file).
  */
 export declare const convertScript: (script: V8ScriptCoverage, opts: ConvertOptions) => Promise<FileCoverage[]>;
-/**
- * Merges one FileCoverage into a map of FileCoverage keyed by path, using
- * istanbul-lib-coverage merge semantics (position-based matching, container
- * hit inheritance, `all` replacement).
- */
-export declare const mergeFileCoverage: (map: Map<string, FileCoverage>, fc: FileCoverage) => void;

@@ -24,5 +24,3 @@ export interface CacheReport {
 }
 export declare const cacheReport: (preWalked?: CacheWalk) => Promise<CacheReport>;
 export declare const formatCacheReport: (r: CacheReport) => string[];
-/** Convenience for the CLI: print the report through the logger. */
-export declare const printCacheReport: () => Promise<void>;

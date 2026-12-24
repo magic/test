@@ -19,5 +19,3 @@ export declare const mkdirpSync: (target: string) => void;
  * lib/caches/persistentCache.ts (same on-disk contract, same cache files).
  */
 export declare const writeTextAtomic: (target: string, content: string) => void;
-/** Best-effort removal (ENOENT is fine). */
-export declare const removeIfExists: (target: string) => void;

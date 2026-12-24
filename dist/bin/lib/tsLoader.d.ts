@@ -1,3 +1,44 @@
+/**
+ * The Svelte/TypeScript loader hooks — the SYNCHRONOUS flavor.
+ *
+ * Node 26 runtime-deprecates `module.register()` (DEP0205) and points at
+ * `module.registerHooks()` as the replacement. registerHooks only accepts
+ * synchronous hook functions, so this module is written sync-through:
+ *
+ *   - every fs probe is a node:fs *Sync call (bin/lib/sync/syncFs.ts),
+ *   - TypeScript transpilation is synchronous by nature (TS 7 runs the
+ *     compiler in a native process — lib/tsApi) behind a sync disk cache
+ *     with the SAME key scheme as the async transpile cache,
+ *   - svelte's compileModule is synchronous and lazily require()d (ESM
+ *     require works without top-level await),
+ *   - the genuinely async work — vite config imports, remote http(s)
+ *     modules, and full .svelte compiles on a cache miss — runs in a helper
+ *     worker thread (bin/lib/sync/bridge.ts) that hosts the existing async
+ *     pipeline unchanged; the hook blocks on it with Atomics.wait, the same
+ *     wall-clock behavior the async loader had (the importing thread waited
+ *     for its loader thread).
+ *
+ * Sync hooks run IN the importing thread, so the concurrency machinery the
+ * async loader needed (loader-thread promise dedup, write queue, circular-
+ * import hang guards) has no counterpart here — a sync hook cannot overlap
+ * with itself, and caches are plain per-thread maps.
+ *
+ * The hooks also see CommonJS `require()` resolution (the async loader never
+ * did). Custom transformations are gated to ESM contexts (the `import`
+ * condition / non-commonjs format): CJS keeps Node's native behavior
+ * (including native type stripping for require('./x.ts')).
+ *
+ * Decomposition (2026-12): this file is the thin hook-export surface; the
+ * strategies live in tsLoader/ submodules:
+ *   - tsLoader/resolve.ts — the resolve hook's ordered strategy chain
+ *   - tsLoader/load.ts    — the load hook's per-extension handlers
+ *   - tsLoader/svelte.ts  — svelte availability, compiler, browser target,
+ *                           svelte-only gates, package/cache-relative resolution
+ *   - tsLoader/queries.ts — Vite query-import stubs (?worker&url etc.)
+ *   - tsLoader/appShims.ts — $app shims + $app/env subpath synthesis
+ *   - tsLoader/packages.ts — # import-map resolution
+ *   - tsLoader/cache.ts   — per-thread memo maps
+ */
 import type { LoadHookSync, ResolveHookSync } from 'node:module';
 /**
  * The synchronous resolve hook. CommonJS `require()` resolution also passes

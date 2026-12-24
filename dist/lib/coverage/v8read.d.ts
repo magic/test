@@ -2,12 +2,13 @@
  * Reads the coverage-*.json files Node.js writes to NODE_V8_COVERAGE and
  * merges them into one set of script coverages.
  *
- * A faithful port of @bcoe/v8-coverage's mergeProcessCovs: scripts are
- * grouped by URL, functions by root range, and matching functions are merged
- * structurally with range trees (counts are summed over matching spans).
+ * Decomposition (2026-12): this file keeps the loader (loadCoverage); the
+ * merge machinery lives in submodules:
+ *   - v8read/tree.ts  — RangeTree + range-merge event machinery
+ *   - v8read/merge.ts — normalization + function/script merging
  */
 import type { SourceMapCache, V8ScriptCoverage } from './types.js';
-interface LoadResult {
+export interface LoadResult {
     /** merged scripts, urls converted to absolute paths, sorted by url */
     scripts: V8ScriptCoverage[];
     /** source maps, keyed by the absolute script path */
@@ -25,4 +26,3 @@ interface LoadResult {
  * - unreadable or malformed files are skipped
  */
 export declare const loadCoverage: (tempDir: string) => Promise<LoadResult>;
-export {};

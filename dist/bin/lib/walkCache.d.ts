@@ -28,5 +28,3 @@ export declare const getWalkDir: (w: WalkCache, targetDir: string, relDir: strin
 export declare const recordWalkDir: (w: WalkCache, relDir: string, mtime: number, entries: WalkEntry[]) => void;
 /** Fire-and-forget atomic save; failures never affect the run. */
 export declare const saveWalkCache: (w: WalkCache) => void;
-/** Test hook: drop the in-process state (fresh load next call). */
-export declare const resetWalkCacheForTests: () => void;
