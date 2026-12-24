@@ -1,7 +1,7 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -14,9 +14,9 @@ import { coverage } from '#lib/stats/coverage.js'
  * returned report string.
  */
 const runCoveredProject = async (): Promise<string> => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-test-stats-cov-'))
-  await mkdir(path.join(dir, 'src'), { recursive: true })
-  await writeFile(
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-test-stats-cov-'))
+  await fs.mkdir(path.join(dir, 'src'), { recursive: true })
+  await fs.writeFile(
     path.join(dir, 'src', 'a.mjs'),
     `export const add = (a, b) => a + b
 export const sub = (a, b) => {
@@ -24,7 +24,7 @@ export const sub = (a, b) => {
 }
 `,
   )
-  await writeFile(
+  await fs.writeFile(
     path.join(dir, 'src', 'main.mjs'),
     `import { add } from './a.mjs'
 console.log(add(1, 2))
@@ -32,7 +32,7 @@ console.log(add(1, 2))
   )
 
   const tempDir = path.join(dir, 'coverage-tmp')
-  await mkdir(tempDir, { recursive: true })
+  await fs.mkdir(tempDir, { recursive: true })
 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(dir, 'src', 'main.mjs')], {
@@ -56,7 +56,7 @@ console.log(add(1, 2))
       print: false,
     })
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 

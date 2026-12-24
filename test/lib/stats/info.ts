@@ -1,7 +1,7 @@
 import type { RunSummary } from '#lib/stats/resultsFile.js'
 import type { Test } from '#src/types.js'
 
-import fs from 'node:fs'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 

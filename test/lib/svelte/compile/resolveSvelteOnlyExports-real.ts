@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -45,17 +45,17 @@ const withFixture = async (
   filesForPkg: (pkg: string) => Record<string, string>,
   fn: (dir: string, pkg: string) => Promise<unknown>,
 ) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-svlexp-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-svlexp-'))
   const pkg = pkgOf()
   for (const [rel, content] of Object.entries(filesForPkg(pkg))) {
     const full = path.join(dir, rel)
-    await mkdir(path.dirname(full), { recursive: true })
-    await writeFile(full, content)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
   }
   try {
     return await fn(dir, pkg)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await fs.rm(dir, { recursive: true, force: true })
   }
 }
 
@@ -71,7 +71,7 @@ export default [
         const code = `import { Alpha } from '${pkg}'`
         const result = await resolveSvelteOnlyExports(code, dir)
         const target = urlFrom(result)
-        const exists = target ? !!(await readFile(target, 'utf-8').catch(() => null)) : false
+        const exists = target ? !!(await fs.readFile(target, 'utf-8').catch(() => null)) : false
         return {
           pkgGone: !result.includes(`'${pkg}'`),
           rewrittenToFileUrl: result.includes(`import { Alpha } from 'file://`),
@@ -137,7 +137,7 @@ export default [
         // handleJsWithSvelteReexports rewrite set.
         const barrel = path.join(dir, 'node_modules', pkg, 'index.js')
         const out = await compileSvelteOnlyExport(barrel, dir)
-        const content = await readFile(out, 'utf-8')
+        const content = await fs.readFile(out, 'utf-8')
         return {
           batchSvelte: /export \{ Alpha \} from 'file:\/\//.test(content),
           defaultAlias: /export \{ default as Beta \} from 'file:\/\//.test(content),
@@ -173,7 +173,7 @@ export default [
         const component = path.join(dir, 'node_modules', pkg, 'src', 'Alpha.svelte')
         const out = await compileSvelteOnlyExport(component, dir)
         const abs = path.isAbsolute(out) ? out : path.resolve(process.cwd(), out)
-        const content = await readFile(abs, 'utf-8')
+        const content = await fs.readFile(abs, 'utf-8')
         return {
           exists: content.length > 0,
           isJs: !content.includes('<script>') && content.includes('svelte/internal'),
@@ -184,7 +184,7 @@ export default [
   },
   {
     fn: async () => {
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-svlexp-'))
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-svlexp-'))
       try {
         const code = `import { page } from '$app/state'`
         const result = await resolveSvelteOnlyExports(code, dir)
@@ -193,7 +193,7 @@ export default [
           fileUrl: result.includes("from 'file://"),
         }
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: (v: { shimmed: boolean; fileUrl: boolean }) => v.shimmed && v.fileUrl,
@@ -201,13 +201,13 @@ export default [
   },
   {
     fn: async () => {
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-svlexp-'))
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-svlexp-'))
       try {
         const code = `import { x } from './x.js'\nimport is from '@magic/types'`
         const result = await resolveSvelteOnlyExports(code, dir)
         return result === code
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: true,
@@ -232,7 +232,7 @@ export { utilFn as utilAlias } from './src/dep.js'
         async (dir, pkg) => {
           const entry = path.join(dir, 'node_modules', pkg, 'index.js')
           const barrel = await buildOnDemandSvelteBarrel(entry, dir, ['Alpha', 'utilAlias'])
-          const content = barrel ? await readFile(barrel, 'utf-8') : ''
+          const content = barrel ? await fs.readFile(barrel, 'utf-8') : ''
           const noneDefault = await buildOnDemandSvelteBarrel(entry, dir, ['default'])
           const noneMissing = await buildOnDemandSvelteBarrel(entry, dir, ['Nope'])
           const noneEmpty = await buildOnDemandSvelteBarrel(entry, dir, [])

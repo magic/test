@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -18,10 +18,10 @@ import {
 const SUV = '<script></script>\n'
 
 const makeGraph = async (files: Record<string, string>) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-exports-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-exports-'))
   for (const [name, content] of Object.entries(files)) {
     const full = path.join(dir, name)
-    await writeFile(full, content)
+    await fs.writeFile(full, content)
   }
   return dir
 }
@@ -31,7 +31,7 @@ const withGraph = async (files: Record<string, string>, fn: (dir: string) => Pro
   try {
     return await fn(dir)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await fs.rm(dir, { recursive: true, force: true })
   }
 }
 

@@ -11,7 +11,7 @@
 // humans and LLMs alike. A file append also bypasses the log stack, keeping
 // the original reason for process._rawDebug: a logging deadlock cannot hide
 // the trace that would explain it.
-import fs from 'node:fs'
+import fs from '@magic/fs'
 import path from 'node:path'
 
 const g = globalThis as typeof globalThis & { __DDL?: { map: Map<string, string[]> } }

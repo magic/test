@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdir, writeFile, rm } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -57,9 +57,9 @@ export default [
   {
     fn: async () => {
       const dir = path.join(os.tmpdir(), `magic-cmgr-${process.pid}-${Date.now()}`)
-      await mkdir(dir, { recursive: true })
+      await fs.mkdir(dir, { recursive: true })
       const file = path.join(dir, 'SingleOwner.svelte')
-      await writeFile(file, '<script>let a = 0</script>')
+      await fs.writeFile(file, '<script>let a = 0</script>')
       let calls = 0
       try {
         const cm = new CacheManager<TestCache>()
@@ -71,7 +71,7 @@ export default [
         const recorded = m ? m.sources[file] !== undefined : false
         return { calls, recorded, js: result.js, cached: result.cacheStatus?.cached }
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
         // never leak a manifest entry into the shared cache (and dogfood the
         // stale sweep while at it)
         await sweepStaleManifest().catch(() => undefined)
@@ -85,9 +85,9 @@ export default [
   {
     fn: async () => {
       const dir = path.join(os.tmpdir(), `magic-cmgr-${process.pid}-${Date.now()}`)
-      await mkdir(dir, { recursive: true })
+      await fs.mkdir(dir, { recursive: true })
       const file = path.join(dir, 'Memoized.svelte')
-      await writeFile(file, '<script>let a = 0</script>')
+      await fs.writeFile(file, '<script>let a = 0</script>')
       let calls = 0
       try {
         const cm = new CacheManager<TestCache>()
@@ -101,7 +101,7 @@ export default [
         })
         return { calls, js: again.js, cached: again.cacheStatus?.cached }
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
         await sweepStaleManifest().catch(() => undefined)
       }
     },

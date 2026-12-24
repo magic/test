@@ -1,4 +1,4 @@
-import { mkdir, writeFile, rm } from 'node:fs/promises'
+import fs from '@magic/fs'
 import path from 'node:path'
 
 import is from '@magic/types'
@@ -24,15 +24,15 @@ const configWith = (find: string, root: string) => `export default {
 
 const mkRoot = async (name: string, find: string) => {
   const root = path.join(BASE, name)
-  await mkdir(path.join(root, 'lib'), { recursive: true })
-  await writeFile(
+  await fs.mkdir(path.join(root, 'lib'), { recursive: true })
+  await fs.writeFile(
     path.join(root, 'package.json'),
     JSON.stringify({ name: 'fx-' + name, version: '0.0.1' }),
   )
-  await writeFile(path.join(root, 'lib', 'Thing.svelte'), '<div>thing</div>')
-  await writeFile(path.join(root, 'vite.config.js'), configWith(find, root))
+  await fs.writeFile(path.join(root, 'lib', 'Thing.svelte'), '<div>thing</div>')
+  await fs.writeFile(path.join(root, 'vite.config.js'), configWith(find, root))
   const caller = path.join(root, 'caller.ts')
-  await writeFile(caller, 'export {}\n')
+  await fs.writeFile(caller, 'export {}\n')
   return { root, caller }
 }
 
@@ -44,10 +44,10 @@ export default [
   },
   {
     beforeAll: async () => {
-      await mkdir(BASE, { recursive: true })
+      await fs.mkdir(BASE, { recursive: true })
     },
     afterAll: async () => {
-      await rm(BASE, { recursive: true, force: true }).catch(() => undefined)
+      await fs.rm(BASE, { recursive: true, force: true }).catch(() => undefined)
     },
     tests: [
       {
@@ -66,7 +66,7 @@ export default [
           const { root, caller } = await mkRoot('deleted', '$fx')
           const first = await resolveAlias('$fx/Thing.svelte', caller)
           // config disappears → alias gone on the next lookup
-          await rm(path.join(root, 'vite.config.js'))
+          await fs.rm(path.join(root, 'vite.config.js'))
           const after = await resolveAlias('$fx/Thing.svelte', caller)
           return {
             firstOk: (first ?? '').endsWith(path.join('lib', 'Thing.svelte')),
@@ -82,7 +82,7 @@ export default [
           const oldOk = (await resolveAlias('$old/Thing.svelte', caller)) !== null
           // content change (new alias) within the same root
           await sleep(25)
-          await writeFile(path.join(root, 'vite.config.js'), configWith('$new', root))
+          await fs.writeFile(path.join(root, 'vite.config.js'), configWith('$new', root))
           const newOk = (await resolveAlias('$new/Thing.svelte', caller)) !== null
           return { oldOk, newOk }
         },

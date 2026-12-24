@@ -1,7 +1,7 @@
 import type { DtsCheckResult } from '#lib/dts/typeCheckDts.js'
 import type { Test } from '#src/types.js'
 
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -32,11 +32,11 @@ export {}
 `
 
 const mkRoot = async (files: Record<string, string>): Promise<string> => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'magic-dts-types-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-dts-types-'))
   for (const [rel, content] of Object.entries(files)) {
     const file = path.join(root, rel)
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, content)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, content)
   }
   return root
 }
@@ -54,7 +54,7 @@ const check = async (extraFiles: Record<string, string> = {}): Promise<DtsCheckR
   try {
     return await checkDtsFile(path.join(root, 'app.d.ts'), root)
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await fs.rm(root, { recursive: true, force: true })
   }
 }
 

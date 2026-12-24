@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -18,13 +18,13 @@ const withTempFile = async (
   content: string,
   fn: (filePath: string) => Promise<unknown>,
 ): Promise<unknown> => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'iso-check-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'iso-check-'))
   const filePath = path.join(dir, name)
-  await writeFile(filePath, content, 'utf8')
+  await fs.writeFile(filePath, content, 'utf8')
   try {
     return await fn(filePath)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await fs.rm(dir, { recursive: true, force: true })
   }
 }
 
@@ -98,13 +98,15 @@ const tests: Test[] = [
   },
   {
     fn: () => {
-      const before1 = () => {
-        // @ts-expect-error test string
-        return fs.readFile('/tmp/shared.txt')
+      // Fixtures for the source-scanning detector: the hook BODIES are never
+      // executed, only their source text is scanned. `void fs.X(...)` keeps the
+      // pattern in the source and the hooks type-valid (no @ts-expect-error
+      // needed now that `fs` resolves — same style as mutableStateCheck.ts).
+      const before1 = (): void => {
+        void fs.readFile('/tmp/shared.txt')
       }
-      const before2 = () => {
-        // @ts-expect-error test string
-        return fs.writeFile('/tmp/shared.txt', 'x')
+      const before2 = (): void => {
+        void fs.writeFile('/tmp/shared.txt', 'x')
       }
       return testUsesSharedFiles([
         { fn: () => {}, before: before1 },
@@ -116,9 +118,8 @@ const tests: Test[] = [
   },
   {
     fn: () => {
-      const before = () => {
-        // @ts-expect-error test string
-        return fs.readFile('/tmp/unique.txt')
+      const before = (): void => {
+        void fs.readFile('/tmp/unique.txt')
       }
       return testUsesSharedFiles([{ fn: () => {}, before }])
     },
@@ -127,13 +128,11 @@ const tests: Test[] = [
   },
   {
     fn: () => {
-      const fn1 = () => {
-        // @ts-expect-error test string
-        return fs.readFile('/tmp/a.txt')
+      const fn1 = (): void => {
+        void fs.readFile('/tmp/a.txt')
       }
-      const fn2 = () => {
-        // @ts-expect-error test string
-        return fs.readFile('/tmp/b.txt')
+      const fn2 = (): void => {
+        void fs.readFile('/tmp/b.txt')
       }
       return testUsesSharedFiles([{ fn: fn1 }, { fn: fn2 }])
     },

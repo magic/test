@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, writeFile, rm, stat, access } from 'node:fs/promises'
+import fs from '@magic/fs'
 import path from 'node:path'
 
 import { compileSvelteWithWrite } from '#lib/svelte/compile/compileSvelteWithWrite.js'
@@ -19,7 +19,7 @@ const BASE = path.join(process.cwd(), CACHE_DIR, 'compileSvelteWithWrite')
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const compiledAbs = (sourceAbs: string) => path.join(process.cwd(), getTempFilePath(sourceAbs))
 const fileExists = async (f: string) =>
-  access(f).then(
+  fs.access(f).then(
     () => true,
     () => false,
   )
@@ -28,31 +28,31 @@ const mkPair = async (name: string, childContent: string, parentContent: string)
   const dir = path.join(BASE, name)
   const child = path.join(dir, 'Child.svelte')
   const parent = path.join(dir, 'Parent.svelte')
-  await mkdir(dir, { recursive: true })
-  await writeFile(child, childContent)
-  await writeFile(parent, parentContent)
+  await fs.mkdir(dir, { recursive: true })
+  await fs.writeFile(child, childContent)
+  await fs.writeFile(parent, parentContent)
   return { child, parent }
 }
 
 export default {
   beforeAll: async () => {
-    await mkdir(BASE, { recursive: true })
+    await fs.mkdir(BASE, { recursive: true })
   },
   afterAll: async () => {
-    await rm(BASE, { recursive: true, force: true }).catch(() => undefined)
+    await fs.rm(BASE, { recursive: true, force: true }).catch(() => undefined)
   },
   tests: [
     {
       fn: async () => {
         const dir = path.join(BASE, 'hit')
         const file = path.join(dir, 'Plain.svelte')
-        await mkdir(dir, { recursive: true })
-        await writeFile(file, '<div>plain</div>')
+        await fs.mkdir(dir, { recursive: true })
+        await fs.writeFile(file, '<div>plain</div>')
         const r1 = await compileSvelteWithWrite(file)
-        const m1 = await stat(compiledAbs(file))
+        const m1 = await fs.stat(compiledAbs(file))
         await sleep(25)
         const r2 = await compileSvelteWithWrite(file)
-        const m2 = await stat(compiledAbs(file))
+        const m2 = await fs.stat(compiledAbs(file))
         return {
           identical: r1.js === r2.js,
           hasSourceMap: r1.js.includes('//# sourceMappingURL='),
@@ -72,13 +72,13 @@ export default {
       fn: async () => {
         const dir = path.join(BASE, 'styled')
         const file = path.join(dir, 'Styled.svelte')
-        await mkdir(dir, { recursive: true })
-        await writeFile(file, '<div class="box">x</div>\n<style>.box { color: red; }</style>\n')
+        await fs.mkdir(dir, { recursive: true })
+        await fs.writeFile(file, '<div class="box">x</div>\n<style>.box { color: red; }</style>\n')
         const r1 = await compileSvelteWithWrite(file)
-        const m1 = await stat(compiledAbs(file))
+        const m1 = await fs.stat(compiledAbs(file))
         await sleep(25)
         const r2 = await compileSvelteWithWrite(file)
-        const m2 = await stat(compiledAbs(file))
+        const m2 = await fs.stat(compiledAbs(file))
         return {
           styled: r1.css !== null,
           cssStable: JSON.stringify(r1.css) === JSON.stringify(r2.css),
@@ -108,7 +108,7 @@ export default {
         }
         // Break the island: the parent's compiled imports point at the child's
         // COMPILED file. Deleting it must be detected on the next hit.
-        await rm(childCompiled).catch(() => undefined)
+        await fs.rm(childCompiled).catch(() => undefined)
         const r2 = await compileSvelteWithWrite(parent)
         return {
           healed: await fileExists(childCompiled),
@@ -136,7 +136,9 @@ export default {
               const cwd = ${JSON.stringify(cwd)}
               process.chdir(cwd)
               const path = await import('node:path')
-              const fs = await import('node:fs/promises')
+              // @magic/fs resolves: the child chdir'd to the repo root above,
+              // and -e eval code resolves bare specifiers against cwd.
+              const fs = (await import('@magic/fs')).default
               await import(${JSON.stringify(path.join(cwd, 'dist/bin/lib/registerLoader.js'))})
               const { compileSvelteWithWrite } = await import(${JSON.stringify(
                 path.join(cwd, 'dist/lib/svelte/compile/compileSvelteWithWrite.js'),

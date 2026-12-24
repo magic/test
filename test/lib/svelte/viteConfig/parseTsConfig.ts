@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -9,16 +9,16 @@ import is from '@magic/types'
 import { parseTsConfig } from '#lib/svelte/viteConfig/parseTsConfig.js'
 
 const withDir = async (files: Record<string, string>, fn: (dir: string) => Promise<unknown>) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-tsconfig-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-tsconfig-'))
   for (const [rel, content] of Object.entries(files)) {
     const full = path.join(dir, rel)
-    await mkdir(path.dirname(full), { recursive: true })
-    await writeFile(full, content)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
   }
   try {
     return await fn(dir)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await fs.rm(dir, { recursive: true, force: true })
   }
 }
 

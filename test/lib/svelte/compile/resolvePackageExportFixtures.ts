@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -16,7 +16,7 @@ const withPkg = async (
   spec: { pkg: Record<string, unknown>; files?: Record<string, string> },
   fn: (sourceDir: string, pkg: string) => Promise<unknown>,
 ): Promise<unknown> => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'magic-pkgexp-'))
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-pkgexp-'))
   const pkg = `fake-pkgexp-${process.pid}-${n++}`
   const base = path.join('node_modules', pkg)
   const all: Record<string, string> = {
@@ -27,13 +27,13 @@ const withPkg = async (
   }
   for (const [rel, content] of Object.entries(all)) {
     const full = path.join(root, rel)
-    await mkdir(path.dirname(full), { recursive: true })
-    await writeFile(full, content)
+    await fs.mkdir(path.dirname(full), { recursive: true })
+    await fs.writeFile(full, content)
   }
   try {
     return await fn(root, pkg)
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await fs.rm(root, { recursive: true, force: true })
   }
 }
 
@@ -340,14 +340,14 @@ export default [
   // ---- malformed package.json ---------------------------------------------
   {
     fn: async () => {
-      const root = await mkdtemp(path.join(os.tmpdir(), 'magic-pkgbad-'))
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-pkgbad-'))
       const dir = path.join(root, 'node_modules', 'fake-pkgexp-bad')
-      await mkdir(dir, { recursive: true })
-      await writeFile(path.join(dir, 'package.json'), '{ not json')
+      await fs.mkdir(dir, { recursive: true })
+      await fs.writeFile(path.join(dir, 'package.json'), '{ not json')
       try {
         return await resolvePackageExport('fake-pkgexp-bad', root)
       } finally {
-        await rm(root, { recursive: true, force: true })
+        await fs.rm(root, { recursive: true, force: true })
       }
     },
     expect: (v: { isSvelteOnly: unknown }) => typeof v.isSvelteOnly === 'boolean',

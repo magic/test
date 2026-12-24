@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -20,15 +20,15 @@ const withTestDir = async (
   files: Record<string, string>,
   fn: (rel: string, dir: string) => Promise<unknown>,
 ) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-readrec-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-readrec-'))
   for (const [name, content] of Object.entries(files)) {
-    await writeFile(path.join(dir, name), content)
+    await fs.writeFile(path.join(dir, name), content)
   }
   try {
     const rel = path.relative(path.join(process.cwd(), 'test'), dir)
     return await fn(rel, dir)
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await fs.rm(dir, { recursive: true, force: true })
   }
 }
 

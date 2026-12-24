@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -15,14 +15,14 @@ import { collectDtsFiles } from '#lib/dts/collectDtsFiles.js'
  *   deep/nested/d.d.ts
  */
 const mkTree = async (): Promise<string> => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'magic-dts-collect-'))
-  await mkdir(path.join(root, 'keep'), { recursive: true })
-  await mkdir(path.join(root, 'skipdir'), { recursive: true })
-  await mkdir(path.join(root, 'deep', 'nested'), { recursive: true })
-  await writeFile(path.join(root, 'a.d.ts'), 'export const a: string')
-  await writeFile(path.join(root, 'keep', 'b.d.ts'), 'export const b: number')
-  await writeFile(path.join(root, 'skipdir', 'c.d.ts'), 'export const c: boolean')
-  await writeFile(path.join(root, 'deep', 'nested', 'd.d.ts'), 'export const d: symbol')
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-dts-collect-'))
+  await fs.mkdir(path.join(root, 'keep'), { recursive: true })
+  await fs.mkdir(path.join(root, 'skipdir'), { recursive: true })
+  await fs.mkdir(path.join(root, 'deep', 'nested'), { recursive: true })
+  await fs.writeFile(path.join(root, 'a.d.ts'), 'export const a: string')
+  await fs.writeFile(path.join(root, 'keep', 'b.d.ts'), 'export const b: number')
+  await fs.writeFile(path.join(root, 'skipdir', 'c.d.ts'), 'export const c: boolean')
+  await fs.writeFile(path.join(root, 'deep', 'nested', 'd.d.ts'), 'export const d: symbol')
   return root
 }
 
@@ -35,7 +35,7 @@ const collect = async (excludes: string[]): Promise<string[]> => {
       .map(f => path.relative(root, f).split(path.sep).join('/'))
       .sort()
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await fs.rm(root, { recursive: true, force: true })
   }
 }
 

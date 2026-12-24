@@ -1,6 +1,6 @@
 import type { Test, TestBeforeHook, TestAfterHook } from '#src/types.js'
 
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -18,10 +18,10 @@ import {
   scanDir,
 } from '#src/bin/node-test-runner.js'
 
-const makeTmpDir = async (prefix: string) => mkdtemp(path.join(os.tmpdir(), `magic-ntr-${prefix}-`))
+const makeTmpDir = async (prefix: string) => fs.mkdtemp(path.join(os.tmpdir(), `magic-ntr-${prefix}-`))
 
 const writeFixture = async (dir: string, name: string, content: string) => {
-  await writeFile(path.join(dir, name), content)
+  await fs.writeFile(path.join(dir, name), content)
 }
 
 // convertTest returns a TestItem whose fn() resolves on pass and rejects on
@@ -229,7 +229,7 @@ export default [
         await writeFixture(dir, 'mod.mjs', 'export default [1, 2, 3]')
         return extractExport(path.join(dir, 'mod.mjs'))
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: (v: Record<string, unknown>) => Array.isArray(v?.default) && v.default.length === 3,
@@ -308,7 +308,7 @@ export default [
           testName: suites[0]?.tests[0]?.name,
         }
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: { suiteCount: 1, suiteName: 'fixtureDefault', testCount: 1, testName: 'one' },
@@ -331,7 +331,7 @@ export default [
         const names = suites.map(s => s.name).sort()
         return names
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: ['fixtureNamed', 'fixtureNamed_named'],
@@ -348,9 +348,9 @@ export default [
     fn: async () => {
       const dir = await makeTmpDir('scandir')
       try {
-        await mkdir(path.join(dir, 'sub'), { recursive: true })
-        await mkdir(path.join(dir, 'node_modules'), { recursive: true })
-        await mkdir(path.join(dir, '.hidden'), { recursive: true })
+        await fs.mkdir(path.join(dir, 'sub'), { recursive: true })
+        await fs.mkdir(path.join(dir, 'node_modules'), { recursive: true })
+        await fs.mkdir(path.join(dir, '.hidden'), { recursive: true })
         await writeFixture(dir, 'a.ts', '')
         await writeFixture(dir, 'b.js', '')
         await writeFixture(dir, 'c.mjs', '')
@@ -362,7 +362,7 @@ export default [
         await scanDir(dir)
         return discoveredFiles.length - before
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: 4,

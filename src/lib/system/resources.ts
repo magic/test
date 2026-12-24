@@ -15,7 +15,7 @@
  * it is imported by the loader thread and by every test file.
  */
 
-import fs from 'node:fs'
+import fs from '@magic/fs'
 import os from 'node:os'
 
 import {

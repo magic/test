@@ -1,8 +1,7 @@
 import crypto from 'node:crypto'
-import { mkdir, utimes, writeFile, rm } from 'node:fs/promises'
+import fs from '@magic/fs'
 import path from 'node:path'
 
-import fs from '@magic/fs'
 
 import {
   getCachedCompile,
@@ -36,8 +35,8 @@ const created: string[] = []
 
 const mk = async (name: string, content: string) => {
   const file = SRC(name)
-  await mkdir(path.dirname(file), { recursive: true })
-  await writeFile(file, content)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, content)
   created.push(file)
   return file
 }
@@ -51,15 +50,15 @@ const versionOf = async (file: string) => (await readSource(file)).version
 
 export default {
   beforeAll: async () => {
-    await mkdir(BASE, { recursive: true })
+    await fs.mkdir(BASE, { recursive: true })
   },
   afterAll: async () => {
-    await rm(BASE, { recursive: true, force: true }).catch(() => undefined)
+    await fs.rm(BASE, { recursive: true, force: true }).catch(() => undefined)
     // Compiled artifacts mirror the source path UNDER the cache dir, so they
     // live outside BASE (cache/<rel>/...) and are not covered by the rm above.
     await Promise.all(
       created.map(file =>
-        rm(path.join(process.cwd(), CACHE_DIR, getCacheRelPath(file)), { force: true }).catch(
+        fs.rm(path.join(process.cwd(), CACHE_DIR, getCacheRelPath(file)), { force: true }).catch(
           () => undefined,
         ),
       ),
@@ -85,7 +84,7 @@ export default {
         const file = await mk('changed', '<div>a</div>')
         await recordCompile(file, 'jsA', await versionOf(file))
         await sleep(25)
-        await writeFile(file, '<div>different content, different size</div>')
+        await fs.writeFile(file, '<div>different content, different size</div>')
         const after = await getCachedCompile(file)
         return after === null
       },
@@ -96,7 +95,7 @@ export default {
       fn: async () => {
         const file = await mk('deleted', '<div>d</div>')
         await recordCompile(file, 'jsD', await versionOf(file))
-        await rm(file)
+        await fs.rm(file)
         const after = await getCachedCompile(file)
         // The stale drop is fire-and-forget (must not block the read path);
         // poll briefly for it to land.
@@ -125,7 +124,7 @@ export default {
       fn: async () => {
         const file = await mk('sweep', '<div>s</div>')
         await recordCompile(file, 'jsS', await versionOf(file))
-        await rm(file)
+        await fs.rm(file)
         const dropped = await sweepStaleManifest()
         // The sweep runs over the WHOLE shared manifest, so a concurrent run
         // can drop this entry first — our own count is then 0 while the
@@ -166,7 +165,7 @@ export default {
         const compiledVersion = compiled.sourceVersion
 
         // the rewrite lands inside the compile window
-        await writeFile(file, '<script>let { a = 2222222 } = $props()</script>\n<p>{a}</p>\n')
+        await fs.writeFile(file, '<script>let { a = 2222222 } = $props()</script>\n<p>{a}</p>\n')
 
         await recordCompile(file, compiled.js, compiledVersion!)
 
@@ -206,7 +205,7 @@ export default {
         const v1 = await versionOf(file)
 
         await sleep(25)
-        await writeFile(file, '<div>v2 - longer and different</div>')
+        await fs.writeFile(file, '<div>v2 - longer and different</div>')
         const v2 = await versionOf(file)
 
         return { differs: v1.hash !== v2.hash && v1.size !== v2.size && v1.mtime !== v2.mtime }
@@ -231,7 +230,7 @@ export default {
         const file = await mk('utimes', '<div>one</div>')
         const pinned = new Date(1700000000000)
 
-        await utimes(file, pinned, pinned)
+        await fs.utimes(file, pinned, pinned)
         await recordCompile(file, 'jsOne', await versionOf(file))
 
         // First lookup: the entry is valid, and this populates the hash memo.
@@ -240,8 +239,8 @@ export default {
         const before = await fs.stat(file)
 
         // same byte length, then the same mtime
-        await writeFile(file, '<div>two</div>')
-        await utimes(file, pinned, pinned)
+        await fs.writeFile(file, '<div>two</div>')
+        await fs.utimes(file, pinned, pinned)
 
         const stat = await fs.stat(file)
         const after = await getCachedCompile(file)

@@ -10,7 +10,7 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,17 +137,17 @@ const withChildProject = async (
   source: string,
   env: Record<string, string> = {},
 ): Promise<ChildResult> => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'mt-worker-e2e-'))
-  await mkdir(path.join(dir, 'test'), { recursive: true })
-  await writeFile(
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-worker-e2e-'))
+  await fs.mkdir(path.join(dir, 'test'), { recursive: true })
+  await fs.writeFile(
     path.join(dir, 'package.json'),
     JSON.stringify({ name: 'mt-worker-e2e', version: '0.0.1', type: 'module' }, null, 2),
   )
-  await writeFile(path.join(dir, 'test', 'main.ts'), source)
+  await fs.writeFile(path.join(dir, 'test', 'main.ts'), source)
   try {
     return { ...(await lockChildRun(() => runChild([unitBin], dir, env))), label }
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 

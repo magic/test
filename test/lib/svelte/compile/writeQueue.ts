@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, access } from 'node:fs/promises'
+import fs from '@magic/fs'
 import path from 'node:path'
 
 import { WriteQueue } from '#lib/svelte/compile/writeQueue.js'
@@ -17,17 +17,17 @@ import { CACHE_DIR } from '#src/constants.js'
 
 const BASE = path.join(process.cwd(), CACHE_DIR, 'writeQueue')
 const fileExists = (f: string) =>
-  access(f).then(
+  fs.access(f).then(
     () => true,
     () => false,
   )
 
 export default {
   beforeAll: async () => {
-    await mkdir(BASE, { recursive: true })
+    await fs.mkdir(BASE, { recursive: true })
   },
   afterAll: async () => {
-    await rm(BASE, { recursive: true, force: true }).catch(() => undefined)
+    await fs.rm(BASE, { recursive: true, force: true }).catch(() => undefined)
   },
   tests: [
     {
@@ -35,7 +35,7 @@ export default {
         // batchSize far away, interval huge → only an explicit flush() batches
         const q = new WriteQueue(10, 60_000)
         const dir = path.join(BASE, 'batch-consumed')
-        await mkdir(dir, { recursive: true })
+        await fs.mkdir(dir, { recursive: true })
         const a = path.join(dir, 'a.js')
         const b = path.join(dir, 'b.js')
         await q.write(a, 'A')
@@ -47,7 +47,7 @@ export default {
         // must wait for the batch instead of returning a missing file.
         await q.flushPath(a)
         const existsImmediately = await fileExists(a)
-        const content = existsImmediately ? await readFile(a, 'utf-8') : 'MISSING'
+        const content = existsImmediately ? await fs.readFile(a, 'utf-8') : 'MISSING'
         await flushP
         const bAlsoLanded = await fileExists(b)
         return { existsImmediately, content, bAlsoLanded }
@@ -60,13 +60,13 @@ export default {
       fn: async () => {
         const q = new WriteQueue(10, 60_000)
         const dir = path.join(BASE, 'pending')
-        await mkdir(dir, { recursive: true })
+        await fs.mkdir(dir, { recursive: true })
         const f = path.join(dir, 'c.js')
         await q.write(f, 'C')
         await q.flushPath(f)
         return {
           exists: await fileExists(f),
-          content: await readFile(f, 'utf-8'),
+          content: await fs.readFile(f, 'utf-8'),
           pending: q.pendingCount,
         }
       },
@@ -78,7 +78,7 @@ export default {
       fn: async () => {
         const q = new WriteQueue(10, 60_000)
         const dir = path.join(BASE, 'already-flushed')
-        await mkdir(dir, { recursive: true })
+        await fs.mkdir(dir, { recursive: true })
         const f = path.join(dir, 'd.js')
         await q.write(f, 'D')
         await q.flush()
@@ -87,7 +87,7 @@ export default {
         await q.flushPath(f)
         return {
           exists: await fileExists(f),
-          content: await readFile(f, 'utf-8'),
+          content: await fs.readFile(f, 'utf-8'),
         }
       },
       expect: (v: { exists: boolean; content: string }) => v.exists && v.content === 'D',

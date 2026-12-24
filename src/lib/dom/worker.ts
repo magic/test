@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -34,9 +34,9 @@ const entryFor = (workerBundlePath: string): string => {
     `import ${JSON.stringify(pathToFileURL(workerBundlePath).href)};`,
     '',
   ].join('\n')
-  if (!existsSync(entry) || readFileSync(entry, 'utf8') !== content) {
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(entry, content)
+  if (!fs.existsSync(entry) || fs.readFileSync(entry, 'utf8') !== content) {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(entry, content)
   }
   return entry
 }

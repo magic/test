@@ -1,7 +1,7 @@
 import type { ResolveHookContext } from 'node:module'
 import type { Test } from '#src/types.js'
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -42,8 +42,8 @@ const COMPONENT_SOURCE = `<script>
 `
 
 const beforeAll = async (): Promise<void> => {
-  await mkdir(SVELTE_ONLY, { recursive: true })
-  await writeFile(
+  await fs.mkdir(SVELTE_ONLY, { recursive: true })
+  await fs.writeFile(
     path.join(SVELTE_ONLY, 'package.json'),
     JSON.stringify(
       {
@@ -62,14 +62,14 @@ const beforeAll = async (): Promise<void> => {
       2,
     ),
   )
-  await writeFile(path.join(SVELTE_ONLY, 'index.svelte'), COMPONENT_SOURCE)
-  await writeFile(
+  await fs.writeFile(path.join(SVELTE_ONLY, 'index.svelte'), COMPONENT_SOURCE)
+  await fs.writeFile(
     path.join(SVELTE_ONLY, 'widget.svelte'),
     `<script>\n  let { label = 'widget' } = $props()\n</script>\n<span>{label}</span>\n`,
   )
 
-  await mkdir(SVELTE_AND_IMPORT, { recursive: true })
-  await writeFile(
+  await fs.mkdir(SVELTE_AND_IMPORT, { recursive: true })
+  await fs.writeFile(
     path.join(SVELTE_AND_IMPORT, 'package.json'),
     JSON.stringify(
       {
@@ -88,12 +88,12 @@ const beforeAll = async (): Promise<void> => {
       2,
     ),
   )
-  await writeFile(path.join(SVELTE_AND_IMPORT, 'index.js'), "export default 'plain-js'\n")
-  await writeFile(path.join(SVELTE_AND_IMPORT, 'index.svelte'), COMPONENT_SOURCE)
+  await fs.writeFile(path.join(SVELTE_AND_IMPORT, 'index.js'), "export default 'plain-js'\n")
+  await fs.writeFile(path.join(SVELTE_AND_IMPORT, 'index.svelte'), COMPONENT_SOURCE)
 
   // Unscoped svelte-only package (svelte condition -> raw .svelte file)
-  await mkdir(UNSCOPED_SVELTE_ONLY, { recursive: true })
-  await writeFile(
+  await fs.mkdir(UNSCOPED_SVELTE_ONLY, { recursive: true })
+  await fs.writeFile(
     path.join(UNSCOPED_SVELTE_ONLY, 'package.json'),
     JSON.stringify(
       {
@@ -111,12 +111,12 @@ const beforeAll = async (): Promise<void> => {
       2,
     ),
   )
-  await writeFile(path.join(UNSCOPED_SVELTE_ONLY, 'index.svelte'), COMPONENT_SOURCE)
+  await fs.writeFile(path.join(UNSCOPED_SVELTE_ONLY, 'index.svelte'), COMPONENT_SOURCE)
 
   // Unscoped svelte-only package in the svelte-easy-crop shape:
   // svelte condition -> JS barrel importing a raw .svelte file
-  await mkdir(UNSCOPED_BARREL, { recursive: true })
-  await writeFile(
+  await fs.mkdir(UNSCOPED_BARREL, { recursive: true })
+  await fs.writeFile(
     path.join(UNSCOPED_BARREL, 'package.json'),
     JSON.stringify(
       {
@@ -134,34 +134,34 @@ const beforeAll = async (): Promise<void> => {
       2,
     ),
   )
-  await writeFile(
+  await fs.writeFile(
     path.join(UNSCOPED_BARREL, 'index.js'),
     "import Widget from './Widget.svelte'\nexport default Widget\n",
   )
-  await writeFile(path.join(UNSCOPED_BARREL, 'Widget.svelte'), COMPONENT_SOURCE)
+  await fs.writeFile(path.join(UNSCOPED_BARREL, 'Widget.svelte'), COMPONENT_SOURCE)
 
   // Consumer components importing the svelte-only packages by bare specifier
   const consumer = (specifier: string): string =>
     `<script>\n  import Widget from '${specifier}'\n</script>\n<div><Widget name="dep" /></div>\n`
-  await mkdir(CONSUMER_DIR, { recursive: true })
-  await writeFile(
+  await fs.mkdir(CONSUMER_DIR, { recursive: true })
+  await fs.writeFile(
     path.join(CONSUMER_DIR, 'ConsumerUnscoped.svelte'),
     consumer('svelte-only-exports-fixture'),
   )
-  await writeFile(
+  await fs.writeFile(
     path.join(CONSUMER_DIR, 'ConsumerBarrel.svelte'),
     consumer('svelte-only-barrel-fixture'),
   )
-  await writeFile(
+  await fs.writeFile(
     path.join(CONSUMER_DIR, 'ConsumerScoped.svelte'),
     consumer('@magic-test-fixture/svelte-only-exports'),
   )
 }
 
 const afterAll = async (): Promise<void> => {
-  await rm(FIXTURE_ROOT, { recursive: true, force: true })
-  await rm(UNSCOPED_SVELTE_ONLY, { recursive: true, force: true })
-  await rm(UNSCOPED_BARREL, { recursive: true, force: true })
+  await fs.rm(FIXTURE_ROOT, { recursive: true, force: true })
+  await fs.rm(UNSCOPED_SVELTE_ONLY, { recursive: true, force: true })
+  await fs.rm(UNSCOPED_BARREL, { recursive: true, force: true })
 }
 
 // A nextResolve stub that throws: if the loader short-circuits a specifier,
@@ -315,7 +315,7 @@ const tests: Test[] = [
         path.join(CONSUMER_DIR, 'ConsumerUnscoped.svelte'),
       )
       const code = result.importUrl
-        ? await readFile(fileURLToPath(result.importUrl), 'utf-8')
+        ? await fs.readFile(fileURLToPath(result.importUrl), 'utf-8')
         : (result.js ?? '')
       return {
         keepsImport: code.includes('svelte-only-exports-fixture'),

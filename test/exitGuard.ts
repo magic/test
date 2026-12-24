@@ -17,7 +17,7 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,9 +38,9 @@ type ChildResult = {
 }
 
 const runChild = async (script: string): Promise<ChildResult> => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'mt-exit-guard-'))
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-exit-guard-'))
   const file = path.join(dir, 'child.mjs')
-  await writeFile(file, script)
+  await fs.writeFile(file, script)
   const started = Date.now()
   let timedOut = false
   let out = ''
@@ -62,7 +62,7 @@ const runChild = async (script: string): Promise<ChildResult> => {
   }, guard)
   const code = await new Promise<number | null>(resolve => child.on('close', c => resolve(c)))
   clearTimeout(killTimer)
-  await rm(dir, { recursive: true, force: true })
+  await fs.rm(dir, { recursive: true, force: true })
   return { code, out, ms: Date.now() - started, timedOut }
 }
 
@@ -70,20 +70,16 @@ const runChild = async (script: string): Promise<ChildResult> => {
  * A bare script that imports the compile entry point from dist, compiles a
  * .svelte file (spawning the manifest worker as a side effect), and exits
  * WITHOUT process.exit. The natural-exit-within-budget assertion IS the test.
+ *
+ * The script does NO filesystem work of its own: the fixture .svelte file is
+ * written by the test process (repo context, @magic/fs) and torn down after.
+ * The child runs from a tmpdir script file, where a bare '@magic/fs' import
+ * could not resolve anyway — keeping it fs-free means every fs operation in
+ * this test lives behind @magic/fs, with no node:fs exception.
  */
-const compileThenExitScript = `
+const compileThenExitScriptFor = (file: string): string => `
 import { compileSvelteWithWrite } from ${JSON.stringify(path.join(repoRoot, 'dist/lib/svelte/compile/compileSvelteWithWrite.js'))}
-import { mkdir, writeFile, rm } from 'node:fs/promises'
-import path from 'node:path'
-
-const dir = path.join(${JSON.stringify(repoRoot)}, 'node_modules/.magic-test-cache/exit-guard-child')
-await mkdir(dir, { recursive: true })
-const file = path.join(dir, 'Plain.svelte')
-await writeFile(file, '<div>exit guard</div>')
-
-await compileSvelteWithWrite(file)
-await rm(dir, { recursive: true, force: true })
-
+await compileSvelteWithWrite(${JSON.stringify(file)})
 console.log('COMPILED_AND_DONE')
 // NO process.exit here — if the process does not exit on its own, the child
 // guard SIGKILLs it and the test fails on timedOut/code.
@@ -92,12 +88,20 @@ console.log('COMPILED_AND_DONE')
 export default [
   {
     fn: async () => {
-      const r = await runChild(compileThenExitScript)
-      return {
-        timedOut: r.timedOut,
-        code: r.code,
-        compiled: r.out.includes('COMPILED_AND_DONE'),
-        ms: r.ms,
+      const dir = path.join(repoRoot, 'node_modules/.magic-test-cache/exit-guard-child')
+      const file = path.join(dir, 'Plain.svelte')
+      await fs.mkdir(dir, { recursive: true })
+      await fs.writeFile(file, '<div>exit guard</div>')
+      try {
+        const r = await runChild(compileThenExitScriptFor(file))
+        return {
+          timedOut: r.timedOut,
+          code: r.code,
+          compiled: r.out.includes('COMPILED_AND_DONE'),
+          ms: r.ms,
+        }
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     // A hang shows up as timedOut:true + code:null (SIGKILL). A clean run is
@@ -111,14 +115,14 @@ export default [
       // Second flavor: the runner itself, one trivial file, then natural exit.
       // Guards the whole runner shutdown path (drainIsolationWorkers, manifest
       // teardown, releaseDomHandles) — not just the compile entry point.
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'mt-exit-guard-runner-'))
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-exit-guard-runner-'))
       try {
-        await mkdir(path.join(dir, 'test'), { recursive: true })
-        await writeFile(
+        await fs.mkdir(path.join(dir, 'test'), { recursive: true })
+        await fs.writeFile(
           path.join(dir, 'package.json'),
           JSON.stringify({ name: 'mt-exit-guard', version: '0.0.1', type: 'module' }),
         )
-        await writeFile(
+        await fs.writeFile(
           path.join(dir, 'test', 'trivial.ts'),
           'export default [{ fn: () => 1, expect: 1, info: "trivial" }]\n',
         )
@@ -168,7 +172,7 @@ export default [
           ms: Date.now() - started,
         }
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: (v: { timedOut: boolean; code: number | null; ran: boolean; ms: number }) =>

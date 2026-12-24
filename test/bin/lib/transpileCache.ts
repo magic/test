@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import fs from '@magic/fs'
 import path from 'node:path'
 
 import { cachedTranspile } from '#src/bin/lib/transpileCache.js'
@@ -70,8 +71,7 @@ export default [
     fn: async () => {
       const dir = path.join(process.cwd(), CACHE_DIR, 'transpile')
       await cachedTranspile('export const probe: number = ' + Date.now())
-      const { readdir } = await import('node:fs/promises')
-      const files = await readdir(dir)
+      const files = await fs.readdir(dir)
       return { persisted: files.some(f => f.endsWith('.js')) }
     },
     expect: (v: { persisted: boolean }) => v.persisted,

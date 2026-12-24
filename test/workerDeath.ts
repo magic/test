@@ -12,7 +12,7 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -101,13 +101,13 @@ const runChild = async (
 }
 
 const makeChildProject = async (deathSource: string): Promise<string> => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'mt-worker-death-'))
-  await mkdir(path.join(dir, 'test'), { recursive: true })
-  await writeFile(
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-worker-death-'))
+  await fs.mkdir(path.join(dir, 'test'), { recursive: true })
+  await fs.writeFile(
     path.join(dir, 'package.json'),
     JSON.stringify({ name: 'mt-worker-death', version: '0.0.1', type: 'module' }, null, 2),
   )
-  await writeFile(path.join(dir, 'test', 'death.ts'), deathSource)
+  await fs.writeFile(path.join(dir, 'test', 'death.ts'), deathSource)
   return dir
 }
 
@@ -195,7 +195,7 @@ const deathScenario = async (
     const r = await runChild([unitBin], dir, childBackstopEnv())
     return { ...r, label }
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
 }
 

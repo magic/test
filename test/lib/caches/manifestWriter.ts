@@ -1,6 +1,6 @@
 import type { Test } from '#src/types.js'
 
-import { readFile, rm } from 'node:fs/promises'
+import fs from '@magic/fs'
 import path from 'node:path'
 
 import { mutateManifest, type ManifestMutation } from '#lib/caches/persistentCache.js'
@@ -14,7 +14,7 @@ const readManifestFromDisk = async (): Promise<{
   sources: Record<string, unknown>
 } | null> => {
   try {
-    const raw = await readFile(path.join(process.cwd(), CACHE_DIR, 'manifest.json'), 'utf-8')
+    const raw = await fs.readFile(path.join(process.cwd(), CACHE_DIR, 'manifest.json'), 'utf-8')
     return JSON.parse(raw) as { sources: Record<string, unknown> }
   } catch {
     return null
@@ -67,7 +67,7 @@ export default {
     if (created.length > 0) {
       await mutateManifest({ kind: 'drop-sources', paths: created }).catch(() => undefined)
     }
-    await rm(`${CACHE_DIR}/${NS}`, { recursive: true, force: true }).catch(() => undefined)
+    await fs.rm(`${CACHE_DIR}/${NS}`, { recursive: true, force: true }).catch(() => undefined)
   },
   tests: [
     {

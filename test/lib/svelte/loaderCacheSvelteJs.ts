@@ -1,7 +1,7 @@
 import type { LoadHookContext } from 'node:module'
 import type { Test } from '#src/index.js'
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,14 +27,14 @@ export default [
       // a file: URL, so this file only loads verbatim with the cache fast path.
       const source =
         "import * as $ from 'svelte/internal/client';\nimport { probeDep } from '#lib/probe.js'\nexport const probe = () => probeDep\n// coverage offset marker\n"
-      await writeFile(file, source)
+      await fs.writeFile(file, source)
       try {
         const result = await load(pathToFileURL(file).href, LOAD_CONTEXT, () => {
           throw new Error('expected shortCircuit')
         })
         return { shortCircuit: result?.shortCircuit === true, verbatim: result?.source === source }
       } finally {
-        await rm(file)
+        await fs.rm(file)
       }
     },
     expect: (v: { shortCircuit: boolean; verbatim: boolean }) => v.shortCircuit && v.verbatim,
@@ -42,9 +42,9 @@ export default [
   },
   {
     fn: async () => {
-      const dir = await mkdtemp(path.join(os.tmpdir(), 'magic-test-loader-'))
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-test-loader-'))
       const file = path.join(dir, 'outside-cache.svelte.js')
-      await writeFile(file, 'const x: number = 1\nexport { x }\n')
+      await fs.writeFile(file, 'const x: number = 1\nexport { x }\n')
       try {
         const result = await load(pathToFileURL(file).href, LOAD_CONTEXT, () => {
           throw new Error('expected shortCircuit')
@@ -55,7 +55,7 @@ export default [
           typesStripped: is.string(src) && !src.includes(': number'),
         }
       } finally {
-        await rm(dir, { recursive: true, force: true })
+        await fs.rm(dir, { recursive: true, force: true })
       }
     },
     expect: (v: { shortCircuit: boolean; typesStripped: boolean }) =>

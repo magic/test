@@ -1,11 +1,10 @@
 import type { Diagnostic, RawCompilerOptions } from 'typescript/sync'
 import type { DtsAnalysis, DtsSymbol, ProbeLine } from './analyzeDts.js'
 
-import { statSync } from 'node:fs'
+import fs from '@magic/fs'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 
-import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { createFileSystemLayer } from 'typescript/fs'
@@ -94,7 +93,7 @@ const loadTsconfig = (root: string): { types: string[]; configPath: string } | n
     const tsconfigPath = path.join(root, 'tsconfig.json')
     let mtimeMs = -1
     try {
-      mtimeMs = statSync(tsconfigPath).mtimeMs
+      mtimeMs = fs.statSync(tsconfigPath).mtimeMs
     } catch {
       // no tsconfig.json - mtime stays -1, the read below yields no config
     }
@@ -319,7 +318,7 @@ export const checkDtsFileImpl = async (file: string, root: string): Promise<DtsC
 /** mtime of a file, or 0 when it is missing. */
 const mtimeOf = (p: string): number => {
   try {
-    return statSync(p).mtimeMs
+    return fs.statSync(p).mtimeMs
   } catch {
     return 0
   }

@@ -16,7 +16,7 @@
  * (bare metal macOS/Windows, cgroup v1 without PSI).
  */
 
-import fs from 'node:fs'
+import fs from '@magic/fs'
 import os from 'node:os'
 
 import { type Reader, parseCpuStat, parsePsiLine } from './cgroup.js'
