@@ -13,12 +13,12 @@
  * between runs) and the coverage report merges them back in.
  */
 
+import type { FileCoverage } from '../coverage/types.js'
+
 import path from 'node:path'
 
 import fs from '@magic/fs'
 import is from '@magic/types'
-
-import type { FileCoverage } from '../coverage/types.js'
 
 /** env var holding the path the child writes the d.ts verdicts to */
 export const DTS_COVERAGE_FILE_ENV = 'MAGIC_TEST_DTS_COVERAGE_FILE'

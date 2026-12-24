@@ -1,6 +1,6 @@
 import type { Test } from '../../types.js'
-import type { DtsCheckResult } from './typeCheckDts.js'
 import type { DtsCoverageEntry } from './coverageResults.js'
+import type { DtsCheckResult } from './typeCheckDts.js'
 
 import path from 'node:path'
 

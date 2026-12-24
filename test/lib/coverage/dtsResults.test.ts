@@ -118,7 +118,11 @@ export default [
       // still apply, and a passing file reports 100% in the text report
       const root = makeTree('merge')
       try {
-        fs.writeFileSync(path.join(root, 'src', 'good.d.ts'), 'export interface A { x: number }\n', 'utf8')
+        fs.writeFileSync(
+          path.join(root, 'src', 'good.d.ts'),
+          'export interface A { x: number }\n',
+          'utf8',
+        )
         fs.writeFileSync(
           path.join(root, 'src', 'bad.d.ts'),
           'export interface B {\n  y: string\n}\nexport type C = 1\n',

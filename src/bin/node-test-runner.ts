@@ -31,8 +31,8 @@ import is from '@magic/types'
 
 import { CACHE_DIR } from '../constants.js'
 import { beginTimerScope } from '../lib/dom/globals.js'
-import { buildDtsTestSuites } from '../lib/dts/index.js'
 import { writeDtsCoverageResults } from '../lib/dts/coverageResults.js'
+import { buildDtsTestSuites } from '../lib/dts/index.js'
 import { getFNS } from '../lib/getFNS.js'
 import {
   isBeforeAllFile,
@@ -659,7 +659,10 @@ const registerTests = async () => {
   // MAGIC_TEST_SKIP_DTS_TESTS=1.
   if (!process.env.MAGIC_TEST_SKIP_DTS_TESTS) {
     try {
-      const { suites: dtsSuites, results: dtsResults } = await buildDtsTestSuites(cwd, getDtsExcludes())
+      const { suites: dtsSuites, results: dtsResults } = await buildDtsTestSuites(
+        cwd,
+        getDtsExcludes(),
+      )
       for (const [key, suite] of Object.entries(dtsSuites)) {
         const tests = await convertSuite(suite, key)
         if (tests.length > 0) {

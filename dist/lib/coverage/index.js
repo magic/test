@@ -8,11 +8,11 @@
 import path from 'node:path';
 import fs from '@magic/fs';
 import is from '@magic/types';
+import { countLines, dtsFileCoverage, readDtsCoverageResults } from '../dts/coverageResults.js';
 import { convertScript, mergeFileCoverage } from './convert.js';
 import { FileFilter } from './filter.js';
 import { DTS_COVERAGE_EXCLUDE } from './types.js';
 import { loadCoverage } from './v8read.js';
-import { countLines, dtsFileCoverage, readDtsCoverageResults, } from '../dts/coverageResults.js';
 const readCache = new Map();
 /** reads a source file, null when it cannot be read */
 const readSource = async (p) => {

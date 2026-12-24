@@ -1229,7 +1229,9 @@ const resolveDollarLibImportsSync = (code: string, filePath: string): string => 
  */
 const withInlineSourceMap = (js: { code: string; map?: { mappings?: string } | null }): string => {
   const map = js.map
-  if (!map || !map.mappings) return js.code
+  if (!map || !map.mappings) {
+    return js.code
+  }
   const b64 = Buffer.from(JSON.stringify(map), 'utf-8').toString('base64')
   return `${js.code}\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64}\n`
 }

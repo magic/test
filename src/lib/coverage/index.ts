@@ -13,15 +13,11 @@ import path from 'node:path'
 import fs from '@magic/fs'
 import is from '@magic/types'
 
+import { countLines, dtsFileCoverage, readDtsCoverageResults } from '../dts/coverageResults.js'
 import { convertScript, mergeFileCoverage } from './convert.js'
 import { FileFilter } from './filter.js'
 import { DTS_COVERAGE_EXCLUDE } from './types.js'
 import { loadCoverage } from './v8read.js'
-import {
-  countLines,
-  dtsFileCoverage,
-  readDtsCoverageResults,
-} from '../dts/coverageResults.js'
 
 interface ConvertItem {
   script: V8ScriptCoverage
@@ -212,10 +208,7 @@ export const buildCoverageMap = async (
         if (files.has(verdict.file)) continue
         if (!dtsFilter.shouldInstrument(verdict.file)) continue
         const source = (await readSource(verdict.file)) ?? ''
-        files.set(
-          verdict.file,
-          dtsFileCoverage(verdict.file, verdict.pass, countLines(source)),
-        )
+        files.set(verdict.file, dtsFileCoverage(verdict.file, verdict.pass, countLines(source)))
       }
     }
   }
