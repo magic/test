@@ -60,21 +60,23 @@ export const walkTests = (
       }
     }
 
-    // For TestCollectionObject, walk each key as potential suite
-    if ('tests' in tests || 'nested' in tests) {
-      // Already handled above
-    } else {
-      // Treat other keys as nested suites
-      for (const [key, value] of Object.entries(tests)) {
-        if (key === 'beforeAll' || key === 'afterAll' || key === 'fn') {
-          continue
-        }
-        if (is.function(value)) {
-          continue // Hooks handled by visitor
-        }
-        if (walkTests(value as TestCollection, visitor)) {
-          return true
-        }
+    // Treat other keys as nested suites — same keys runTestObject runs
+    // (every key except beforeAll/afterAll/fn/tests). The walker used to
+    // skip ALL siblings whenever `tests`/`nested` was present, so isolation
+    // analysis never saw object-style suites mixed with a `tests` key
+    // (OPEN_ISSUES §7 P1.6).
+    for (const [key, value] of Object.entries(tests)) {
+      if (key === 'beforeAll' || key === 'afterAll' || key === 'fn') {
+        continue
+      }
+      if (key === 'tests' || key === 'nested') {
+        continue // recursed into above
+      }
+      if (is.function(value)) {
+        continue // hooks handled by visitor
+      }
+      if (walkTests(value as TestCollection, visitor)) {
+        return true
       }
     }
   }
