@@ -2,19 +2,14 @@ import { pathToFileURL } from 'node:url'
 
 import fs from '@magic/fs'
 
+import { getSvelteCompiler } from '../compiler-cache.js'
 import { processImports } from './processImports.js'
 import { writeTempFile } from './tempFiles.js'
 import { transformForNode } from './transformForNode.js'
 
 // Svelte is optional - only required when .svelte.js files are involved.
-let compilerPromise: Promise<typeof import('svelte/compiler')> | null = null
-
-const getCompileModule = (): Promise<typeof import('svelte/compiler')> => {
-  if (!compilerPromise) {
-    compilerPromise = import('svelte/compiler')
-  }
-  return compilerPromise
-}
+// The compiler import goes through the shared compiler-cache (one cache,
+// pre-imported on the main thread; worker threads lazily import on demand).
 
 /**
  * Compile a rune-bearing `.svelte.js` module (Svelte 5 runes in plain .js):
@@ -28,7 +23,7 @@ const getCompileModule = (): Promise<typeof import('svelte/compiler')> => {
  */
 export const compileSvelteJs = async (resolvedPath: string, source?: string): Promise<string> => {
   const src = source ?? (await fs.readFile(resolvedPath, 'utf-8'))
-  const compiler = await getCompileModule()
+  const compiler = await getSvelteCompiler()
   const result = compiler.compileModule(src, { filename: resolvedPath })
   const jsCode = String(result.js.code)
   const processed = await processImports(jsCode, resolvedPath)
