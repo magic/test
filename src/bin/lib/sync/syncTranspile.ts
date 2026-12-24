@@ -28,7 +28,7 @@ const TRANSPILE_DIR = (): string => path.join(getCwd(), CACHE_DIR, 'transpile')
 
 // Bounded in-memory layer (per-thread).
 const memory = new Map<string, string>()
-const MEMORY_CAP = 512
+const MEMORY_CAP = 2048
 
 // Cap the on-disk layer; when exceeded, drop the oldest entries (best-effort,
 // amortized — the check itself is a single readdir that runs rarely).
