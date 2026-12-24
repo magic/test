@@ -1,27 +1,39 @@
 import * as lib from '#src/index.js'
 
-const origEnv = process.env.NODE_ENV
+/**
+ * Set (or clear, with undefined) an env var for a test; the returned cleanup
+ * restores whatever was there before. A blind `delete` would wipe a value the
+ * RUNNER itself set: running the suite with --failed-only puts
+ * MAGIC_TEST_FAILED_ONLY=1 in this very process, and a test deleting it would
+ * un-gate every later print of the run (and every worker spawned after it).
+ */
+const withEnv = (key: string, value: string | undefined): (() => void) => {
+  const saved = process.env[key]
+  if (value === undefined) {
+    delete process.env[key]
+  } else {
+    process.env[key] = value
+  }
+  return () => {
+    if (saved === undefined) {
+      delete process.env[key]
+    } else {
+      process.env[key] = saved
+    }
+  }
+}
+
 const origArgv = process.argv.slice()
 
 export default [
   {
-    before: () => {
-      process.env.NODE_ENV = 'production'
-      return () => {
-        process.env.NODE_ENV = origEnv
-      }
-    },
+    before: () => withEnv('NODE_ENV', 'production'),
     fn: () => lib.env.isNodeProd(),
     expect: true,
     info: 'isNodeProd true when NODE_ENV=production',
   },
   {
-    before: () => {
-      process.env.NODE_ENV = 'development'
-      return () => {
-        process.env.NODE_ENV = origEnv
-      }
-    },
+    before: () => withEnv('NODE_ENV', 'development'),
     fn: () => lib.env.isNodeDev(),
     expect: true,
     info: 'isNodeDev true when NODE_ENV=development',
@@ -49,23 +61,13 @@ export default [
     info: 'isVerbose true when --verbose in argv',
   },
   {
-    before: () => {
-      process.env.MAGIC_TEST_VERBOSE = '1'
-      return () => {
-        delete process.env.MAGIC_TEST_VERBOSE
-      }
-    },
+    before: () => withEnv('MAGIC_TEST_VERBOSE', '1'),
     fn: () => lib.env.isVerbose(),
     expect: true,
     info: 'isVerbose true when MAGIC_TEST_VERBOSE=1',
   },
   {
-    before: () => {
-      process.env.MAGIC_TEST_ERROR_LENGTH = '50'
-      return () => {
-        delete process.env.MAGIC_TEST_ERROR_LENGTH
-      }
-    },
+    before: () => withEnv('MAGIC_TEST_ERROR_LENGTH', '50'),
     fn: () => lib.env.getErrorLength(),
     expect: 50,
     info: 'getErrorLength returns parsed value from env',
@@ -82,12 +84,7 @@ export default [
     info: 'isTimingEnabled true when --timing in argv',
   },
   {
-    before: () => {
-      process.env.MAGIC_TEST_TIMING = '1'
-      return () => {
-        delete process.env.MAGIC_TEST_TIMING
-      }
-    },
+    before: () => withEnv('MAGIC_TEST_TIMING', '1'),
     fn: () => lib.env.isTimingEnabled(),
     expect: true,
     info: 'isTimingEnabled true when MAGIC_TEST_TIMING=1',
@@ -104,22 +101,40 @@ export default [
     info: 'isFailedOnly true when --failed-only in argv',
   },
   {
-    before: () => {
-      process.env.MAGIC_TEST_FAILED_ONLY = '1'
-      return () => {
-        delete process.env.MAGIC_TEST_FAILED_ONLY
-      }
-    },
+    before: () => withEnv('MAGIC_TEST_FAILED_ONLY', '1'),
     fn: () => lib.env.isFailedOnly(),
     expect: true,
     info: 'isFailedOnly true when MAGIC_TEST_FAILED_ONLY=1',
   },
   {
     before: () => {
-      delete process.env.MAGIC_TEST_FAILED_ONLY
+      process.argv = ['node', 'test.js', '--fail']
+      return () => {
+        process.argv = origArgv
+      }
+    },
+    fn: () => lib.env.isFailedOnly(),
+    expect: true,
+    info: 'isFailedOnly true when the --fail alias is in argv',
+  },
+  {
+    before: () => {
+      process.argv = ['node', 'test.js', '--failed']
+      return () => {
+        process.argv = origArgv
+      }
+    },
+    fn: () => lib.env.isFailedOnly(),
+    expect: true,
+    info: 'isFailedOnly true when the --failed alias is in argv',
+  },
+  {
+    before: () => {
+      const restoreEnv = withEnv('MAGIC_TEST_FAILED_ONLY', undefined)
       process.argv = ['node', 'test.js']
       return () => {
         process.argv = origArgv
+        restoreEnv()
       }
     },
     fn: () => lib.env.isFailedOnly(),
@@ -128,27 +143,15 @@ export default [
   },
   {
     before: () => {
-      delete process.env.MAGIC_TEST_ERROR_LENGTH
-      process.env.MAGIC_TEST_FAILED_ONLY = '1'
+      const restoreLength = withEnv('MAGIC_TEST_ERROR_LENGTH', undefined)
+      const restoreFailed = withEnv('MAGIC_TEST_FAILED_ONLY', '1')
       return () => {
-        delete process.env.MAGIC_TEST_FAILED_ONLY
+        restoreLength()
+        restoreFailed()
       }
     },
     fn: () => lib.env.getErrorLength(),
-    expect: 0,
-    info: 'getErrorLength returns 0 (no truncation) under --failed-only',
-  },
-  {
-    before: () => {
-      process.env.MAGIC_TEST_ERROR_LENGTH = '50'
-      process.env.MAGIC_TEST_FAILED_ONLY = '1'
-      return () => {
-        delete process.env.MAGIC_TEST_ERROR_LENGTH
-        delete process.env.MAGIC_TEST_FAILED_ONLY
-      }
-    },
-    fn: () => lib.env.getErrorLength(),
-    expect: 50,
-    info: 'explicit MAGIC_TEST_ERROR_LENGTH wins over the --failed-only default',
+    expect: undefined,
+    info: 'getErrorLength is NOT influenced by --failed-only (output-only flag; use --error-length 0 for untruncated strings)',
   },
 ]

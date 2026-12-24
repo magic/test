@@ -77,6 +77,23 @@ const storeWith = (
   return store
 }
 
+/**
+ * Set an env var for the duration of a block; call the return value to
+ * restore the previous one. Blind deletes would wipe runner-set values
+ * (e.g. MAGIC_TEST_FAILED_ONLY when the suite itself runs --failed-only).
+ */
+const withEnv = (key: string, value: string): (() => void) => {
+  const saved = process.env[key]
+  process.env[key] = value
+  return () => {
+    if (saved === undefined) {
+      delete process.env[key]
+    } else {
+      process.env[key] = saved
+    }
+  }
+}
+
 export default [
   // isolates the console-capturing tests below in their own worker
   {
@@ -182,7 +199,7 @@ export default [
   {
     fn: () =>
       lock(async () => {
-        process.env.MAGIC_TEST_VERBOSE = '1'
+        const restoreVerbose = withEnv('MAGIC_TEST_VERBOSE', '1')
         try {
           const lines = await capture(() => {
             printSuite(
@@ -203,7 +220,7 @@ export default [
           })
           return lines.join('\n').includes('* pass:')
         } finally {
-          delete process.env.MAGIC_TEST_VERBOSE
+          restoreVerbose()
         }
       }),
     expect: true,
@@ -244,7 +261,7 @@ export default [
           )
         })
         const quiet = quietLines.join('\n')
-        process.env.MAGIC_TEST_VERBOSE = '1'
+        const restoreVerbose = withEnv('MAGIC_TEST_VERBOSE', '1')
         try {
           const verboseLines = await capture(() => {
             printSuite(
@@ -265,7 +282,7 @@ export default [
             verboseHasPassLine: verbose.includes('* pass:'),
           }
         } finally {
-          delete process.env.MAGIC_TEST_VERBOSE
+          restoreVerbose()
         }
       }),
     expect: has.properties({
@@ -308,7 +325,7 @@ export default [
       lock(async () => {
         const oldResultsFile = process.env[RESULTS_FILE_ENV]
         delete process.env[RESULTS_FILE_ENV]
-        process.env.MAGIC_TEST_TIMING = '1'
+        const restoreTiming = withEnv('MAGIC_TEST_TIMING', '1')
         try {
           const lines = await capture(async () => {
             await info(
@@ -348,7 +365,7 @@ export default [
             hasTotal: text.includes('Ran 5 tests in'),
           }
         } finally {
-          delete process.env.MAGIC_TEST_TIMING
+          restoreTiming()
           if (oldResultsFile !== undefined) {
             process.env[RESULTS_FILE_ENV] = oldResultsFile
           }
@@ -389,7 +406,7 @@ export default [
   {
     fn: () =>
       lock(async () => {
-        process.env.MAGIC_TEST_FAILED_ONLY = '1'
+        const restoreFailed = withEnv('MAGIC_TEST_FAILED_ONLY', '1')
         try {
           const passLines = await capture(() => {
             printSuite(
@@ -429,7 +446,7 @@ export default [
             keepsHeaderForFailing: failText.includes('--- failing, Pass: 0/1'),
           }
         } finally {
-          delete process.env.MAGIC_TEST_FAILED_ONLY
+          restoreFailed()
         }
       }),
     expect: has.properties({
@@ -446,7 +463,7 @@ export default [
       lock(async () => {
         const oldResultsFile = process.env[RESULTS_FILE_ENV]
         delete process.env[RESULTS_FILE_ENV]
-        process.env.MAGIC_TEST_FAILED_ONLY = '1'
+        const restoreFailed = withEnv('MAGIC_TEST_FAILED_ONLY', '1')
         try {
           const lines = await capture(async () => {
             await info(
@@ -472,7 +489,7 @@ export default [
             keepsRunLine: text.includes('Ran 2 tests in'),
           }
         } finally {
-          delete process.env.MAGIC_TEST_FAILED_ONLY
+          restoreFailed()
           if (oldResultsFile !== undefined) {
             process.env[RESULTS_FILE_ENV] = oldResultsFile
           }
