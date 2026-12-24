@@ -15,7 +15,7 @@
  * loadavg is kept as a last-resort fallback for hosts without cgroup v2
  * (bare metal macOS/Windows, cgroup v1 without PSI).
  */
-import fs from 'node:fs';
+import fs from '@magic/fs';
 import os from 'node:os';
 import { parseCpuStat, parsePsiLine } from './cgroup.js';
 const readFileOrUndefined = p => {

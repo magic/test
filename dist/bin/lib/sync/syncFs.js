@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import fs from '@magic/fs';
 /**
  * Synchronous fs helpers for the registerHooks() loader.
  *

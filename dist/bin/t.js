@@ -11,6 +11,7 @@ import { DTS_COVERAGE_FILE_ENV } from '../lib/dts/coverageResults.js';
 import { env } from '../lib/env.js';
 import * as stats from '../lib/stats/index.js';
 import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js';
+import { markPhase, printPhases } from '../lib/trace/phases.js';
 import { describeSystem, getMaxOldSpaceMb, getPressureSample, getSystem, pressureVerdict, shouldDescribeSystem, } from '../lib/system/index.js';
 import { getEffectiveWorkerLimit } from '../lib/workerPool.js';
 import { abort } from '../run.js';
@@ -423,6 +424,7 @@ const run = async () => {
     // so the shutdown handlers below can signal the child and all of its
     // descendants with process.kill(-child.pid). Without it the child shares
     // our group and is not a leader, making kill(-child.pid) fail with ESRCH.
+    markPhase('spawn');
     childProcess = await cli.spawn(cmd, argv, { env: spawnEnv, detached: true });
     // Wait for the child and adopt its exit code. Without ref() the parent
     // exits immediately after spawn and reports 0 no matter what unit.js did.
@@ -434,6 +436,7 @@ const run = async () => {
         else if (code !== null && code !== 0) {
             process.exitCode = code;
         }
+        markPhase('child-exit');
         if (coverage) {
             // --failed-only: the coverage table is pass-side noise; only the run
             // summary (below) survives. -l brings the table back.
@@ -453,6 +456,7 @@ const run = async () => {
                 catch (err) {
                     log.error(err);
                 }
+                markPhase('coverage');
             }
             // unit.js wrote the run summary to resultsFile; the native runner never
             // does, so for `t --native` this silently no-ops
@@ -478,6 +482,9 @@ const run = async () => {
             const { cacheReport, formatCacheReport } = await import('../lib/caches/report.js');
             log(`\n${formatCacheReport(await cacheReport()).join('\n')}\n`);
         }
+        // Phase report (MAGIC_TEST_PHASES=1): the CLI's own timeline (child
+        // exit → coverage → housekeeping). unit.js printed its own table.
+        printPhases('t');
     });
     childProcess.on('error', err => {
         log.error(err);

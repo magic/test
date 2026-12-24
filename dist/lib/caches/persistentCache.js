@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
-import { open as openFile, rm as rmFile } from 'node:fs/promises';
+import fs from '@magic/fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MessageChannel, Worker } from 'node:worker_threads';
-import fs from '@magic/fs';
 import { CACHE_DIR } from '../../constants.js';
 import { clearResolveTransformCache } from './resolveTransformCache.js';
 const MANIFEST_FILE = path.join(CACHE_DIR, 'manifest.json');
@@ -402,7 +401,7 @@ const takeManifestLock = async (token) => {
             }
             // link() unavailable here (exotic filesystem): fall back to the
             // O_EXCL create+write order.
-            const fh = await openFile(LOCK_FILE, 'wx');
+            const fh = await fs.open(LOCK_FILE, 'wx');
             try {
                 await fh.writeFile(rec);
                 return true;
@@ -416,7 +415,7 @@ const takeManifestLock = async (token) => {
         return false;
     }
     finally {
-        await rmFile(tmp, { force: true }).catch(() => undefined);
+        await fs.rm(tmp, { force: true }).catch(() => undefined);
     }
 };
 const acquireManifestLock = async () => {
@@ -454,7 +453,7 @@ const acquireManifestLock = async () => {
             // lock vanished mid-check — retry
         }
         if (steal) {
-            await rmFile(LOCK_FILE, { force: true }).catch(() => undefined);
+            await fs.rm(LOCK_FILE, { force: true }).catch(() => undefined);
             continue;
         }
         await new Promise(resolve => setTimeout(resolve, 2 + Math.random() * 6));
@@ -470,7 +469,7 @@ const releaseManifestLock = async (token) => {
         try {
             const rec = await readLockRecord();
             if (rec && rec.token === token) {
-                await rmFile(LOCK_FILE, { force: true });
+                await fs.rm(LOCK_FILE, { force: true });
                 return;
             }
             // token mismatch (or no record): our lock was stolen — never delete it

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import fs from '@magic/fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { CACHE_DIR, getCwd } from '../../../constants.js';

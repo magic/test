@@ -1,4 +1,5 @@
 import mod from 'node:module';
+import { markPhase } from '../../lib/trace/phases.js';
 import { armDomLazy } from '../../lib/dom/globals.js';
 import { warmSyncAliases } from './sync/syncAliases.js';
 import { load, resolve } from './tsLoader.js';
@@ -44,7 +45,9 @@ process.on('warning', warning => {
 // thread, so the DOM globals must live here — the old async loader built its
 // own DOM on the loader thread, which module evaluation never saw.
 // Idempotent.
+markPhase('loader-imports');
 armDomLazy();
+markPhase('dom-build');
 // Pre-resolve the vite alias state for the cwd so the first aliased import
 // does not pay the bridge spawn + config import on the critical path.
 // Best-effort: a broken config surfaces on the first real lookup (which

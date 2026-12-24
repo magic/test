@@ -14,6 +14,7 @@ import { getFNS } from '../lib/getFNS.js';
 import { beginOutputCapture, endOutputCapture, runCaptured } from '../lib/outputCapture.js';
 import { describeSystem, shouldDescribeSystem } from '../lib/system/index.js';
 import { teardownWorkers } from '../lib/teardown.js';
+import { markPhase, printPhases } from '../lib/trace/phases.js';
 import { run, abort } from '../run.js';
 import { collectRecursive, maybeInjectMagic, readTestPaths, resetVisitedDirs } from './lib/index.js';
 import { prewarmComponentGraphs } from './lib/prewarmComponents.js';
@@ -128,6 +129,7 @@ const init = async () => {
         else {
             await maybeInjectMagic();
         }
+        markPhase('prepare');
         // Reset state between runs to prevent stale cache issues
         resetVisitedDirs();
         // One-line environment summary (cgroup limits, effective cpus, memory,
@@ -197,6 +199,7 @@ const init = async () => {
         if (!failedOnlyQuiet) {
             process.stdout.write('\r' + ' '.repeat(50) + '\r');
         }
+        markPhase('collection');
         // A dropped test file is a silent lie: the run would report a green suite
         // that never executed most of the tests (and publish the package). Fail the
         // run instead; MAGIC_TEST_ALLOW_PARTIAL=1 opts back into the old behaviour.
@@ -286,8 +289,10 @@ const init = async () => {
         // workers reuse the shared disk cache instead of each re-importing the
         // package graphs (see prewarmComponents.ts).
         await prewarmComponentGraphs(tests);
+        markPhase('prewarm');
         const { shards, shardId, workers } = shardConfig;
         const outcome = await run(tests, { shards, shardId, workers, globalStartTime });
+        markPhase('execution');
         // run() no longer exits the process — the CLI decides the exit code.
         // process.exitCode (not process.exit) lets stdout flush first: a hard
         // exit under load can drop the still-queued report (rare flake).
@@ -300,12 +305,15 @@ const init = async () => {
         // seconds of dead time per run. No loader task, type check, manifest
         // mutation or shim message can arrive after run() returns.
         teardownWorkers();
+        markPhase('teardown');
         // The TS loader installs happy-dom globals process-wide (needed for
         // .svelte.ts imports); the per-test/suite timer scopes already swept
         // what tests owned. Whatever is still pending in the process registry
         // escaped scoping (module-top-level schedules, replaced globals) and is
         // no longer live test work — release it so the process exits naturally.
         releaseDomHandles();
+        // Phase report (MAGIC_TEST_PHASES=1): stderr, so stdout stays parseable.
+        printPhases('unit');
         // Backstop for pathological handles (stuck worker thread, never-EOFed
         // child pipe): hard-exit 30s after the report. unref'd — in the healthy
         // case the process exits long before it fires (zero added latency).

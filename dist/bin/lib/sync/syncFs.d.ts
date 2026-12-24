@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+import type { Stats } from 'node:fs';
 /**
  * Synchronous fs helpers for the registerHooks() loader.
  *
@@ -12,7 +12,7 @@ import fs from 'node:fs';
 export declare const fileExists: (target: string) => boolean;
 export declare const isDirectory: (target: string) => boolean;
 export declare const readText: (target: string) => string;
-export declare const statOrNull: (target: string) => fs.Stats | null;
+export declare const statOrNull: (target: string) => Stats | null;
 export declare const mkdirpSync: (target: string) => void;
 /**
  * Atomic write: temp file + rename — the sync twin of writeAtomic in

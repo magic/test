@@ -1,7 +1,6 @@
-import { statSync } from 'node:fs';
+import fs from '@magic/fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import fs from '@magic/fs';
 import is from '@magic/types';
 import { createFileSystemLayer } from 'typescript/fs';
 import { ModuleKind, ModuleResolutionKind, ScriptTarget, flattenDiagnosticMessage, } from 'typescript/sync';
@@ -42,7 +41,7 @@ const loadTsconfig = (root) => {
         const tsconfigPath = path.join(root, 'tsconfig.json');
         let mtimeMs = -1;
         try {
-            mtimeMs = statSync(tsconfigPath).mtimeMs;
+            mtimeMs = fs.statSync(tsconfigPath).mtimeMs;
         }
         catch {
             // no tsconfig.json - mtime stays -1, the read below yields no config
@@ -239,7 +238,7 @@ export const checkDtsFileImpl = async (file, root) => {
 /** mtime of a file, or 0 when it is missing. */
 const mtimeOf = (p) => {
     try {
-        return statSync(p).mtimeMs;
+        return fs.statSync(p).mtimeMs;
     }
     catch {
         return 0;
