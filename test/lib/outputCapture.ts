@@ -1,4 +1,4 @@
-import type { Test } from '@magic/test'
+import type { TestCollectionObject } from '@magic/test'
 
 import {
   beginOutputCapture,
@@ -91,6 +91,9 @@ export default {
           const patchedBefore = isOutputCaptureActive()
           const session = beginOutputCapture()
           const sessionOk = session !== null
+          if (!session) {
+            throw new Error('expected an active output capture session')
+          }
           const value = await runCaptured(session, async () => {
             console.log('hello from the session')
             process.stdout.write('and from stdout\n')
@@ -136,6 +139,9 @@ export default {
           // two PARALLEL scopes must attribute their output exactly
           const sessionA = beginOutputCapture()
           const sessionB = beginOutputCapture()
+          if (!sessionA || !sessionB) {
+            throw new Error('expected two active output capture sessions')
+          }
 
           const [a, b] = await Promise.all([
             runCaptured(sessionA, async () => {
@@ -181,6 +187,9 @@ export default {
           console.log = spy as typeof console.log
 
           const session = beginOutputCapture()
+          if (!session) {
+            throw new Error('expected an active output capture session')
+          }
           endOutputCapture(session)
 
           console.log('outside any scope')
@@ -235,4 +244,4 @@ export default {
       info: 'a throwing hook rethrows; endOutputCapture({flush}) returns the flushed chunk with header',
     },
   ],
-} satisfies Test
+} satisfies TestCollectionObject
