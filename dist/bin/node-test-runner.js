@@ -1,4 +1,27 @@
 #!/usr/bin/env node
+/**
+ * --native runner: runs the same test files on node:test (describe/it) as a
+ * cross-check of the unit runner (src/run/suite.ts) and against Node's own
+ * test semantics. Deliberately a SEPARATE implementation, not a wrapper:
+ * node --test's lifecycle (hoisted describe/it, per-file processes, its own
+ * coverage via NODE_V8_COVERAGE re-exec) differs structurally from the unit
+ * runner.
+ *
+ * Known divergences (OPEN_ISSUES §7 P1.5):
+ * - the pass/fail evaluation is shared (`evaluateTestResult` — "the shared
+ *   evaluator"), so decisions stay in sync with the unit runner; component
+ *   mounts and $app shims mirror its executeTest. Runner STRUCTURE (file
+ *   discovery, describe/it registration, hook lifecycle) does not.
+ * - no sharding and no adaptive worker throttling: --native is a single
+ *   node --test process.
+ * - coverage comes from NODE_V8_COVERAGE via a re-exec, not the unit
+ *   runner's coverage pipeline.
+ * - hook files are discovered by basename against the canonical list in
+ *   src/lib/hookFiles.ts; EVERY file matching a canonical name runs (the
+ *   old `.find()` dropped all but the first on duplicate basenames).
+ *
+ * Use it for semantic cross-validation, not as a drop-in for normal runs.
+ */
 var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx, extraExtensions, ignoreCase) {
     if (typeof path === "string" && /^\.\.?\//.test(path)) {
         if (extraExtensions) {
@@ -567,8 +590,10 @@ const registerTests = async () => {
     // Run all beforeAll hooks in the defined order AFTER suites are collected
     // (matching t.ts/run.ts behavior - beforeAll runs once after all test files are loaded)
     for (const fileName of beforeAllFileNames) {
-        const hook = beforeAllHooks.find(h => h.file === fileName);
-        if (hook) {
+        // EVERY file matching this canonical name — duplicate basenames in
+        // different directories all run (the old .find() silently dropped all
+        // but the first match; OPEN_ISSUES §7 P1.5).
+        for (const hook of beforeAllHooks.filter(h => h.file === fileName)) {
             const result = await hook.fn();
             if (is.function(result)) {
                 beforeAllCleanup.push(result);
@@ -582,10 +607,11 @@ const registerTests = async () => {
         });
     }
     after(async () => {
-        // 1. Run all afterAll hooks in order
+        // 1. Run all afterAll hooks in order — every file matching each canonical
+        // name (duplicate basenames across directories all run; same fix as the
+        // beforeAll loop above).
         for (const fileName of afterAllFileNames) {
-            const hook = afterAllHooks.find(h => h.file === fileName);
-            if (hook) {
+            for (const hook of afterAllHooks.filter(h => h.file === fileName)) {
                 await hook.fn();
             }
         }

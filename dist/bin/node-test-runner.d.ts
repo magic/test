@@ -1,4 +1,27 @@
 #!/usr/bin/env node
+/**
+ * --native runner: runs the same test files on node:test (describe/it) as a
+ * cross-check of the unit runner (src/run/suite.ts) and against Node's own
+ * test semantics. Deliberately a SEPARATE implementation, not a wrapper:
+ * node --test's lifecycle (hoisted describe/it, per-file processes, its own
+ * coverage via NODE_V8_COVERAGE re-exec) differs structurally from the unit
+ * runner.
+ *
+ * Known divergences (OPEN_ISSUES §7 P1.5):
+ * - the pass/fail evaluation is shared (`evaluateTestResult` — "the shared
+ *   evaluator"), so decisions stay in sync with the unit runner; component
+ *   mounts and $app shims mirror its executeTest. Runner STRUCTURE (file
+ *   discovery, describe/it registration, hook lifecycle) does not.
+ * - no sharding and no adaptive worker throttling: --native is a single
+ *   node --test process.
+ * - coverage comes from NODE_V8_COVERAGE via a re-exec, not the unit
+ *   runner's coverage pipeline.
+ * - hook files are discovered by basename against the canonical list in
+ *   src/lib/hookFiles.ts; EVERY file matching a canonical name runs (the
+ *   old `.find()` dropped all but the first on duplicate basenames).
+ *
+ * Use it for semantic cross-validation, not as a drop-in for normal runs.
+ */
 import type { WrappedTest, TestHooks, TestItem, TestObject } from '../types.js';
 /**
  * A nested suite entry: an object with `tests` and no `fn` — the unit
