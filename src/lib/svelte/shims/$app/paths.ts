@@ -1,52 +1,26 @@
 // Shim for $app/paths
 // Provides path utilities and asset resolution
 
-import { join } from 'node:path'
-
-import fs from '@magic/fs'
 import is from '@magic/types'
+
+import { readKitBlock, scrapeKitString } from './kitConfig.js'
 
 // Default configuration
 let base: string = ''
 let assets: string = ''
 
-// Try to read from vite.config.ts
+// Try to read from vite.config.ts (shared brace-balanced kit-block scraper,
+// see ./kitConfig.js — the old non-greedy regex truncated nested kit blocks)
 try {
-  const root = process.cwd()
-  const configPaths = [
-    join(root, 'vite.config.ts'),
-    join(root, 'vite.config.js'),
-    join(root, 'vite.config.mts'),
-    join(root, 'vite.config.mjs'),
-    join(root, 'vite.config.cjs'),
-  ]
-  for (const configPath of configPaths) {
-    if (await fs.exists(configPath)) {
-      const content = await fs.readFile(configPath, 'utf-8')
-      const kitMatch = content.match(/defineConfig\s*\(\s*\{[\s\S]*?kit\s*:\s*\{([\s\S]*?)\}/)
-      if (kitMatch) {
-        const kitBlock = kitMatch[1]
-        if (!kitBlock) {
-          continue
-        }
-        const parseBase = () => {
-          const m = kitBlock?.match(/base\s*:\s*['"]([^'"]+)['"]/)
-          return m ? m[1] : ''
-        }
-        const parseAssets = () => {
-          const m = kitBlock?.match(/paths\s*:\s*\{[^}]*assets\s*:\s*['"]([^'"]+)['"]/)
-          return m ? m[1] : ''
-        }
-        const parsedBase = parseBase()
-        const parsedAssets = parseAssets()
-        if (parsedBase) {
-          base = parsedBase
-        }
-        if (parsedAssets) {
-          assets = parsedAssets
-        }
-        break
-      }
+  const kitBlock = await readKitBlock()
+  if (kitBlock !== null) {
+    const parsedBase = scrapeKitString(kitBlock, 'base')
+    if (parsedBase) {
+      base = parsedBase
+    }
+    const m = kitBlock.match(/paths\s*:\s*\{[^}]*assets\s*:\s*['"]([^'"]+)['"]/)
+    if (m?.[1]) {
+      assets = m[1]
     }
   }
 } catch {
