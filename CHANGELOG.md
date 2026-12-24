@@ -366,7 +366,7 @@
 
 #### 0.3.41
 
-- svelte component coverage fully fixed, 0.0.40 was using the wrong paths
+- svelte component coverage fully fixed, 0.3.40 was using the wrong paths
 - move test/.fixtures to src/lib/svelte/testFixtures to make them exposed to c8 coverage
 
 #### 0.3.40
