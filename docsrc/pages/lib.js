@@ -241,8 +241,9 @@ export default [
     li('MAGIC_TEST_CGROUP_ROOT — read cgroup limits from this directory instead of /sys/fs/cgroup'),
     li('MAGIC_TEST_ENV_INFO — 1 = print the one-line environment banner (also printed by -l / -s)'),
     li(
-      'MAGIC_TEST_DDL — trace shared-compile waits: [DDL] hold/release lines go to stderr via _rawDebug; the hold/release tracking stays for diagnostics but the watchdog itself writes nothing — the old [DDL-waiting] dump polluted the stderr captures the DDL tests rely on',
+      'MAGIC_TEST_DDL — trace shared-compile waits: [DDL] lines are appended to node_modules/.magic-test-ddl.log (override with MAGIC_TEST_DDL_FILE) — never to stdout, so traces cannot pollute test output; the hold/release tracking stays for diagnostics',
     ),
+    li('MAGIC_TEST_FAILED_ONLY — 1 = print only failing suites and their fail blocks (same as --failed-only)'),
     li('MAGIC_TEST_DEBUG — print import-resolution debug lines (e.g. $app shim resolution)'),
     li('MAGIC_TEST_WORKER_TIMEOUT_MS — worker round-trip backstop in ms'),
     li('MAGIC_TEST_NICE — CPU nice value 0-19 (same as --nice)'),
