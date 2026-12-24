@@ -156,6 +156,64 @@ export const printSuite = (
 }
 
 /**
+ * Slow-test report: helps identify performance bottlenecks. Only shown when
+ * --slow/--timing/-s is provided. Exported so the runner (run.ts) can call it
+ * once at the end of a run — `info()` is not on the runner's path (it prints
+ * per-suite via printSuite), and the report must never depend on who prints.
+ *
+ * Failures ARE included: a test that timed out or threw is usually the slowest
+ * thing in the run, and runTestCore stamps `duration` on every result it
+ * returns (pass or fail), so collectSlowTests sees them.
+ */
+export const printSlowTests = (suites: Suite[], all: number): void => {
+  if (!env.isTimingEnabled()) {
+    return
+  }
+  const slowTests = collectSlowTests(suites)
+  if (slowTests.length === 0) {
+    return
+  }
+  const maxDur = slowTests[0]!.duration
+  const thresholdLabel = formatDuration(SLOW_TEST_THRESHOLD_MS)
+  const maxLabel = formatDuration(maxDur)
+  const c = {
+    reset: '\x1b[0m',
+    dim: '\x1b[2m',
+    yellow: '\x1b[33m',
+    magenta: '\x1b[35m',
+    red: '\x1b[31m',
+    bold: '\x1b[1m',
+  }
+  console.log('\n' + c.bold + '═'.repeat(70) + c.reset)
+  console.log(c.bold + `  Slowest Tests (≥ ${thresholdLabel})` + c.reset)
+  console.log(c.bold + '═'.repeat(70) + c.reset + '\n')
+
+  for (const t of slowTests) {
+    let color = c.yellow
+    if (t.duration > 2000) {
+      color = c.magenta
+    }
+    if (t.duration > 5000) {
+      color = c.red
+    }
+    // name and key are both the suite/file (tests in a file share a key),
+    // so show the key; the `info` field is what identifies the individual
+    // test within the file.
+    const label = t.key || t.name
+    console.log(`  ${color}${formatDuration(t.duration).padStart(8)}${c.reset}  ${label}`)
+    if (t.info && t.info !== label) {
+      console.log(`  ${c.dim}         ${t.info}${c.reset}`)
+    }
+  }
+
+  console.log()
+  console.log(
+    `  ${c.dim}Showing ${slowTests.length} slowest of ${all} tests. Max: ${maxLabel}${c.reset}`,
+  )
+  console.log(c.bold + '═'.repeat(70) + c.reset + '\n')
+}
+
+/**
  * Prints test results for a package and its suites.
  */
 export const info = async (
@@ -244,51 +302,7 @@ export const info = async (
     }
   }
 
-  // Slow-test report: helps identify performance bottlenecks.
-  // Only shown when --slow/--timing/-s flag is provided.
-  if (env.isTimingEnabled()) {
-    const slowTests = collectSlowTests(suites)
-    if (slowTests.length > 0) {
-      const maxDur = slowTests[0]!.duration
-      const thresholdLabel = formatDuration(SLOW_TEST_THRESHOLD_MS)
-      const maxLabel = formatDuration(maxDur)
-      const c = {
-        reset: '\x1b[0m',
-        dim: '\x1b[2m',
-        yellow: '\x1b[33m',
-        magenta: '\x1b[35m',
-        red: '\x1b[31m',
-        bold: '\x1b[1m',
-      }
-      console.log('\n' + c.bold + '═'.repeat(70) + c.reset)
-      console.log(c.bold + `  Slowest Tests (≥ ${thresholdLabel})` + c.reset)
-      console.log(c.bold + '═'.repeat(70) + c.reset + '\n')
-
-      for (const t of slowTests) {
-        let color = c.yellow
-        if (t.duration > 2000) {
-          color = c.magenta
-        }
-        if (t.duration > 5000) {
-          color = c.red
-        }
-        // name and key are both the suite/file (tests in a file share a key),
-        // so show the key; the `info` field is what identifies the individual
-        // test within the file.
-        const label = t.key || t.name
-        console.log(`  ${color}${formatDuration(t.duration).padStart(8)}${c.reset}  ${label}`)
-        if (t.info && t.info !== label) {
-          console.log(`  ${c.dim}         ${t.info}${c.reset}`)
-        }
-      }
-
-      console.log()
-      console.log(
-        `  ${c.dim}Showing ${slowTests.length} slowest of ${all} tests. Max: ${maxLabel}${c.reset}`,
-      )
-      console.log(c.bold + '═'.repeat(70) + c.reset + '\n')
-    }
-  }
+  printSlowTests(suites, all)
 
   return pass === all
 }

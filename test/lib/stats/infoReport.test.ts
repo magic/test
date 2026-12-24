@@ -2,7 +2,7 @@ import type { Suite, TestResult } from '#src/types.js'
 import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
-import { info, printSuite } from '#lib/stats/info.js'
+import { info, printSuite, printSlowTests } from '#lib/stats/info.js'
 import { RESULTS_FILE_ENV } from '#lib/stats/resultsFile.js'
 import { createStore } from '#lib/store.js'
 
@@ -331,6 +331,48 @@ export default [
       }),
     expect: has.properties({ noHeaderForAllPass: true, skipsBrokenSuites: true }),
     info: 'info prints no header for fully passing suites and skips broken entries',
+  },
+  {
+    // §1.2 self-test (OPEN_ISSUES.md): a FAILING slow test must appear in the
+    // -s report. The original bug: timed-out/failed tests were the slowest
+    // thing in any run yet invisible to the report. runTestCore stamps
+    // `duration` on every result (pass or fail) — this pins that contract.
+    fn: () =>
+      lock(async () => {
+        const restoreTiming = withEnv('MAGIC_TEST_TIMING', '1')
+        try {
+          const lines = await capture(async () => {
+            printSlowTests(
+              [
+                suite({
+                  name: 'mixed',
+                  tests: [
+                    result({ key: 'mixed', name: 'slowPass', duration: 2_000, info: 'slow pass' }),
+                    result({
+                      key: 'mixed',
+                      name: 'slowFail',
+                      pass: false,
+                      duration: 30_000,
+                      info: 'timed out',
+                    }),
+                  ],
+                }),
+              ] as never,
+              2,
+            )
+          })
+          const text = lines.join('\n')
+          return {
+            listsSlowPass: text.includes('slow pass'),
+            listsSlowFail: text.includes('timed out'),
+            hasFailColor: /30\.00s/.test(text),
+          }
+        } finally {
+          restoreTiming()
+        }
+      }),
+    expect: has.properties({ listsSlowPass: true, listsSlowFail: true, hasFailColor: true }),
+    info: 'the -s slow report lists FAILING slow tests too (a 30s timeout IS a slow test)',
   },
   {
     fn: () =>
