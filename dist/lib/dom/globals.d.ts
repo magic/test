@@ -38,6 +38,17 @@ export declare const releaseDomHandles: () => number;
 /** @internal test helper — how many DOM timers are currently tracked */
 export declare const trackedDomTimerCount: () => number;
 /**
+ * Timeout diagnostic (OPEN_ISSUES §8 P4): is the DOM's timer system alive?
+ *
+ * happy-dom's FileReader drives `#readFile` through `window.setTimeout`
+ * (bound to the tracked global timers); under CPU contention those timers can
+ * starve and the read never resolves — the P4 suspect for load-related 30s
+ * timeouts. Called ONLY from the timeout failure path (runTestCore): schedule
+ * a 0ms timer on the shared window and race it against a real-time budget.
+ * 'starved' => the window's timer system did not fire within the budget.
+ */
+export declare const probeDomTimerHealth: (budgetMs?: number) => Promise<'ok' | 'starved' | 'no-dom'>;
+/**
  * Set up the DOM globals for this process (see file header): EAGER build by
  * default (the happy-dom window exists before any test module is imported —
  * no File/Blob brand race), tracked timer wrappers + lazy getters when

@@ -37,6 +37,65 @@ export const parsePngDimensions = (dataUrl) => {
         return { width: 1, height: 1 };
     }
 };
+/* ---------------------------------------------------------------------------
+ * Image polyfill
+ *
+ * `new Image()` + a data-URL `src` must behave like a browser: decode via
+ * @napi-rs/canvas, expose width/height/complete, and notify BOTH handler
+ * styles — the `onload`/`onerror` property handlers AND listeners registered
+ * with `addEventListener` (component code overwhelmingly uses the latter).
+ *
+ * Design rules (see .plans/COMPONENTS.md, P2):
+ *  - The overrides live on a per-window INTERMEDIATE prototype, never on the
+ *    shared HTMLImageElement.prototype. The old implementation mutated the
+ *    shared prototype (addEventListener/dispatchEvent no-ops, replaced src
+ *    setter), which silently killed event handling for every <img> in the
+ *    DOM — document.createElement('img') included.
+ *  - `window.Image === globalThis.Image`: installDomGlobals installs the
+ *    polyfill on the window as well, so `new window.Image()` and `new Image()`
+ *    are the same class with the same event behavior.
+ *  - Decode failures fire `error`, not `load` (the old code fired `load` on
+ *    the catch path).
+ * ------------------------------------------------------------------------ */
+/* ---------------------------------------------------------------------------
+ * Pending-decode registry (OPEN_ISSUES §8 P4 instrumentation)
+ *
+ * A test that times out with a FileReader/Image promise chain still pending
+ * needs to know WHICH link stalled: the @napi-rs/canvas native decode, or
+ * the DOM timer system happy-dom's FileReader relies on (see timerProbe.ts).
+ * Every in-flight native decode registers here and unregisters on settle.
+ * The registry lives on a Symbol.for slot so multiple copies of this module
+ * in one process report into ONE list (same cross-copy pattern as the
+ * listener registry below).
+ * ------------------------------------------------------------------------ */
+const PENDING_DECODES_KEY = Symbol.for('@magic/test.image-pending-decodes');
+/** @internal testable accessor — the live pending-decode list (shared slot) */
+export const getPendingImageDecodes = () => {
+    const g = globalThis;
+    let list = g[PENDING_DECODES_KEY];
+    if (!list) {
+        list = [];
+        g[PENDING_DECODES_KEY] = list;
+    }
+    return list;
+};
+/**
+ * One-line description of in-flight native image decodes, for timeout
+ * diagnostics. Empty string when nothing is pending.
+ */
+export const describePendingImageDecodes = () => {
+    const list = getPendingImageDecodes();
+    if (list.length === 0) {
+        return '';
+    }
+    let oldest = list[0].start;
+    for (const d of list) {
+        if (d.start < oldest) {
+            oldest = d.start;
+        }
+    }
+    return `image decodes pending: ${list.length} (oldest ${Math.round(Date.now() - oldest)}ms)`;
+};
 // Symbol.for keys: two copies of this module can coexist in one process (see
 // the SHARED_WINDOW_KEY comment in globals.ts), so the per-instance listener
 // registry and the cross-copy identity marker must live in shared slots.
@@ -242,12 +301,25 @@ export const createImagePolyfill = (win) => {
                     enumerable: true,
                 });
                 const img = this;
+                // P4 instrumentation: track the in-flight native decode so a timed-out
+                // test can report whether the decode (or the DOM timer system) stalled.
+                const pending = getPendingImageDecodes();
+                const entry = { start: Date.now(), label: value.slice(0, 64) };
+                pending.push(entry);
+                const settle = () => {
+                    const idx = pending.indexOf(entry);
+                    if (idx !== -1) {
+                        pending.splice(idx, 1);
+                    }
+                };
                 getNativeLoadImage()(value)
                     .then((nodeImg) => {
+                    settle();
                     img._nodeCanvasImage = nodeImg;
                     notify(img, 'load');
                 })
                     .catch(() => {
+                    settle();
                     // Decode failure is an ERROR, not a load (browsers fire `error`).
                     notify(img, 'error');
                 });

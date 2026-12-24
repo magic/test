@@ -73,6 +73,51 @@ export const parsePngDimensions = (dataUrl: string): { width: number; height: nu
  *    the catch path).
  * ------------------------------------------------------------------------ */
 
+/* ---------------------------------------------------------------------------
+ * Pending-decode registry (OPEN_ISSUES §8 P4 instrumentation)
+ *
+ * A test that times out with a FileReader/Image promise chain still pending
+ * needs to know WHICH link stalled: the @napi-rs/canvas native decode, or
+ * the DOM timer system happy-dom's FileReader relies on (see timerProbe.ts).
+ * Every in-flight native decode registers here and unregisters on settle.
+ * The registry lives on a Symbol.for slot so multiple copies of this module
+ * in one process report into ONE list (same cross-copy pattern as the
+ * listener registry below).
+ * ------------------------------------------------------------------------ */
+
+const PENDING_DECODES_KEY = Symbol.for('@magic/test.image-pending-decodes')
+
+type PendingDecode = { start: number; label: string }
+
+/** @internal testable accessor — the live pending-decode list (shared slot) */
+export const getPendingImageDecodes = (): PendingDecode[] => {
+  const g = globalThis as Record<PropertyKey, unknown>
+  let list = g[PENDING_DECODES_KEY] as PendingDecode[] | undefined
+  if (!list) {
+    list = []
+    g[PENDING_DECODES_KEY] = list
+  }
+  return list
+}
+
+/**
+ * One-line description of in-flight native image decodes, for timeout
+ * diagnostics. Empty string when nothing is pending.
+ */
+export const describePendingImageDecodes = (): string => {
+  const list = getPendingImageDecodes()
+  if (list.length === 0) {
+    return ''
+  }
+  let oldest = list[0]!.start
+  for (const d of list) {
+    if (d.start < oldest) {
+      oldest = d.start
+    }
+  }
+  return `image decodes pending: ${list.length} (oldest ${Math.round(Date.now() - oldest)}ms)`
+}
+
 type ImageListener = ((event: never) => void) | { handleEvent: (event: never) => void }
 type ListenerEntry = { listener: ImageListener; once: boolean }
 type ListenerMap = Map<string, ListenerEntry[]>
@@ -307,12 +352,25 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
         })
 
         const img = this as ImageInstance & { _nodeCanvasImage?: unknown }
+        // P4 instrumentation: track the in-flight native decode so a timed-out
+        // test can report whether the decode (or the DOM timer system) stalled.
+        const pending = getPendingImageDecodes()
+        const entry: PendingDecode = { start: Date.now(), label: value.slice(0, 64) }
+        pending.push(entry)
+        const settle = (): void => {
+          const idx = pending.indexOf(entry)
+          if (idx !== -1) {
+            pending.splice(idx, 1)
+          }
+        }
         getNativeLoadImage()(value)
           .then((nodeImg: unknown) => {
+            settle()
             img._nodeCanvasImage = nodeImg
             notify(img, 'load')
           })
           .catch(() => {
+            settle()
             // Decode failure is an ERROR, not a load (browsers fire `error`).
             notify(img, 'error')
           })

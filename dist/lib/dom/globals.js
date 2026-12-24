@@ -166,6 +166,49 @@ export const releaseDomHandles = () => {
 };
 /** @internal test helper — how many DOM timers are currently tracked */
 export const trackedDomTimerCount = () => getTimerState().registry.size;
+/**
+ * Timeout diagnostic (OPEN_ISSUES §8 P4): is the DOM's timer system alive?
+ *
+ * happy-dom's FileReader drives `#readFile` through `window.setTimeout`
+ * (bound to the tracked global timers); under CPU contention those timers can
+ * starve and the read never resolves — the P4 suspect for load-related 30s
+ * timeouts. Called ONLY from the timeout failure path (runTestCore): schedule
+ * a 0ms timer on the shared window and race it against a real-time budget.
+ * 'starved' => the window's timer system did not fire within the budget.
+ */
+export const probeDomTimerHealth = async (budgetMs = 150) => {
+    const win = sharedWindow();
+    if (!win) {
+        return 'no-dom';
+    }
+    return await new Promise(resolve => {
+        let done = false;
+        const real = setTimeout(() => {
+            if (!done) {
+                done = true;
+                resolve('starved');
+            }
+        }, budgetMs);
+        try {
+            ;
+            win.setTimeout(() => {
+                if (done) {
+                    return;
+                }
+                done = true;
+                clearTimeout(real);
+                resolve('ok');
+            }, 0);
+        }
+        catch {
+            if (!done) {
+                done = true;
+                clearTimeout(real);
+                resolve('starved');
+            }
+        }
+    });
+};
 /* ---------------------------------------------------------------------------
  * Lazy DOM
  *
