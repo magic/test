@@ -8,7 +8,7 @@ import type {
 } from 'node:module'
 
 import crypto from 'node:crypto'
-import { createRequire } from 'node:module'
+import { createRequire, stripTypeScriptTypes } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 
@@ -1216,6 +1216,45 @@ const resolveDollarLibImportsSync = (code: string, filePath: string): string => 
 // The load hook
 // ---------------------------------------------------------------------------
 
+/**
+ * Append svelte's compileModule source map as an inline data-URI comment.
+ *
+ * The compiled code is served in memory under the ORIGINAL file's URL, so no
+ * .map sidecar can sit next to it. Without a map, V8 coverage ranges (in
+ * generated-code coordinates) are reported as if they were original source
+ * lines — the "coverage points at comment lines" offset. Node's
+ * --enable-source-maps parses inline base64 data URIs and records them in the
+ * source-map cache it dumps into the NODE_V8_COVERAGE json, which is exactly
+ * what the coverage converter reads (lib/coverage/v8read.ts).
+ */
+const withInlineSourceMap = (js: { code: string; map?: { mappings?: string } | null }): string => {
+  const map = js.map
+  if (!map || !map.mappings) return js.code
+  const b64 = Buffer.from(JSON.stringify(map), 'utf-8').toString('base64')
+  return `${js.code}\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${b64}\n`
+}
+
+/**
+ * Strip TypeScript for a compileModule input WITHOUT shifting lines.
+ *
+ * The TypeScript transpiler collapses lines (drops `import type` blocks and
+ * other type-only syntax entirely), so positions in its output no longer
+ * describe the original file — a source map built on it (svelte's
+ * compileModule map) remaps V8 coverage onto wrong original lines, the
+ * "coverage points at comment lines" offset. Node's own type stripper
+ * replaces types with whitespace at the SAME positions, so the compileModule
+ * map lands on true original coordinates. Syntax Node cannot strip (enums,
+ * namespaces, ...) falls back to the TypeScript transpiler — coverage for
+ * those files keeps the old (shifted) behaviour instead of failing the load.
+ */
+const stripTypesLinePreserving = (code: string): string => {
+  try {
+    return stripTypeScriptTypes(code, { mode: 'strip' })
+  } catch {
+    return cachedTranspileSync(code)
+  }
+}
+
 const loadSync = (
   url: string,
   context: LoadHookContext,
@@ -1242,7 +1281,7 @@ const loadSync = (
     if (fileExists(filePath)) {
       const source = readText(filePath)
       const withResolvedImports = resolveDollarLibImportsSync(source, filePath)
-      const transpiled = cachedTranspileSync(withResolvedImports)
+      const transpiled = stripTypesLinePreserving(withResolvedImports)
 
       const compiler = getSvelteCompilerSync()
       if (compiler) {
@@ -1250,7 +1289,7 @@ const loadSync = (
           const result = compiler.compileModule(transpiled, { filename: filePath })
           return {
             format: 'module',
-            source: result.js.code,
+            source: withInlineSourceMap(result.js),
             shortCircuit: true,
           }
         } catch {
@@ -1290,7 +1329,7 @@ const loadSync = (
         }
       }
       const withResolvedImports = resolveDollarLibImportsSync(source, filePath)
-      const transpiled = cachedTranspileSync(withResolvedImports)
+      const transpiled = stripTypesLinePreserving(withResolvedImports)
 
       const compiler = getSvelteCompilerSync()
       if (compiler) {
@@ -1298,7 +1337,7 @@ const loadSync = (
           const result = compiler.compileModule(transpiled, { filename: filePath })
           return {
             format: 'module',
-            source: result.js.code,
+            source: withInlineSourceMap(result.js),
             shortCircuit: true,
           }
         } catch {
@@ -1319,7 +1358,12 @@ const loadSync = (
     if (fileExists(filePath)) {
       const source = readText(filePath)
       const withResolvedImports = resolveDollarLibImportsSync(source, filePath)
-      const transpiled = cachedTranspileSync(withResolvedImports)
+      // line-preserving strip: without it the TypeScript transpiler's collapsed
+      // lines shift every V8 coverage range onto wrong original lines (the
+      // fallback path below reports generated coordinates as original ones,
+      // which is only true when the generated source keeps the original line
+      // structure)
+      const transpiled = stripTypesLinePreserving(withResolvedImports)
       // No in-memory preamble (e.g. a globalThis.addEventListener shim): the
       // loader-init armDomLazy() sets up the DOM globals (eager build by
       // default), and any in-memory-only prefix would shift V8 coverage offsets
@@ -1346,7 +1390,7 @@ const loadSync = (
         source.includes('declare ')
 
       if (hasTypeScript) {
-        const transpiled = cachedTranspileSync(source)
+        const transpiled = stripTypesLinePreserving(source)
         return { format: 'module', source: transpiled, shortCircuit: true }
       }
     }
