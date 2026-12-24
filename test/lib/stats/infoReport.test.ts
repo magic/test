@@ -386,4 +386,104 @@ export default [
     expect: has.properties({ noSlowReport: true, hasRunLine: true }),
     info: 'without --timing no slow-test report is printed',
   },
+  {
+    fn: () =>
+      lock(async () => {
+        process.env.MAGIC_TEST_FAILED_ONLY = '1'
+        try {
+          const passLines = await capture(() => {
+            printSuite(
+              suite({
+                name: 'passing',
+                duration: '1ms',
+                tests: [result({ key: 'passing', pass: true, result: 1, expString: 1 })],
+              }),
+              { passing: { all: 1, pass: 1 } },
+            )
+          })
+          const failLines = await capture(() => {
+            printSuite(
+              suite({
+                name: 'failing',
+                duration: '2ms',
+                tests: [
+                  result({
+                    key: 'failing',
+                    pass: false,
+                    result: 'b',
+                    expString: 'c',
+                    info: 'the broken one',
+                  }),
+                ],
+              }),
+              { failing: { all: 1, pass: 0 } },
+            )
+          })
+          const passText = passLines.join('\n')
+          const failText = failLines.join('\n')
+          return {
+            noSummaryForPassing: !passText.includes('=> Pass:'),
+            noHeaderForPassing: !passText.includes('--- passing'),
+            keepsFailBlock: failText.includes('* fail:') && failText.includes('the broken one'),
+            keepsSummaryForFailing: failText.includes('failing => Pass: 0/1'),
+            keepsHeaderForFailing: failText.includes('--- failing, Pass: 0/1'),
+          }
+        } finally {
+          delete process.env.MAGIC_TEST_FAILED_ONLY
+        }
+      }),
+    expect: has.properties({
+      noSummaryForPassing: true,
+      noHeaderForPassing: true,
+      keepsFailBlock: true,
+      keepsSummaryForFailing: true,
+      keepsHeaderForFailing: true,
+    }),
+    info: '--failed-only hides passing-suite lines but keeps fail blocks and failing summaries',
+  },
+  {
+    fn: () =>
+      lock(async () => {
+        const oldResultsFile = process.env[RESULTS_FILE_ENV]
+        delete process.env[RESULTS_FILE_ENV]
+        process.env.MAGIC_TEST_FAILED_ONLY = '1'
+        try {
+          const lines = await capture(async () => {
+            await info(
+              [
+                suite({ name: 'ok', tests: [result({ key: 'ok' })] }),
+                suite({
+                  name: 'bad',
+                  tests: [result({ key: 'bad', pass: false, result: 'x', expString: 'y' })],
+                }),
+              ],
+              storeWith({
+                __PACKAGE_ROOT__: { all: 2, pass: 1 },
+                ok: { all: 1, pass: 1 },
+                bad: { all: 1, pass: 0 },
+              }),
+            )
+          })
+          const text = lines.join('\n')
+          return {
+            noOkSummary: !text.includes('ok => Pass:'),
+            keepsBadSummary: text.includes('bad => Pass: 0/1'),
+            keepsFailDetail: text.includes('* fail:'),
+            keepsRunLine: text.includes('Ran 2 tests in'),
+          }
+        } finally {
+          delete process.env.MAGIC_TEST_FAILED_ONLY
+          if (oldResultsFile !== undefined) {
+            process.env[RESULTS_FILE_ENV] = oldResultsFile
+          }
+        }
+      }),
+    expect: has.properties({
+      noOkSummary: true,
+      keepsBadSummary: true,
+      keepsFailDetail: true,
+      keepsRunLine: true,
+    }),
+    info: 'info under --failed-only drops passing-suite summaries, keeps failures and the run line',
+  },
 ] satisfies Test[]

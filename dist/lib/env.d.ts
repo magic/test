@@ -17,8 +17,17 @@ export declare const isProd: () => boolean;
  */
 export declare const isVerbose: () => boolean;
 /**
+ * Check if failed-only output is enabled.
+ * Set by `t --failed-only/--failures-only` via env (the child unit process
+ * doesn't inherit argv), with a direct-argv fallback for `node unit.js`.
+ * Suppresses per-suite pass lines (and the coverage table): only failing
+ * suites and their fail blocks are printed — the output an LLM fixing
+ * failures actually needs.
+ */
+export declare const isFailedOnly: () => boolean;
+/**
  * Get the error length limit from environment variable
- * Returns 0 for no limit (--verbose sets this), undefined if not set
+ * Returns 0 for no limit (--verbose and --failed-only set this), undefined if not set
  */
 export declare const getErrorLength: () => number | undefined;
 /**
@@ -32,6 +41,7 @@ export declare const env: {
     isNodeDev: typeof isNodeDev;
     isProd: typeof isProd;
     isVerbose: typeof isVerbose;
+    isFailedOnly: typeof isFailedOnly;
     getErrorLength: typeof getErrorLength;
     isTimingEnabled: typeof isTimingEnabled;
 };

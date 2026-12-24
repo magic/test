@@ -92,4 +92,63 @@ export default [
     expect: true,
     info: 'isTimingEnabled true when MAGIC_TEST_TIMING=1',
   },
+  {
+    before: () => {
+      process.argv = ['node', 'test.js', '--failed-only']
+      return () => {
+        process.argv = origArgv
+      }
+    },
+    fn: () => lib.env.isFailedOnly(),
+    expect: true,
+    info: 'isFailedOnly true when --failed-only in argv',
+  },
+  {
+    before: () => {
+      process.env.MAGIC_TEST_FAILED_ONLY = '1'
+      return () => {
+        delete process.env.MAGIC_TEST_FAILED_ONLY
+      }
+    },
+    fn: () => lib.env.isFailedOnly(),
+    expect: true,
+    info: 'isFailedOnly true when MAGIC_TEST_FAILED_ONLY=1',
+  },
+  {
+    before: () => {
+      delete process.env.MAGIC_TEST_FAILED_ONLY
+      process.argv = ['node', 'test.js']
+      return () => {
+        process.argv = origArgv
+      }
+    },
+    fn: () => lib.env.isFailedOnly(),
+    expect: false,
+    info: 'isFailedOnly false without env or argv flag',
+  },
+  {
+    before: () => {
+      delete process.env.MAGIC_TEST_ERROR_LENGTH
+      process.env.MAGIC_TEST_FAILED_ONLY = '1'
+      return () => {
+        delete process.env.MAGIC_TEST_FAILED_ONLY
+      }
+    },
+    fn: () => lib.env.getErrorLength(),
+    expect: 0,
+    info: 'getErrorLength returns 0 (no truncation) under --failed-only',
+  },
+  {
+    before: () => {
+      process.env.MAGIC_TEST_ERROR_LENGTH = '50'
+      process.env.MAGIC_TEST_FAILED_ONLY = '1'
+      return () => {
+        delete process.env.MAGIC_TEST_ERROR_LENGTH
+        delete process.env.MAGIC_TEST_FAILED_ONLY
+      }
+    },
+    fn: () => lib.env.getErrorLength(),
+    expect: 50,
+    info: 'explicit MAGIC_TEST_ERROR_LENGTH wins over the --failed-only default',
+  },
 ]

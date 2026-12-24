@@ -102,8 +102,9 @@ export const printSuite = (suite, results, useLogging = true) => {
     if (env.isVerbose() || percentage < 100) {
         log.info('--------------------------');
     }
-    // Summary line: always printed for suites with results (matches original info() behavior)
-    if (useLogging && all > 0) {
+    // Summary line: printed for suites with results (matches original info() behavior).
+    // --failed-only suppresses the line for fully passing suites.
+    if (useLogging && all > 0 && (!env.isFailedOnly() || passPercent < 100)) {
         const logOutput = `${name} => Pass: ${pass}/${all} ${printPercent(passPercent)}% ${duration}`;
         if (passPercent === 100) {
             log.info(logOutput);
@@ -152,7 +153,7 @@ export const info = async (suites, store, useLogging = true) => {
         }
         const { pass, all } = results[name] || { pass: 0, all: 0 };
         const passPercent = all > 0 ? (pass / all) * 100 : 0;
-        if (useLogging && all > 0) {
+        if (useLogging && all > 0 && (!env.isFailedOnly() || passPercent < 100)) {
             const logOutput = `${name} => Pass: ${pass}/${all} ${printPercent(passPercent)}%`;
             if (passPercent === 100) {
                 log.info(logOutput);

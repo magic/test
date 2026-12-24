@@ -87,6 +87,7 @@ const spec = {
       isNodeProd: 'fn',
       isProd: 'fn',
       isVerbose: 'fn',
+      isFailedOnly: 'fn',
       getErrorLength: 'fn',
       isTimingEnabled: 'fn',
     },

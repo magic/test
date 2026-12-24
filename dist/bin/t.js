@@ -7,6 +7,7 @@ import fs from '@magic/fs';
 import log from '@magic/log';
 import is from '@magic/types';
 import * as stats from '../lib/stats/index.js';
+import { env } from '../lib/env.js';
 import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js';
 import { DTS_COVERAGE_FILE_ENV } from '../lib/dts/coverageResults.js';
 import { DTS_COVERAGE_EXCLUDE } from '../lib/coverage/types.js';
@@ -33,6 +34,7 @@ const res = cli({
         ['--workers', '--w', '-w'],
         ['--nice'],
         ['--production', '--prod', '--p', '-p'],
+        ['--failed-only', '--failures-only'],
         ['--native'],
         ['--cache'],
     ],
@@ -53,6 +55,7 @@ const res = cli({
             '--timing': 'show slowest tests (alias: --slow, -s)',
             '--workers': 'max parallel workers (default: auto, env: MAGIC_TEST_WORKERS)',
             '--nice': 'CPU nice value 0-19 for the test process (default 10 on macOS/Linux: keeps the machine responsive; 0 = no throttling, env: MAGIC_TEST_NICE)',
+            '--failed-only': 'print only failing suites and their fail blocks (no pass lines, no coverage table); untruncated error strings — built for feeding test output to an LLM (unit runner; ignored with --native)',
             '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
             '--cache': 'print what is in the compile cache after the run (size, entries, stamps, cap)',
         },
@@ -69,6 +72,7 @@ t -f test/lib/caches/cache.ts => run a single test file
 t -f test/lib -f test/run => union of multiple paths (repeatable)
 t --native => run tests with the native node --test runner (with coverage)
 t -s => show slowest tests
+t --failed-only => only failing suites and fail blocks (LLM-friendly output)
 t --cache => run, then report the compile cache (size, entries, staleness)
 t -h => this help text
 
@@ -280,6 +284,9 @@ const run = async () => {
     if (res.args.verbose) {
         process.env.MAGIC_TEST_VERBOSE = '1';
     }
+    if (res.args.failedOnly || res.args.failuresOnly) {
+        process.env.MAGIC_TEST_FAILED_ONLY = '1';
+    }
     if (res.args.slow || res.args.timing) {
         process.env.MAGIC_TEST_TIMING = '1';
     }
@@ -423,20 +430,25 @@ const run = async () => {
             process.exitCode = code;
         }
         if (coverage) {
-            try {
-                await stats.coverage({
-                    tempDir: coverage.tempDir,
-                    cwd,
-                    include: coverage.include,
-                    exclude: coverage.exclude,
-                    extensions: coverage.extensions,
-                    all: coverage.all,
-                    excludeAfterRemap: coverage.excludeAfterRemap,
-                    dtsResultsFile: coverage.dtsResultsFile,
-                });
-            }
-            catch (err) {
-                log.error(err);
+            // --failed-only: the coverage table is pass-side noise; only the run
+            // summary (below) survives. -l brings the table back.
+            const failedOnlyQuiet = env.isFailedOnly() && !process.env.MAGIC_TEST_VERBOSE && !res.args.cache;
+            if (!failedOnlyQuiet) {
+                try {
+                    await stats.coverage({
+                        tempDir: coverage.tempDir,
+                        cwd,
+                        include: coverage.include,
+                        exclude: coverage.exclude,
+                        extensions: coverage.extensions,
+                        all: coverage.all,
+                        excludeAfterRemap: coverage.excludeAfterRemap,
+                        dtsResultsFile: coverage.dtsResultsFile,
+                    });
+                }
+                catch (err) {
+                    log.error(err);
+                }
             }
             // unit.js wrote the run summary to resultsFile; the native runner never
             // does, so for `t --native` this silently no-ops

@@ -17,15 +17,26 @@ export const isProd = () => process.argv.includes('-p');
  */
 export const isVerbose = () => process.env.MAGIC_TEST_VERBOSE === '1' || process.argv.includes('--verbose');
 /**
+ * Check if failed-only output is enabled.
+ * Set by `t --failed-only/--failures-only` via env (the child unit process
+ * doesn't inherit argv), with a direct-argv fallback for `node unit.js`.
+ * Suppresses per-suite pass lines (and the coverage table): only failing
+ * suites and their fail blocks are printed — the output an LLM fixing
+ * failures actually needs.
+ */
+export const isFailedOnly = () => process.env.MAGIC_TEST_FAILED_ONLY === '1' ||
+    process.argv.includes('--failed-only') ||
+    process.argv.includes('--failures-only');
+/**
  * Get the error length limit from environment variable
- * Returns 0 for no limit (--verbose sets this), undefined if not set
+ * Returns 0 for no limit (--verbose and --failed-only set this), undefined if not set
  */
 export const getErrorLength = () => {
     const envVal = process.env.MAGIC_TEST_ERROR_LENGTH;
     if (envVal !== undefined) {
         return parseInt(envVal, 10);
     }
-    if (isVerbose()) {
+    if (isVerbose() || isFailedOnly()) {
         return 0;
     }
     return undefined;
@@ -41,6 +52,7 @@ export const env = {
     isNodeDev,
     isProd,
     isVerbose,
+    isFailedOnly,
     getErrorLength,
     isTimingEnabled,
 };
