@@ -269,6 +269,40 @@ const tests: Test[] = [
     info: 'getExportNamedTargets ignores plain export declarations',
   },
 
+  // --- extractImportsSync: type-only imports are erased at runtime ---
+  {
+    fn: () =>
+      extractImportsSync(`import type { Path } from "$app/types"
+export const x = 1`),
+    expect: [],
+    info: 'extractImportsSync skips import type { Named } — rewriting it to a value import breaks ESM linking',
+  },
+  {
+    fn: () =>
+      extractImportsSync(`import type Def from 'pkg'
+import type * as NS from 'pkg2'`),
+    expect: [],
+    info: 'extractImportsSync skips type-only default and namespace imports',
+  },
+  {
+    fn: () => extractImportsSync(`import { type A, B } from 'pkg'`),
+    expect: [
+      is.len.eq(1),
+      has.at(0, has.properties({ localNames: has.includes('B'), type: 'static' })),
+    ],
+    info: 'mixed import keeps only the value-marked specifier',
+  },
+  {
+    fn: () => extractImportsSync(`import { type A } from 'pkg'`),
+    expect: [],
+    info: 'an import whose specifiers are ALL type-marked is skipped, not treated as side-effect',
+  },
+  {
+    fn: () => extractImportsSync(`import 'pkg'`),
+    expect: [is.len.eq(1), has.at(0, has.properties({ type: 'sideEffect' }))],
+    info: 'a bare import is still a side-effect import',
+  },
+
   // --- clearAstCache ---
   {
     fn: () => {

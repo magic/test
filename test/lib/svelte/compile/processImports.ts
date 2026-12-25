@@ -153,4 +153,34 @@ export const x = icon
     ],
     info: 'namespace asset imports become { default: url } declarations',
   },
+  {
+    fn: async () => {
+      const code = `import type { Path } from '$app/types'
+import { goto } from '$app/navigation'
+export const f = (p: Path) => goto(p)
+`
+      const out = await processImports(code, tmpFile('type-only-app-import.ts'))
+      return out
+    },
+    expect: [
+      has.string(`import type { Path } from '$app/types'`),
+      has.not.string('types.js'),
+      has.matches(/import \{ goto \} from '[^']*shims\/\$app\/navigation(\.ts|\.js)?'/),
+    ],
+    info: 'type-only $app imports stay untouched for the TS stripper while value imports still resolve to shims',
+  },
+  {
+    fn: async () => {
+      const code = `import { type Foo, goto } from '$app/navigation'
+export const f = () => goto('/x')
+`
+      const out = await processImports(code, tmpFile('mixed-type-specifier.ts'))
+      return out
+    },
+    expect: [
+      has.not.string('Foo'),
+      has.matches(/import \{ goto \} from '[^']*shims\/\$app\/navigation(\.ts|\.js)?'/),
+    ],
+    info: 'type-marked specifiers are dropped from mixed imports before the shim rewrite',
+  },
 ]
