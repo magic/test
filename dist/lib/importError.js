@@ -17,7 +17,9 @@ export const createError = (code, message) => {
 export const toImportError = (filePath, err) => {
     const original = is.error(err) ? err : new Error(String(err));
     const error = new Error(`Failed to import test file: ${filePath}\n${original.message}`);
-    if (is.ownProp(original, 'code')) {
+    // hasOwnProperty, NOT is.ownProp: is.ownProp gates on isObjectNative, which
+    // is false for every Error instance — the code would never propagate.
+    if (Object.prototype.hasOwnProperty.call(original, 'code')) {
         ;
         error.code = original.code;
     }
