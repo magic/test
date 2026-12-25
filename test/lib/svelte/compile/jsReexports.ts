@@ -5,7 +5,10 @@ import path from 'node:path'
 
 import fs from '@magic/fs'
 
-import { handleJsWithSvelteReexports } from '#src/lib/svelte/compile/resolveSvelteOnlyExports/reexport.js'
+import {
+  handleJsWithSvelteReexports,
+  processJsReexport,
+} from '#src/lib/svelte/compile/resolveSvelteOnlyExports/reexport.js'
 import {
   resolveAppImport,
   resolveRelativeToUrl,
@@ -204,6 +207,104 @@ export default {
       },
       expect: (v: unknown[]) => v[0] === 42 && v[1] === true,
       info: 'withCompileTimeout passes values through and propagates rejections',
+    },
+    // --- .js re-export targets (processJsReexport chains) ---
+    {
+      fn: async () => {
+        const file = await makeBarrel('batch-js', "export * from './dep.js'\n", {
+          'dep.js': 'export const value = 1\n',
+        })
+        const code = await fs.readFile(file, 'utf-8')
+        const result = await handleJsWithSvelteReexports(code, file, path.dirname(file))
+        return [result.includes("export * from 'file://"), !result.includes("from './dep.js'")]
+      },
+      expect: (v: unknown[]) => v[0] === true && v[1] === true,
+      info: 'a batch (export *) re-export from a rune-free .js is rewritten to its temp URL',
+    },
+    {
+      fn: async () => {
+        const file = await makeBarrel('namespace-js', "export * as Dep from './dep.js'\n", {
+          'dep.js': 'export const value = 1\n',
+        })
+        const code = await fs.readFile(file, 'utf-8')
+        const result = await handleJsWithSvelteReexports(code, file, path.dirname(file))
+        return [
+          result.includes("export * as Dep from 'file://"),
+          !result.includes("from './dep.js'"),
+        ]
+      },
+      expect: (v: unknown[]) => v[0] === true && v[1] === true,
+      info: 'a namespaced (export * as) re-export from .js keeps the namespace and swaps the URL',
+    },
+    {
+      fn: async () => {
+        const file = await makeBarrel('named-js', "export { value } from './dep.js'\n", {
+          'dep.js': 'export const value = 1\n',
+        })
+        const code = await fs.readFile(file, 'utf-8')
+        const result = await handleJsWithSvelteReexports(code, file, path.dirname(file))
+        return [
+          result.includes("export { value } from 'file://"),
+          !result.includes("from './dep.js'"),
+        ]
+      },
+      expect: (v: unknown[]) => v[0] === true && v[1] === true,
+      info: 'a named re-export from .js is rewritten to its temp URL',
+    },
+    // --- svelte-only package IMPORT (the import-loop counterpart of the export case) ---
+    {
+      fn: async () => {
+        const file = await makeBarrel(
+          'pkg-import',
+          "import { Widget } from '@magic-test-jsre/pkg'\nconsole.log(Widget)\n",
+        )
+        const code = await fs.readFile(file, 'utf-8')
+        const result = await handleJsWithSvelteReexports(code, file, path.dirname(file))
+        return [
+          result.includes("import { Widget } from 'file://"),
+          !result.includes("from '@magic-test-jsre/pkg'"),
+        ]
+      },
+      expect: (v: unknown[]) => v[0] === true && v[1] === true,
+      info: 'an import from a svelte-only package is compiled and the specifier swapped',
+    },
+    // --- degraded compile: broken .svelte behind a batch re-export ---
+    {
+      fn: async () => {
+        const file = await makeBarrel('broken', "export * from './broken.svelte'\n", {
+          'broken.svelte': '<script>let = ;!!</script>\n',
+        })
+        const code = await fs.readFile(file, 'utf-8')
+        const result = await handleJsWithSvelteReexports(code, file, path.dirname(file))
+        return [
+          result.includes('throw new Error'),
+          result.includes('placeholder'),
+          !result.includes("from './broken.svelte'"),
+        ]
+      },
+      expect: (v: unknown[]) => v[0] === true && v[1] === true && v[2] === true,
+      info: 'a failing .svelte compile emits the throwing placeholder instead of a silent {} stub',
+    },
+    // --- processJsReexport: the visited-set reuse branch ---
+    {
+      fn: async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'magic-jsreexport-'))
+        try {
+          const dep = path.join(dir, 'dep.js')
+          await fs.writeFile(dep, 'export const value = 1\n')
+          const visited = new Set<string>()
+          const first = await processJsReexport(dep, undefined, visited)
+          // second call with the same visited set: the file is IN it now, so
+          // the already-written mirror URL is reused without re-writing
+          const second = await processJsReexport(dep, undefined, visited)
+          return [first, second, first === second]
+        } finally {
+          await fs.rm(dir, { recursive: true, force: true })
+        }
+      },
+      expect: (v: unknown[]) =>
+        v[2] === true && String(v[0]).startsWith('file://') && String(v[0]).endsWith('.mjs'),
+      info: 'processJsReexport reuses the mirror URL for an already-visited file',
     },
   ] satisfies Test[],
 } satisfies { beforeAll: () => Promise<void>; afterAll: () => Promise<void>; tests: Test[] }

@@ -78,6 +78,19 @@ export default [
       },
       {
         fn: async () => {
+          const { root, caller } = await mkRoot('nojsext', '$fx')
+          // the alias target is imported WITH a .js extension, but the file
+          // on disk is extension-less — the noJsExt fallback (base minus .js)
+          // has to find it
+          await fs.writeFile(path.join(root, 'lib', 'mod'), 'export const x = 1\n')
+          const resolved = await resolveAlias('$fx/mod.js', caller)
+          return { resolved, expected: path.join(root, 'lib', 'mod') }
+        },
+        expect: (v: { resolved: string | null; expected: string }) => v.resolved === v.expected,
+        info: 'a .js import resolves to the extension-less sibling (noJsExt fallback)',
+      },
+      {
+        fn: async () => {
           const { root, caller } = await mkRoot('changed', '$old')
           const oldOk = (await resolveAlias('$old/Thing.svelte', caller)) !== null
           // content change (new alias) within the same root

@@ -141,4 +141,53 @@ export default [
     expect: ['a', 'b'],
     info: 'expectedArguments(( a , b ) => {}) trims whitespace',
   },
+  // native function (toString is [native code], empty arg list)
+  {
+    fn: () => expectedArguments(Math.max),
+    expect: [],
+    info: 'expectedArguments(Math.max) returns [] (native code has no parseable params)',
+  },
+  // bound function (toString carries no param list at all)
+  {
+    fn: () => expectedArguments(Math.max.bind(null)),
+    expect: [],
+    info: 'expectedArguments of a bound native returns []',
+  },
+  // The paren-less arrow shape (x => x) is unreachable from hand-written
+  // source through the TS loader (it re-emits parens), so eval pins it:
+  // no '(' in the source means the split('=>') branch runs.
+  {
+    fn: () => expectedArguments(eval('x => x') as unknown),
+    expect: ['x'],
+    info: 'paren-less arrow (x => x) takes the no-paren split branch',
+  },
+  {
+    fn: () => expectedArguments(eval('async x => x') as unknown),
+    expect: ['async x'],
+    info: 'async paren-less arrow keeps the async prefix in the param list (pins current output)',
+  },
+  // Destructured params: the underscore-stripping branches. NOTE: the arg
+  // list is cut at the FIRST ')' — a param list with an inner ')' (e.g.
+  // default arrows) would lose its tail; these pin the current rendering.
+  {
+    fn: () => expectedArguments(eval('([_a, b]) => b') as unknown),
+    expect: ['[a', 'b]'],
+    info: 'array-destructured param: [_a renders as [a, the rest keeps its bracket',
+  },
+  {
+    fn: () => expectedArguments(eval('({_a, b}) => b') as unknown),
+    expect: ['{a', 'b}'],
+    info: 'object-destructured param: {_a renders as {a',
+  },
+  {
+    fn: () => expectedArguments(eval('([a, _b]) => a') as unknown),
+    expect: ['[a', '_b]'],
+    info: 'stripping only applies to the bracketed first element, not later ones',
+  },
+  {
+    // an inner ')' (a default arrow) truncates the param list — pins the cut
+    fn: () => expectedArguments(eval('([_a], c = () => 1) => c') as unknown),
+    expect: ['[a]', 'c = ('],
+    info: 'the arg list is cut at the FIRST ) — an inner arrow default truncates mid-param',
+  },
 ] satisfies Test[]

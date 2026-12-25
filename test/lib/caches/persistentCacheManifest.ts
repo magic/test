@@ -8,6 +8,8 @@ import {
   readSource,
   recordCompile,
   getCacheRelPath,
+  getCacheDir,
+  dropManifestEntries,
   sweepStaleManifest,
   loadManifest,
 } from '#lib/caches/persistentCache.js'
@@ -255,6 +257,49 @@ export default {
       expect: (v: { hitBefore: boolean; sameSize: boolean; sameMtime: boolean; miss: boolean }) =>
         v.hitBefore && v.sameSize && v.sameMtime && v.miss,
       info: 'a rewrite that reproduces mtime and size still misses (the hash is never skipped, and the memo is not fooled)',
+    },
+    {
+      fn: () => getCacheDir() === CACHE_DIR,
+      expect: true,
+      info: 'getCacheDir returns the module-level CACHE_DIR',
+    },
+    {
+      fn: () => dropManifestEntries([]),
+      expect: 0,
+      info: 'dropManifestEntries with no keys is a no-op (never touches the manifest)',
+    },
+    {
+      fn: async () => {
+        const file = await mk('dropped', '<div>drop me</div>')
+        await recordCompile(file, 'jsDrop', await versionOf(file))
+        const hitBefore = (await getCachedCompile(file)) !== null
+        const dropped = await dropManifestEntries([file])
+        const hitAfter = await getCachedCompile(file)
+        const m = await loadManifest()
+        return {
+          hitBefore,
+          dropped,
+          missAfter: hitAfter === null,
+          entryGone: m ? !m.sources[file] : false,
+        }
+      },
+      expect: (v: {
+        hitBefore: boolean
+        dropped: number
+        missAfter: boolean
+        entryGone: boolean
+      }) => v.hitBefore && v.dropped >= 1 && v.missAfter && v.entryGone,
+      info: 'dropManifestEntries removes the recorded entry (the cache-cap eviction path)',
+    },
+    {
+      fn: async () => {
+        // an unknown key: nothing to drop, but the mutation still runs
+        const unknown = path.join(BASE, 'never-recorded', 'Ghost.svelte')
+        const dropped = await dropManifestEntries([unknown])
+        return dropped
+      },
+      expect: (v: number) => v === 0,
+      info: 'dropping a key that was never recorded drops nothing',
     },
   ],
 }
