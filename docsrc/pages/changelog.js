@@ -4,6 +4,12 @@ export const View = () => [
   h2({}, '0.3.72'),
   ul([
     li(
+      "fix(loader): the sync loader's $app shim resolution is alive again - appShims.ts moved into the tsLoader/ subdirectory in the module split (one level deeper), but its shimsDir math still went up two levels, so resolveAppImportSync pointed at a nonexistent directory and returned null for EVERY $app/* import on the registerHooks path (dead since the split, b67afb23). Found by the new coverage tests - the sync path had no $app coverage; pinned by 10 tests (shim resolution + $app/env private/public synthesis)",
+    ),
+    li(
+      'test: coverage round - nine new test files raise statement coverage 86.97% → 89.05% warm / 89.10% cold (acceptance bar 88.79%): the sync loader internals (appShims, queries, syncFs/syncTranspile/syncAliases), transpileCache (incl. the disk-hit path via fixed-key probes), the fake WebGL2 context, the SvelteKit request-store mock (fake-kit ready path), compileSvelteJs, the resolve-phase path normalization, the svelte-only import strategies (incl. the lazy-barrel gate), the $app/state shims, and the JS-barrel re-export walker; also pins the one-shot component unmount (P0.3)',
+    ),
+    li(
       'feat(runner): worker-execution ruler - MAGIC_TEST_WORKER_TRACE=1 counts and times every isolation-worker round-trip (spawn → settle) in the runner, and the worker reports its own phase breakdown (spawn→boot, bootstrap, setup, beforeAll, prewarm, run, cleanup, residual) via a FIFO message correlated by worker identity - isolation workers .terminate() after every round-trip, so --cpu-prof never flushes them and the execution phase was invisible; first measurements: run p50=8ms, the phase is contention-dominated (fixed spawn+bootstrap overhead ~290ms), not structural',
     ),
     li(
