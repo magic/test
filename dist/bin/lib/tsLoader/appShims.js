@@ -16,8 +16,10 @@ import { fileExists, mkdirpSync, readText, writeTextAtomic } from '../sync/syncF
  */
 export const resolveAppImportSync = (importPath) => {
     const loaderDir = path.dirname(fileURLToPath(import.meta.url));
-    // loaderDir is .../bin/lib - go up two levels to reach .../src or .../dist
-    const shimsDir = path.join(loaderDir, '..', '..', 'lib', 'svelte', 'shims', '$app');
+    // loaderDir is .../bin/lib/tsLoader - go up three levels to reach .../src or .../dist
+    // (one level more than the pre-split tsLoader.ts needed: this module lives
+    // in the tsLoader/ subdirectory now)
+    const shimsDir = path.join(loaderDir, '..', '..', '..', 'lib', 'svelte', 'shims', '$app');
     const shimPath = path.join(shimsDir, importPath.slice(5));
     const withExtensions = ['.ts', '.js', '/index.ts', '/index.js'];
     for (const ext of withExtensions) {
