@@ -4,6 +4,9 @@ export const View = () => [
   h2({}, '0.3.72'),
   ul([
     li(
+      "test: coverage round 3 - 89.45% → 89.67%: expectedArguments destructuring + paren-less arrow shapes (pinned via eval - the TS loader re-emits parens, so the no-paren branch is unreachable from hand-written source; also pins the first-)-cut truncation of default-arrow params), the JS-barrel re-export chains (batch/named/namespace .js re-exports, the svelte-only package IMPORT, the degraded throwing placeholder for a broken .svelte, processJsReexport visited-set reuse), persistent-cache dropManifestEntries/getCacheDir (the cache-cap eviction path), the one-call initMaplibre setup (WebGL2 + Worker shim - a SINGLE test: it mutates globalThis.Worker, and initWorkerShim is a no-op while a Worker global exists), and resolveAlias's extension-less sibling fallback (a .js import resolving to the bare file). Skipped as unreachable: the pathUtils dead ext check inside an ext!=='' guard, compiler-cache's cache-hit-only branches, the acquireLock waiter branch (OPEN_ISSUES), maybeInjectMagic's config block (needs a real magic app boot)",
+    ),
+    li(
       "fix(error): toImportError propagates the original error's code again - the propagation branch was gated on is.ownProp, which gates on isObjectNative, false for EVERY Error instance, so no real input ever carried its code into the wrapper. Found by the new coverage tests; pinned by them",
     ),
     li(
