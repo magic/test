@@ -1,39 +1,51 @@
 import type { Test } from '#src/types.js'
 
+import { spawn } from 'node:child_process'
 import path from 'node:path'
 
 import fs from '@magic/fs'
 
-import { withSvelteKitStore } from '#src/lib/sveltekit.js'
-
 /**
  * The SvelteKit request-store mock wraps every test fn with @sveltejs/kit's
  * with_request_store when the (optional-peer) package is installed. This repo
- * does not have it, so the ready path is only covered here: a minimal fake
- * package is created in node_modules for the suite, and removed after.
+ * does not have it, so the ready path is only covered here.
  *
- * The fake's with_request_store is a plain pass-through, so the wrapper's
- * behaviour is identical to the no-kit path for any other suite running in
- * parallel — the fake only exercises the ready branch (store construction,
- * the ALS readiness probe, the with_request_store call).
+ * The check runs in a CHILD PROCESS: loadKit() caches its resolution in a
+ * module-level `kitReady` promise, and runTestCore calls withSvelteKitStore
+ * for EVERY test — so in the parent's workers the first test of the process
+ * resolves kitReady (to null here) long before any suite-level beforeAll can
+ * install the fake. The child writes the fake kit BEFORE importing
+ * sveltekit.js, so its first loadKit deterministically sees it.
+ *
+ * The fake's with_request_store is a plain pass-through (it records the store
+ * and calls fn), so the wrapper's behaviour is identical to the no-kit path.
  */
 
 const KIT_ROOT = path.join(process.cwd(), 'node_modules', '@sveltejs', 'kit')
 
-const FAKE_KIT_SOURCE = [
-  'globalThis.__lastKitStore = null',
-  'export const with_request_store = (store, fn) => {',
-  '  globalThis.__lastKitStore = store',
-  '  return fn()',
-  '}',
-  'export const try_get_request_store = () => globalThis.__lastKitStore ?? null',
-  '',
-].join('\n')
+const runInChild = (code: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code], {
+      cwd: process.cwd(),
+    })
+    let out = ''
+    child.stdout.on('data', d => (out += String(d)))
+    child.stderr.on('data', d => (out += String(d)))
+    child.on('error', reject)
+    child.on('close', exit =>
+      exit === 0 ? resolve(out) : reject(new Error('child exit ' + exit + ': ' + out)),
+    )
+  })
 
-const beforeAll = async (): Promise<void> => {
-  await fs.mkdir(KIT_ROOT, { recursive: true })
-  await fs.writeFile(
-    path.join(KIT_ROOT, 'package.json'),
+/** Child script: install the fake kit, import sveltekit.js, exercise the store. */
+const childScript = `
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const cwd = process.cwd()
+  const kitRoot = path.join(cwd, 'node_modules', '@sveltejs', 'kit')
+  fs.mkdirSync(kitRoot, { recursive: true })
+  fs.writeFileSync(
+    path.join(kitRoot, 'package.json'),
     JSON.stringify({
       name: '@sveltejs/kit',
       version: '0.0.0-fake',
@@ -41,77 +53,58 @@ const beforeAll = async (): Promise<void> => {
       exports: { './internal/server': './internal-server.js' },
     }),
   )
-  await fs.writeFile(path.join(KIT_ROOT, 'internal-server.js'), FAKE_KIT_SOURCE)
-}
+  fs.writeFileSync(
+    path.join(kitRoot, 'internal-server.js'),
+    [
+      'globalThis.__lastKitStore = null',
+      'export const with_request_store = (store, fn) => {',
+      '  globalThis.__lastKitStore = store',
+      '  return fn()',
+      '}',
+      'export const try_get_request_store = () => globalThis.__lastKitStore ?? null',
+    ].join('\\n'),
+  )
+  const { withSvelteKitStore } = await import(path.join(cwd, 'dist/lib/sveltekit.js'))
+  const value = await withSvelteKitStore(async () => 'value')
+  const second = await withSvelteKitStore(async () => 1)
+  const store = globalThis.__lastKitStore
+  const event = store.event
+  const state = store.state
+  console.log(
+    JSON.stringify({
+      value,
+      second,
+      urlHref: event.url instanceof URL ? event.url.href : String(event.url),
+      clientAddress: event.clientAddress,
+      getStack: typeof event.getStack,
+      depth: state.depth,
+      error: state.error,
+      isInRender: state.is_in_render,
+      remoteData: state.remote.data,
+    }),
+  )
+`
 
-const afterAll = async (): Promise<void> => {
-  await fs.rm(KIT_ROOT, { recursive: true, force: true })
-}
-
-export default {
-  beforeAll,
-  afterAll,
-  tests: [
-    {
-      fn: () => withSvelteKitStore(async () => 'value'),
-      expect: 'value',
-      info: 'withSvelteKitStore returns the fn result through the store',
+export default [
+  {
+    fn: async () => {
+      try {
+        const out = await runInChild(childScript)
+        return JSON.parse(out.slice(out.lastIndexOf('{')).trim())
+      } finally {
+        await fs.rm(KIT_ROOT, { recursive: true, force: true })
+      }
     },
-    {
-      fn: async () => {
-        await withSvelteKitStore(async () => 1)
-        const store = (
-          globalThis as {
-            __lastKitStore?: { event: Record<string, unknown>; state: Record<string, unknown> }
-          }
-        ).__lastKitStore
-        if (!store) {
-          return 'no store captured'
-        }
-        const event = store.event as {
-          url?: URL
-          clientAddress?: string
-          getStack?: unknown
-        }
-        const state = store.state as {
-          depth?: number
-          error?: boolean
-          is_in_render?: boolean
-          remote?: Record<string, unknown>
-        }
-        return [
-          event.url instanceof URL,
-          event.url?.href,
-          event.clientAddress,
-          typeof event.getStack === 'function',
-          state.depth,
-          state.error,
-          state.is_in_render,
-          state.remote?.data,
-        ]
-      },
-      expect: (v: unknown) =>
-        v === 'no store captured' ||
-        (Array.isArray(v) &&
-          v[0] === true &&
-          v[1] === 'http://localhost/' &&
-          v[2] === '127.0.0.1' &&
-          v[3] === true &&
-          v[4] === 0 &&
-          v[5] === false &&
-          v[6] === true &&
-          v[7] === null),
-      info: 'the wrapper builds the mock event/state SvelteKit internals expect',
-    },
-    {
-      fn: async () => {
-        // the readiness probe ran inside loadKit — a second call still works
-        const a = await withSvelteKitStore(async () => 'a')
-        const b = await withSvelteKitStore(async () => 'b')
-        return a === 'a' && b === 'b'
-      },
-      expect: true,
-      info: 'the loaded kit module is cached across calls',
-    },
-  ] satisfies Test[],
-} satisfies { beforeAll: () => Promise<void>; afterAll: () => Promise<void>; tests: Test[] }
+    expect: (v: Record<string, unknown>) =>
+      v.value === 'value' &&
+      v.second === 1 &&
+      v.urlHref === 'http://localhost/' &&
+      v.clientAddress === '127.0.0.1' &&
+      v.getStack === 'function' &&
+      v.depth === 0 &&
+      v.error === false &&
+      v.isInRender === true &&
+      v.remoteData === null,
+    info: 'withSvelteKitStore builds the mock event/state SvelteKit internals expect (child process: the fake kit exists before the first loadKit)',
+  },
+] satisfies Test[]

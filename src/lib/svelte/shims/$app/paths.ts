@@ -59,7 +59,7 @@ export const resolve = (
   return base + resolved
 }
 
-interface MatchResult {
+export interface MatchResult {
   id: string
   params: Record<string, string>
 }

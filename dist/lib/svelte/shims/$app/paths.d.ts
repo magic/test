@@ -4,7 +4,7 @@ declare let assets: string;
  * Resolve a pathname by prepending the base path, or resolve a route ID with params.
  */
 export declare const resolve: (...args: [pathname: string] | [routeId: string, params: Record<string, string>]) => string;
-interface MatchResult {
+export interface MatchResult {
     id: string;
     params: Record<string, string>;
 }
