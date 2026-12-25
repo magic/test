@@ -142,7 +142,7 @@ export default [
 
   ul([
     li('Primitives: true, false, number, num, float, int, string, str'),
-    li('Empty values: nil, emptystr, emptyobject, emptyarray, undef'),
+    li('Empty values: nil, undef, undefined, emptystr, emptyobject, emptyarray'),
     li('Collections: array, object, obj'),
     li('Time: date, time'),
     li('Errors: error, err'),

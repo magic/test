@@ -1,6 +1,52 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.72'),
+  ul([
+    li(
+      'feat(runner): worker-execution ruler - MAGIC_TEST_WORKER_TRACE=1 counts and times every isolation-worker round-trip (spawn → settle) in the runner, and the worker reports its own phase breakdown (spawn→boot, bootstrap, setup, beforeAll, prewarm, run, cleanup, residual) via a FIFO message correlated by worker identity - isolation workers .terminate() after every round-trip, so --cpu-prof never flushes them and the execution phase was invisible; first measurements: run p50=8ms, the phase is contention-dominated (fixed spawn+bootstrap overhead ~290ms), not structural',
+    ),
+    li(
+      'refactor(svelte): resolveAndCompileImport split into one strategy per phase - the 660-line module becomes entry (dedup + orchestration), resolve (import-map, $app shims, svelte client, scoped/bare packages, vite aliases, relative paths, per-specifier memo) and compile (CSS/asset classification, on-demand barrel, barrel compile, full compile with persistent record) + a shared svelteOnly module; consumer import paths unchanged; two bugs caught by the suite during the move and fixed (shimsDir relative depth, isolation test hygiene)',
+    ),
+    li(
+      "feat(runner): timeout diagnostics for tests that time out with a FileReader/Image promise chain still pending - the failure path now reports pending native image decodes (cross-copy Symbol.for registry: count + oldest elapsed) and DOM timer health (a 0ms timer on the shared happy-dom window raced against a real-time budget - happy-dom's FileReader runs on window.setTimeout, so 'starved' discriminates scheduling starvation from native-decode contention); wired into runTestCore's catch (main and worker paths), best-effort: never throws, never changes the failure, silent when there is no DOM and nothing pending",
+    ),
+    li(
+      'fix(dom): checked() fires input before change, like a browser - checkbox/radio activation dispatches input THEN change; the shim dispatched only change, so bind:checked (which listens for change) kept working but anything listening for input missed the event; the test asserts the dispatch order',
+    ),
+    li(
+      'docs: $app/paths match() is a test shim, not the router - it has no route manifest, matches three built-in patterns and returns null otherwise; resolve()/asset() honor base/assets scraped from the vite config kit block',
+    ),
+    li(
+      "fix(runner): the native runner runs every matching hook file - beforeAll/afterAll dispatch used .find() on the basename, so two hook files sharing a basename across directories silently dropped all but the first; now .filter(). The header comment documents the runner's role and its verified known divergences from the unit runner (shared evaluateTestResult keeps pass/fail decisions in sync; no sharding/throttling; NODE_V8_COVERAGE re-exec coverage)",
+    ),
+    li(
+      'refactor(svelte): compileSvelteJs uses the shared compiler cache - it was the last module with its own svelte/compiler import cache; it now goes through compiler-cache.ts (one cache, pre-imported on the main thread, lazy in workers)',
+    ),
+    li(
+      'fix(analysis): testWalker sees siblings of a tests/nested key - the walker skipped ALL sibling keys of an object-style suite whenever tests or nested was present, but the runner treats every key except beforeAll/afterAll/fn/tests as a suite, so isolation analysis never saw mixed object-style suites (their hooks never scanned → isolation decisions missed); the walker now treats the same keys the runner does',
+    ),
+    li(
+      'fix(svelte): brace-balanced kit-block scraping for the $app shims - $app/env and $app/paths scraped vite.config with a non-greedy kit regex that stopped at the FIRST inner }, silently dropping every key after any nested object (kit: { files: { routes: ... } }, adapter calls with braces); the new shared shims/$app/kitConfig.ts does a brace-balanced, string-aware scan and both shims consume it',
+    ),
+    li(
+      'docs: stale-facts pass over README and docsrc - the compileSvelte bullet shows the current async signature, npm test is no longer labelled the fast mode (fast is npm run test:ci / t -p; npm test runs coverage), changelog typo fixed (0.3.41 referenced 0.0.40, meant 0.3.40)',
+    ),
+    li(
+      'fix(svelte): degraded barrel compiles throw the cause, not a baffling TypeError - a timed-out svelte-only barrel compile emitted export const X = {}, so the test failed with X is not a function far from the real cause, and a NON-timeout compile error was stubbed with no warning at all; the placeholder is now callable and throws the cause when used (property access behaves like the old {}), every failed compile is warned, and timeouts still mark the transform degraded so the stub is never cached',
+    ),
+    li(
+      'fix(perf): the prewarm warm-cache probe sampled the wrong bucket - graphLooksWarm() probed the first five manifest entries under node_modules (in practice test-fixture packages: always-miss stale paths, or swept to empty), so it could NEVER return true and every warm run paid a full prewarm pass (phase delta +640ms); the probe now samples the RESOLVED COMPONENT SOURCES themselves - warm prewarm +640ms → +7ms, cold path unchanged',
+    ),
+    li(
+      'perf: transpile memory cap 512 → 2048 MiB - headroom, not speed: a full run transpiles ~250 files per process, so the cap was never reached; bumped in both mirrored layers (async transpileCache and sync syncTranspile)',
+    ),
+    li(
+      "fix(perf): the bench harness reports the real run, not a nested child - bench-run.mjs parsed the FIRST Ran N tests line, and nested child runners (workerE2e et al.) print their own summaries, masking the parent's numbers (reported tests=10); it now takes the LAST match. persistentCache.test.ts compares against the CACHE_DIR constant instead of hardcoding the default dir (any run with MAGIC_TEST_CACHE_DIR set used to fail it)",
+    ),
+  ]),
+
   h2({}, '0.3.71'),
   ul([
     li(

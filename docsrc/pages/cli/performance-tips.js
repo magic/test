@@ -81,9 +81,10 @@ export default [
   p([
     'Control max parallel workers with the',
     ' --workers ',
-    'flag. The auto default is max(1, min(CPUs - 2, cap)) workers — cap is 6 on an',
-    ' idle machine and 4 on a busy one — and it throttles itself on a loaded',
-    ' machine (MAGIC_TEST_ADAPTIVE=0 or CI disables it):',
+    'flag. The auto default is max(1, min(effective CPUs - 2, cap)) — machines with fewer than 4 cores keep all of them; cap is 6 on an',
+    ' idle machine and 4 on a busy one, and a memory limit bounds the count as',
+    ' well — and it throttles itself on a loaded machine (MAGIC_TEST_ADAPTIVE=0 or CI',
+    ' disables the host-load branch; container pressure signals stay on):',
   ]),
 
   Pre(`

@@ -40,6 +40,12 @@ export default {
   fn: () => doSomething(),
   expect: true,
 }
+
+# Also correct: let @magic/test execute the function
+export default {
+  fn: doSomething,
+  expect: true,
+}
 `),
 
   h2({}, '3. Mutating Shared State Between Tests'),
@@ -62,24 +68,7 @@ export default {
 }
 `),
 
-  h2({}, '4. Using the Wrong Equality Check'),
-
-  Pre(`
-# Wrong: checks reference equality
-export default {
-  fn: () => [1, 2, 3],
-  expect: [1, 2, 3], // fails! different arrays
-}
-
-# Correct: use @magic/types for deep comparison
-import { is } from '@magic/test'
-export default {
-  fn: () => [1, 2, 3],
-  expect: is.deep.equal([1, 2, 3]),
-}
-`),
-
-  h2({}, '5. Not Awaiting Async Operations'),
+  h2({}, '4. Not Awaiting Async Operations'),
 
   Pre(`
 # Wrong: test finishes before promise resolves
@@ -108,7 +97,7 @@ export default {
 }
 `),
 
-  h2({}, '6. Incorrect Hook Usage'),
+  h2({}, '5. Incorrect Hook Usage'),
 
   Pre(`
 # Wrong: before/after hooks on individual tests, not suites
@@ -131,7 +120,7 @@ export default {
 }
 `),
 
-  h2({}, '7. npm run Eats Option-like Flags (like -f)'),
+  h2({}, '6. npm run Eats Option-like Flags (like -f)'),
 
   p([
     'npm swallows option-like extra args before they reach the CLI. This fails silently and runs the FULL suite:',

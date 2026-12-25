@@ -9,7 +9,7 @@ export const View = () => [
 {
   "scripts": {
     "test": "t -p",
-    "coverage": "t",
+    "coverage": "t"
   },
   "devDependencies": {
     "@magic/test": "github:magic/test"
@@ -61,6 +61,9 @@ t
     li('--timeout N - Test timeout in ms (default: 30000)'),
     li('-w, --workers N - Max parallel workers (default: auto)'),
     li('-s, --slow, --timing - Show the slowest tests'),
+    li(
+      "--failed-only (aliases: --failures-only, --failed, --fail) - Silent except failures: no banner/progress/pass lines/coverage table, passing tests' own console output is dropped (failing tests print theirs); the final Ran N tests summary always prints (unit runner; ignored with --native)",
+    ),
     li('--nice N - CPU nice value for the test process (default 10, 0 disables)'),
     li('--native - Use the native node --test runner (with coverage)'),
     li('--cache - Report the compile cache after the run (size, entries, stamps, cap)'),

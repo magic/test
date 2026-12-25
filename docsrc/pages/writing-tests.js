@@ -457,7 +457,7 @@ export default {
   h3({ id: 'tests-file-mappings' }, 'Important File Mappings'),
 
   p([
-    'If test/index.js exists, no other files will be loaded.',
+    'If test/index.js (or index.ts) exists, no other files will be loaded.',
     ' If test/lib/index.js exists, no other files from that subdirectory will be loaded.',
     ' Instead, the exports of those index.js will be expected to be tests.',
   ]),
