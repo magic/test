@@ -4,6 +4,12 @@ export const View = () => [
   h2({}, '0.3.72'),
   ul([
     li(
+      "fix(error): toImportError propagates the original error's code again - the propagation branch was gated on is.ownProp, which gates on isObjectNative, false for EVERY Error instance, so no real input ever carried its code into the wrapper. Found by the new coverage tests; pinned by them",
+    ),
+    li(
+      'test: coverage round 2 - 88.91% → 89.45%: the phase timeline (printPhases table), import-error wrapping, acquireLock semantics, the $app paths/navigation/env shims (env via a child-process fixture config - the shim reads vite.config at module-eval time), mount error wrapping ([svelte] link wrap, plain passthrough, symbol-props rejection - as a SEQUENTIAL suite: plain-array suites run tests concurrently, and concurrent mounts race the shared svelte mutex), import-map package resolution (exact/wildcard/parent-key/directory targets), the .d.ts type-check worker message handler, and the SvelteKit request-store mock rewritten as a child-process test (the in-process fake was order-dependent: runTestCore caches loadKit per process, so a suite-level fake only won the race by luck)',
+    ),
+    li(
       "fix(loader): the sync loader's $app shim resolution is alive again - appShims.ts moved into the tsLoader/ subdirectory in the module split (one level deeper), but its shimsDir math still went up two levels, so resolveAppImportSync pointed at a nonexistent directory and returned null for EVERY $app/* import on the registerHooks path (dead since the split, b67afb23). Found by the new coverage tests - the sync path had no $app coverage; pinned by 10 tests (shim resolution + $app/env private/public synthesis)",
     ),
     li(
