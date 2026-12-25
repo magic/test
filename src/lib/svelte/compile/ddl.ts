@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 // Tracks who is awaiting which shared compile promise, for deadlock diagnosis
 // when MAGIC_TEST_DDL is set. The old silent watchdog interval was removed: it
 // wrote nothing and only "kept the process informed" — dead weight. Hold/
@@ -12,7 +14,6 @@
 // the original reason for process._rawDebug: a logging deadlock cannot hide
 // the trace that would explain it.
 import fs from '@magic/fs'
-import path from 'node:path'
 
 const g = globalThis as typeof globalThis & { __DDL?: { map: Map<string, string[]> } }
 

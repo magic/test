@@ -14,8 +14,8 @@
  * deliberately dependency-free, side-effect free at import time, and memoized:
  * it is imported by the loader thread and by every test file.
  */
-import fs from '@magic/fs';
 import os from 'node:os';
+import fs from '@magic/fs';
 import { parseCfsQuotaV1, parseCpuMaxV2, parseCpusetMask, parseMemoryLimitV1, parseMemoryMaxV2, parseMemoryStat, } from './cgroup.js';
 /** Read a file, swallowing every error: a missing cgroup file is normal. */
 const readFileOrUndefined = p => {

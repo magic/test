@@ -1,6 +1,6 @@
-import fs from '@magic/fs'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { resolveAlias } from '#lib/svelte/viteConfig/resolveAlias.js'

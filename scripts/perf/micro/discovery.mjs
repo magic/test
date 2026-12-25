@@ -25,13 +25,23 @@ const { collectRecursive } = await import(path.join(repoRoot, 'dist/bin/lib/read
 process.chdir(repoRoot)
 
 let result = null
-await bench('discovery', 'collect-cold', async () => {
-  result = await collectRecursive('')
-}, { iters: 1, note: 'first call: disk walk cache cold + every test file imported' })
+await bench(
+  'discovery',
+  'collect-cold',
+  async () => {
+    result = await collectRecursive('')
+  },
+  { iters: 1, note: 'first call: disk walk cache cold + every test file imported' },
+)
 
-await bench('discovery', 'collect-warm', async () => {
-  result = await collectRecursive('')
-}, { iters: 3, note: 'repeat: structure cache + module registry warm' })
+await bench(
+  'discovery',
+  'collect-warm',
+  async () => {
+    result = await collectRecursive('')
+  },
+  { iters: 3, note: 'repeat: structure cache + module registry warm' },
+)
 
 if (result) {
   process.stdout.write(

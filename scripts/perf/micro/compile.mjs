@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 /**
  * Micro: compileSvelteWithWrite hit vs miss (OPEN_ISSUES.md §1, PERF.md §4.3).
  *
@@ -7,7 +9,6 @@
  * and the prewarm pay; the miss number is what a cold CI run pays.
  */
 import fs from '@magic/fs'
-import path from 'node:path'
 
 import { bench, repoRoot, rmrf, useBenchCache } from './_util.mjs'
 
@@ -34,10 +35,15 @@ const mkPair = async () => {
   return path.join(dir, 'Parent.svelte')
 }
 
-await bench('compile', 'miss-cold', async () => {
-  const file = await mkPair()
-  await compileSvelteWithWrite(file)
-}, { iters: 15, note: 'fresh source: full compile + child compile + record' })
+await bench(
+  'compile',
+  'miss-cold',
+  async () => {
+    const file = await mkPair()
+    await compileSvelteWithWrite(file)
+  },
+  { iters: 15, note: 'fresh source: full compile + child compile + record' },
+)
 
 // Warm the same pair once, then measure hits.
 const stable = await mkPair()

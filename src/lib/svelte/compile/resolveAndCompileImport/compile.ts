@@ -11,11 +11,11 @@
  * persistent record).
  */
 
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-
 import type { ResolveAndCompileResult } from '../../../../types.js'
 import type { ResolveCtx } from './resolve.js'
+
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import fs from '@magic/fs'
 
@@ -29,6 +29,8 @@ import {
   type SourceVersion,
 } from '../../../caches/persistentCache.js'
 import { traceStart, traceEnd } from '../../../trace/timing.js'
+import { acquireLock } from '../acquireLock.js'
+import { adjustSourceMap } from '../adjustSourceMap.js'
 import { isAssetFile } from '../assets.js'
 import { compileBarrel } from '../compileBarrel.js'
 import { compileSvelte } from '../compileSvelte.js'
@@ -39,8 +41,6 @@ import { getSvelteExports } from '../getSvelteExports.js'
 import { getTempFilePath } from '../getTempFilePath.js'
 import { isSvelteFile } from '../isSvelteFile.js'
 import { processImportsWithEdits } from '../processImports.js'
-import { acquireLock } from '../acquireLock.js'
-import { adjustSourceMap } from '../adjustSourceMap.js'
 import { writeQueue } from '../writeQueue.js'
 import { maybeOnDemandBarrel } from './svelteOnly.js'
 

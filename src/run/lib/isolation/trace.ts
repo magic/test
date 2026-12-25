@@ -196,7 +196,9 @@ const formatPhases = (rs: WorkerTraceOp[]): string => {
       continue
     }
     const avg = Math.round(values.reduce((s, v) => s + v, 0) / values.length)
-    parts.push(`${name} p50=${percentile(values, 0.5)}ms avg=${avg}ms max=${values[values.length - 1]}ms`)
+    parts.push(
+      `${name} p50=${percentile(values, 0.5)}ms avg=${avg}ms max=${values[values.length - 1]}ms`,
+    )
   }
   return parts.length > 0 ? `\n[worker-trace]   phases: ${parts.join(', ')}` : ''
 }

@@ -4,9 +4,9 @@
  */
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fileExists, mkdirpSync, readText, writeTextAtomic } from '../sync/syncFs.js';
-import { findProjectRootSync } from '../sync/syncAliases.js';
 import { computeTempPath } from '../../../lib/svelte/compile/tempFiles.js';
+import { findProjectRootSync } from '../sync/syncAliases.js';
+import { fileExists, mkdirpSync, readText, writeTextAtomic } from '../sync/syncFs.js';
 // ---------------------------------------------------------------------------
 // $app shim resolution
 // ---------------------------------------------------------------------------

@@ -1,10 +1,10 @@
 import type { Diagnostic, RawCompilerOptions } from 'typescript/sync'
 import type { DtsAnalysis, DtsSymbol, ProbeLine } from './analyzeDts.js'
 
-import fs from '@magic/fs'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { createFileSystemLayer } from 'typescript/fs'

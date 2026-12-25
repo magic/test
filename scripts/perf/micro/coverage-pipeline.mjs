@@ -10,8 +10,9 @@
  *                   (sourcemap remap) + text render, as one number
  */
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { bench, repoRoot, useBenchCache } from './_util.mjs'
 

@@ -1,3 +1,6 @@
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
 /**
  * Micro: worker pool round-trips (OPEN_ISSUES.md §1, PERF.md §4.3
  * "worker-roundtrip.mjs: pool spawn→test→result; batch vs single; thread
@@ -13,8 +16,6 @@
  * cost §2.3 of PERF.md targets.
  */
 import fs from '@magic/fs'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 import { bench, repoRoot, rmrf, useBenchCache } from './_util.mjs'
 
@@ -54,7 +55,7 @@ await isolation.executeInWorker({ ...base, testIndex: 0 })
 await bench(
   'worker-roundtrip',
   'single',
-  (i) => isolation.executeInWorker({ ...base, testIndex: i % 4, testName: `t${(i % 4) + 1}` }),
+  i => isolation.executeInWorker({ ...base, testIndex: i % 4, testName: `t${(i % 4) + 1}` }),
   { iters: 10, note: 'executeInWorker: spawn + import + run + result + terminate' },
 )
 

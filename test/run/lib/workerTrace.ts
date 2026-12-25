@@ -1,10 +1,7 @@
 import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
-import {
-  formatWorkerTrace,
-  type WorkerTraceOp,
-} from '#src/run/lib/isolation/trace.js'
+import { formatWorkerTrace, type WorkerTraceOp } from '#src/run/lib/isolation/trace.js'
 
 const op = (over: Partial<WorkerTraceOp> = {}): WorkerTraceOp => ({
   kind: 'single',
@@ -64,8 +61,18 @@ export default [
     fn: () =>
       formatWorkerTrace(
         [
-          op({ kind: 'batch', ms: 900, tests: 4, phases: { 'spawn→boot': 100, bootstrap: 150, setup: 100, run: 20 } }),
-          op({ kind: 'batch', ms: 500, tests: 2, phases: { 'spawn→boot': 80, bootstrap: 120, setup: 50, run: 10 } }),
+          op({
+            kind: 'batch',
+            ms: 900,
+            tests: 4,
+            phases: { 'spawn→boot': 100, bootstrap: 150, setup: 100, run: 20 },
+          }),
+          op({
+            kind: 'batch',
+            ms: 500,
+            tests: 2,
+            phases: { 'spawn→boot': 80, bootstrap: 120, setup: 50, run: 10 },
+          }),
           // no phases (e.g. worker died before posting) — skipped by residual
           op({ kind: 'single', ms: 30, outcome: 'error' }),
         ],
@@ -84,7 +91,11 @@ export default [
     fn: () => {
       // 0-indexed nearest-rank: p50 of 1..100 → index 50 → 51; p95 → index 95 → 96
       const ms = Array.from({ length: 100 }, (_, i) => i + 1)
-      const text = formatWorkerTrace(ms.map(m => op({ ms: m })), 100, 100)
+      const text = formatWorkerTrace(
+        ms.map(m => op({ ms: m })),
+        100,
+        100,
+      )
       return (
         has.matches(/p50=51ms/)(text) &&
         has.matches(/p95=96ms/)(text) &&

@@ -17,10 +17,11 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -28,7 +29,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 // budget only has to catch a HANG (the leak), not a slow machine: 15s idle is
 // ~7x the healthy path and far below any real leak's lifetime. Under foreign
 // load it scales like the workerDeath budgets.
-const budgetMs = (): number => ((os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 45_000 : 15_000)
+const budgetMs = (): number =>
+  (os.loadavg()[0] ?? 0) > os.availableParallelism() / 2 ? 45_000 : 15_000
 
 type ChildResult = {
   code: number | null
@@ -144,15 +146,11 @@ export default [
             delete childEnv[k]
           }
         }
-        const child = spawn(
-          process.execPath,
-          [path.join(repoRoot, 'dist/bin/unit.js'), '-p'],
-          {
-            cwd: dir,
-            env: { ...childEnv, MAGIC_TEST_WORKER_TIMEOUT_MS: '10000' },
-            stdio: ['ignore', 'pipe', 'pipe'],
-          },
-        )
+        const child = spawn(process.execPath, [path.join(repoRoot, 'dist/bin/unit.js'), '-p'], {
+          cwd: dir,
+          env: { ...childEnv, MAGIC_TEST_WORKER_TIMEOUT_MS: '10000' },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
         child.stdout.on('data', d => {
           out += String(d)
         })
@@ -180,4 +178,3 @@ export default [
     info: 'the runner process itself exits naturally after a -p run (full shutdown path)',
   },
 ] satisfies Test[]
-

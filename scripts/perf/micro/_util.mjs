@@ -9,23 +9,24 @@
  * resolves it at import time).
  */
 
-import fs from '@magic/fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 /** Point the runner's caches at a bench-private dir. Call BEFORE importing dist. */
-export const useBenchCache = (name) => {
+export const useBenchCache = name => {
   const dir = path.join(repoRoot, 'node_modules', `.magic-test-bench-${name}`)
   fs.mkdirSync(dir, { recursive: true })
   process.env.MAGIC_TEST_CACHE_DIR = dir
   return dir
 }
 
-export const stats = (xs) => {
+export const stats = xs => {
   const s = [...xs].sort((a, b) => a - b)
-  const q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))]
+  const q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))]
   return {
     p50: +q(0.5).toFixed(3),
     p95: +q(0.95).toFixed(3),
@@ -70,4 +71,4 @@ export const benchSync = (name, op, fn, { iters = 20, note = '' } = {}) => {
  * then crashes in rimraf. rmrf (the @magic/fs helper) additionally guards
  * against paths outside cwd, so bench cleanup uses promise rm directly.
  */
-export const rmrf = (dir) => fs.rm(dir, { recursive: true, force: true })
+export const rmrf = dir => fs.rm(dir, { recursive: true, force: true })

@@ -15,8 +15,9 @@
  * it is imported by the loader thread and by every test file.
  */
 
-import fs from '@magic/fs'
 import os from 'node:os'
+
+import fs from '@magic/fs'
 
 import {
   type Reader,

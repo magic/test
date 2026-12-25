@@ -27,7 +27,13 @@ const keyCount = () =>
   Object.getOwnPropertyNames(globalThis).length + Object.getOwnPropertySymbols(globalThis).length
 
 process.stdout.write(
-  JSON.stringify({ bench: 'snapshot', op: 'globalthis-keys-bare', iters: 1, p50: keyCount(), note: 'own props+symbols before DOM' }) + '\n',
+  JSON.stringify({
+    bench: 'snapshot',
+    op: 'globalthis-keys-bare',
+    iters: 1,
+    p50: keyCount(),
+    note: 'own props+symbols before DOM',
+  }) + '\n',
 )
 
 await bench('snapshot', 'build-bare', () => buildSnapshot(), {
@@ -40,7 +46,13 @@ const { initDOM } = await import(path.join(repoRoot, 'dist/lib/dom/index.js'))
 initDOM()
 
 process.stdout.write(
-  JSON.stringify({ bench: 'snapshot', op: 'globalthis-keys-dom', iters: 1, p50: keyCount(), note: 'own props+symbols after initDOM' }) + '\n',
+  JSON.stringify({
+    bench: 'snapshot',
+    op: 'globalthis-keys-dom',
+    iters: 1,
+    p50: keyCount(),
+    note: 'own props+symbols after initDOM',
+  }) + '\n',
 )
 
 await bench('snapshot', 'build-dom', () => buildSnapshot(), {

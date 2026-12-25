@@ -257,9 +257,7 @@ export const trackedDomTimerCount = (): number => getTimerState().registry.size
  * a 0ms timer on the shared window and race it against a real-time budget.
  * 'starved' => the window's timer system did not fire within the budget.
  */
-export const probeDomTimerHealth = async (
-  budgetMs = 150,
-): Promise<'ok' | 'starved' | 'no-dom'> => {
+export const probeDomTimerHealth = async (budgetMs = 150): Promise<'ok' | 'starved' | 'no-dom'> => {
   const win = sharedWindow()
   if (!win) {
     return 'no-dom'

@@ -228,7 +228,9 @@ export default [
   p('Available functions:'),
 
   ul([
-    li('compileSvelte(filePath, options?) - async, compiles the Svelte file at the path; returns { js, css, map }'),
+    li(
+      'compileSvelte(filePath, options?) - async, compiles the Svelte file at the path; returns { js, css, map }',
+    ),
     li('ensureSvelte() - Lazy-loads the Svelte package, throws if not installed'),
   ]),
 

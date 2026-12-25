@@ -1,8 +1,9 @@
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { has } from '#lib/has.js'
 import { resolvePackageExport } from '#lib/svelte/compile/resolvePackageExport.js'

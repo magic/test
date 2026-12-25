@@ -1,7 +1,8 @@
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { buildCoverageMap } from '#lib/coverage/index.js'
 import { printTextReport } from '#lib/coverage/text.js'

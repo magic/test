@@ -1,8 +1,8 @@
-import is from '@magic/types';
 import log from '@magic/log';
-import { toCleanError, ERRORS } from '../../lib/index.js';
-import { describePendingImageDecodes } from '../../lib/dom/image.js';
+import is from '@magic/types';
 import { probeDomTimerHealth } from '../../lib/dom/globals.js';
+import { describePendingImageDecodes } from '../../lib/dom/image.js';
+import { toCleanError, ERRORS } from '../../lib/index.js';
 import { withSvelteKitStore } from '../../lib/sveltekit.js';
 import { evaluateTestResult } from './evaluateTestResult.js';
 import { getTestTimeout } from './getTestTimeout.js';

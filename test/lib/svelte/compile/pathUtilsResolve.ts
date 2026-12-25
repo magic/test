@@ -1,6 +1,7 @@
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { isSkipPattern, resolveFilePath } from '#lib/svelte/compile/pathUtils.js'
 

@@ -1,3 +1,6 @@
+import os from 'node:os'
+import path from 'node:path'
+
 /**
  * Micro: analyzeTestHooks + getTestFileImportNames per suite shape
  * (OPEN_ISSUES.md §1, PERF.md §4.3).
@@ -8,8 +11,6 @@
  * - getTestFileImportNames cold (read+parse) vs memoized (same file twice)
  */
 import fs from '@magic/fs'
-import os from 'node:os'
-import path from 'node:path'
 
 import { bench, benchSync, repoRoot, useBenchCache } from './_util.mjs'
 
@@ -56,15 +57,20 @@ benchSync('analyze-suite', 'nested-deep', () => analyzeTestHooks(nestedSuite), {
 const realFile = path.join(repoRoot, 'test/lib/has.ts')
 const coldRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-analyze-cold-'))
 let coldSeq = 0
-await bench('analyze-suite', 'import-names-cold', async () => {
-  coldSeq += 1
-  const fresh = path.join(coldRoot, `has-${coldSeq}.ts`)
-  await fs.copyFile(realFile, fresh)
-  return getTestFileImportNames(fresh)
-}, {
-  iters: 30,
-  note: 'fresh path per call: file read + oxc parse (memo cannot hit)',
-})
+await bench(
+  'analyze-suite',
+  'import-names-cold',
+  async () => {
+    coldSeq += 1
+    const fresh = path.join(coldRoot, `has-${coldSeq}.ts`)
+    await fs.copyFile(realFile, fresh)
+    return getTestFileImportNames(fresh)
+  },
+  {
+    iters: 30,
+    note: 'fresh path per call: file read + oxc parse (memo cannot hit)',
+  },
+)
 await fs.rm(coldRoot, { recursive: true, force: true })
 
 await bench('analyze-suite', 'import-names-memo', () => getTestFileImportNames(realFile), {

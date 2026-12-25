@@ -10,17 +10,20 @@
 
 import { pathToFileURL } from 'node:url'
 
-import { getResolveTransform, recordResolveTransform } from '../../../caches/resolveTransformCache.js'
+import {
+  getResolveTransform,
+  recordResolveTransform,
+} from '../../../caches/resolveTransformCache.js'
+import { parseFile, extractImports, extractExports } from '../astParse.js'
 import {
   extractNamedExportsRecursive,
   findSvelteFileForExport,
   extractNamedImportsFromCode,
 } from '../exportAnalysis.js'
 import { isSkipPattern } from '../pathUtils.js'
-import { parseFile, extractImports, extractExports } from '../astParse.js'
 import { resolvePackageExport, type PackageExportResolve } from '../resolvePackageExport.js'
-import { writeTempFile } from '../tempFiles.js'
 import { compileSvelteOnlyExport } from '../resolveSvelteOnlyExports.js'
+import { writeTempFile } from '../tempFiles.js'
 import { degradedStore, resolveAppImport } from './state.js'
 
 interface ImportReplacement {

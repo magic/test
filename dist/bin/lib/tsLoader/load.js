@@ -10,17 +10,17 @@
  *   - .mjs → TypeScript detection + stripTypes
  *   - .css → empty module
  */
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { CACHE_DIR, getCwd } from '../../../constants.js';
+import { extractImportsSync } from '../../../lib/svelte/compile/astParse.js';
 import { callBridge } from '../sync/bridge.js';
+import { resolveAliasSync } from '../sync/syncAliases.js';
 import { fileExists, readText } from '../sync/syncFs.js';
 import { cachedTranspileSync } from '../sync/syncTranspile.js';
-import { isSvelteAvailable, getSvelteCompilerSync } from './svelte.js';
 import { resolveAppImportSync } from './appShims.js';
-import { resolveAliasSync } from '../sync/syncAliases.js';
-import { extractImportsSync } from '../../../lib/svelte/compile/astParse.js';
-import { stripTypeScriptTypes } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { isSvelteAvailable, getSvelteCompilerSync } from './svelte.js';
 // ---------------------------------------------------------------------------
 // Source rewriting helpers
 // ---------------------------------------------------------------------------

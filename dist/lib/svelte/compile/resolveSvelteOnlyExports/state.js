@@ -10,8 +10,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import log from '@magic/log';
 import fs from '@magic/fs';
+import log from '@magic/log';
 import { getCwd } from '../../../../constants.js';
 import { LRUCache } from '../../../caches/LRUCache.js';
 import { existsCached } from '../../../caches/pathCache.js';

@@ -1,11 +1,11 @@
 import type { LoadHookContext } from 'node:module'
 import type { Test } from '#src/index.js'
 
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { load } from '#src/bin/lib/tsLoader.js'

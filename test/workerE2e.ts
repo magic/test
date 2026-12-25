@@ -10,10 +10,11 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const unitBin = path.join(repoRoot, 'dist', 'bin', 'unit.js')

@@ -4,11 +4,10 @@
  */
 
 import type { Node as AstNode } from 'oxc-parser'
-
-import { parseAst } from '../../../analysis/parseAst.js'
-
 import type { ExportInfo } from '../types.js'
 import type { FileInfo } from './cache.js'
+
+import { parseAst } from '../../../analysis/parseAst.js'
 
 export const getOriginal = (node: AstNode, code: string): string => {
   return code.slice(node.start, node.end)

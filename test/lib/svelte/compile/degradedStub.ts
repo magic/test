@@ -17,7 +17,11 @@ import {
  */
 export default [
   {
-    fn: () => degradedCompileInfo('/proj/node_modules/pkg/Foo.svelte', new Error('compile timeout: Foo.svelte')),
+    fn: () =>
+      degradedCompileInfo(
+        '/proj/node_modules/pkg/Foo.svelte',
+        new Error('compile timeout: Foo.svelte'),
+      ),
     expect: has.properties({
       isTimeout: true,
       cause: has.string('Foo.svelte', 'did not compile within', 'placeholder'),
@@ -25,7 +29,8 @@ export default [
     info: 'compile-timeout errors classify as timeouts and name the file',
   },
   {
-    fn: () => degradedCompileInfo('/proj/src/Foo.svelte', new SyntaxError('boom: unexpected token }')),
+    fn: () =>
+      degradedCompileInfo('/proj/src/Foo.svelte', new SyntaxError('boom: unexpected token }')),
     expect: has.properties({
       isTimeout: false,
       cause: has.string('Foo.svelte', 'failed to compile: boom: unexpected token }', 'placeholder'),

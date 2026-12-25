@@ -33,7 +33,7 @@ import { spawn } from 'node:child_process'
 const args = process.argv.slice(2)
 
 const flagNum = (name, def) => {
-  const hit = args.find((a) => a.startsWith(`--${name}=`))
+  const hit = args.find(a => a.startsWith(`--${name}=`))
   return hit ? Number(hit.slice(name.length + 3)) : def
 }
 
@@ -104,11 +104,13 @@ child.on('exit', (code, signal) => {
     console.error(`[exit-guard] FAIL: child killed by ${signal} (hard hang — backstop never fired)`)
     process.exitCode = 1
   } else {
-    console.log(`[exit-guard] PASS: child exited naturally with code ${code}${backstopFired ? '' : ` (budget ${budget}ms)`}`)
+    console.log(
+      `[exit-guard] PASS: child exited naturally with code ${code}${backstopFired ? '' : ` (budget ${budget}ms)`}`,
+    )
   }
 })
 
-child.on('error', (err) => {
+child.on('error', err => {
   clearTimeout(hardTimer)
   console.error(`[exit-guard] FAIL: could not spawn: ${err.message}`)
   process.exit(2)

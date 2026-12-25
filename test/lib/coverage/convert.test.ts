@@ -1,8 +1,9 @@
 import type { V8ScriptCoverage, RawSourceMap } from '#lib/coverage/types.js'
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { convertScript, mergeFileCoverage } from '#lib/coverage/convert.js'
 import { has } from '#lib/has.js'

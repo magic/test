@@ -13,8 +13,8 @@ import { beginOutputCapture, endOutputCapture, runCaptured } from '../lib/output
 import { restoreFromSnapshot } from './isolation.js'
 import { createFailResult } from './lib/index.js'
 import { runSingleTestFromFileInWorker, importFileInWorker, makeSafeClone } from './lib/index.js'
-import { prewarmWorkerModules } from './lib/prewarmWorkerModules.js'
 import { postWorkerPhases, workerTracePhase } from './lib/isolation/trace.js'
+import { prewarmWorkerModules } from './lib/prewarmWorkerModules.js'
 import '../bin/lib/registerLoader.js'
 
 type SuiteSetup = {

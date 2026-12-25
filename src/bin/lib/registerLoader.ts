@@ -1,7 +1,7 @@
 import mod from 'node:module'
 
-import { markPhase } from '../../lib/trace/phases.js'
 import { armDomLazy } from '../../lib/dom/globals.js'
+import { markPhase } from '../../lib/trace/phases.js'
 import { warmSyncAliases } from './sync/syncAliases.js'
 import { load, resolve } from './tsLoader.js'
 

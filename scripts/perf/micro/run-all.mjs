@@ -12,16 +12,17 @@
  * collected and re-printed grouped, then a compact summary table.
  */
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const filter = process.argv[2] ?? ''
 
 const files = (await fs.readdir(here))
-  .filter((f) => f.endsWith('.mjs') && f !== 'run-all.mjs' && !f.startsWith('_'))
-  .filter((f) => !filter || f.includes(filter))
+  .filter(f => f.endsWith('.mjs') && f !== 'run-all.mjs' && !f.startsWith('_'))
+  .filter(f => !filter || f.includes(filter))
   .sort()
 
 if (files.length === 0) {
@@ -35,13 +36,13 @@ const results = []
 for (const file of files) {
   process.stderr.write(`\n=== ${file} ===\n`)
   const started = Date.now()
-  const rows = await new Promise((resolve) => {
+  const rows = await new Promise(resolve => {
     const child = spawn(process.execPath, [path.join(here, file)], {
       stdio: ['ignore', 'pipe', 'inherit'],
     })
     let out = ''
     const lines = []
-    child.stdout.on('data', (d) => {
+    child.stdout.on('data', d => {
       out += String(d)
     })
     let timedOut = false
@@ -53,7 +54,7 @@ for (const file of files) {
         // already gone
       }
     }, PER_MICRO_TIMEOUT_MS)
-    child.on('close', (code) => {
+    child.on('close', code => {
       clearTimeout(timer)
       for (const l of out.split('\n')) {
         if (!l.trim()) {
@@ -79,15 +80,20 @@ for (const file of files) {
 }
 
 // Compact table — measurement lines only (shape/info lines carry no stats).
-const rows = results.filter((r) => typeof r.p50 === 'number')
-const infos = results.filter((r) => typeof r.p50 !== 'number')
+const rows = results.filter(r => typeof r.p50 === 'number')
+const infos = results.filter(r => typeof r.p50 !== 'number')
 for (const r of infos) {
   console.log(`[info] ${r._micro}: ${r.op} = ${JSON.stringify(r.files ?? '')}`)
 }
 const pad = (s, n) => String(s).padEnd(n).slice(0, n)
 console.log('\n' + '='.repeat(100))
 console.log(
-  pad('micro', 22) + pad('op', 22) + 'iters'.padStart(6) + 'p50(ms)'.padStart(10) + 'p95(ms)'.padStart(10) + '  note',
+  pad('micro', 22) +
+    pad('op', 22) +
+    'iters'.padStart(6) +
+    'p50(ms)'.padStart(10) +
+    'p95(ms)'.padStart(10) +
+    '  note',
 )
 console.log('-'.repeat(100))
 for (const r of rows) {

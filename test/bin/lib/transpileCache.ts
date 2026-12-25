@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { cachedTranspile } from '#src/bin/lib/transpileCache.js'
 import { CACHE_DIR } from '#src/constants.js'

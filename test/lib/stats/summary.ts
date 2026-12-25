@@ -1,9 +1,9 @@
 import type { RunSummary } from '#lib/stats/resultsFile.js'
 
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 import type { Test } from '@magic/test'
 
 import { printPercent } from '#lib/stats/printPercent.js'

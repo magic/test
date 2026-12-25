@@ -36,7 +36,10 @@ export const findNearestPackageJsonSync = (fromPath: string): string => {
   return fallback
 }
 
-export const resolveImportMapSpecifierSync = (specifier: string, pkgJsonPath: string): string | null => {
+export const resolveImportMapSpecifierSync = (
+  specifier: string,
+  pkgJsonPath: string,
+): string | null => {
   if (!specifier.startsWith('#') || !fileExists(pkgJsonPath)) {
     return null
   }

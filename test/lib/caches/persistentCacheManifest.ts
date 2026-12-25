@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
-import fs from '@magic/fs'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 
 import {
   getCachedCompile,
@@ -58,9 +58,9 @@ export default {
     // live outside BASE (cache/<rel>/...) and are not covered by the rm above.
     await Promise.all(
       created.map(file =>
-        fs.rm(path.join(process.cwd(), CACHE_DIR, getCacheRelPath(file)), { force: true }).catch(
-          () => undefined,
-        ),
+        fs
+          .rm(path.join(process.cwd(), CACHE_DIR, getCacheRelPath(file)), { force: true })
+          .catch(() => undefined),
       ),
     )
     // No sweepStaleManifest() here: it is global and would drop entries a

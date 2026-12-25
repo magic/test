@@ -7,19 +7,16 @@
  * post-resolution phase (the env-gated on-demand barrel check).
  */
 
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-
 import type { ResolveAndCompileResult } from '../../../../types.js'
 import type { PackageExportResolve } from '../resolvePackageExport.js'
+
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { existsCached } from '../../../caches/pathCache.js'
 import { extractPureNamedImportsFromCode } from '../astParse.js'
 import { extractNamedImportsFromCode, isSvelteBarrel } from '../exportAnalysis.js'
-import {
-  compileSvelteOnlyExport,
-  buildOnDemandSvelteBarrel,
-} from '../resolveSvelteOnlyExports.js'
+import { compileSvelteOnlyExport, buildOnDemandSvelteBarrel } from '../resolveSvelteOnlyExports.js'
 
 // On-demand svelte-barrel loading (env-gated via MAGIC_TEST_LAZY_BARREL=1).
 // When enabled, an import that resolves to a node_modules svelte barrel AND whose

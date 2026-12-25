@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import fs from '@magic/fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker as NodeWorker } from 'node:worker_threads';
+import fs from '@magic/fs';
 // A `Worker` polyfill over `node:worker_threads` for DOM tests: each
 // `new Worker(url)` spawns a real worker thread that runs the project's
 // browser worker bundle (e.g. maplibre-gl's worker script) inside an

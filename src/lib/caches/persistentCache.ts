@@ -1,9 +1,9 @@
 import crypto from 'node:crypto'
-import fs from '@magic/fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads'
 
+import fs from '@magic/fs'
 
 import { CACHE_DIR } from '../../constants.js'
 import { clearResolveTransformCache } from './resolveTransformCache.js'

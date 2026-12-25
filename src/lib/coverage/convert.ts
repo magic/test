@@ -22,8 +22,8 @@ import type { FileCoverage, Location, RawSourceMap, V8ScriptCoverage } from './t
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { loadScriptSources, type CovSource } from './convert/source.js'
 import { remapRange } from './convert/remap.js'
+import { loadScriptSources, type CovSource } from './convert/source.js'
 
 // Re-exported so consumers keep importing mergeFileCoverage from convert.js
 export { mergeFileCoverage } from './convert/merge.js'

@@ -28,10 +28,11 @@
  */
 
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const BENCH_CACHE_DIR = path.join(repoRoot, 'node_modules', '.magic-test-cache-bench')
@@ -68,7 +69,7 @@ const flag = (name, def) => {
   return eq === -1 ? true : hit.slice(eq + 1)
 }
 
-const parseDurationMs = (s) => {
+const parseDurationMs = s => {
   const m = /([\d.]+)\s*(ms|s|m\b)/.exec(String(s))
   if (!m) {
     return null
@@ -83,7 +84,7 @@ const parseDurationMs = (s) => {
   return v * 60000
 }
 
-const median = (xs) => {
+const median = xs => {
   if (xs.length === 0) {
     return null
   }
@@ -98,7 +99,7 @@ const cores = () => os.availableParallelism()
 // @magic/fs's rm is the PROMISE form (it spreads fso.promises over the
 // node:fs default export) — the old callback wrapper would never resolve
 // under it (the callback argument is ignored), hanging the run.
-const rmrf = (dir) => fs.rm(dir, { recursive: true, force: true })
+const rmrf = dir => fs.rm(dir, { recursive: true, force: true })
 
 /** Newest mtime under a dir (for the dist-freshness warning). */
 const newestMtime = (dir, out = { mtime: 0 }) => {
@@ -162,10 +163,10 @@ const runOnce = async ({ mode, file, cold, timeoutMs }) => {
   })
 
   let out = ''
-  child.stdout.on('data', (d) => {
+  child.stdout.on('data', d => {
     out += String(d)
   })
-  child.stderr.on('data', (d) => {
+  child.stderr.on('data', d => {
     out += String(d)
   })
 
@@ -183,7 +184,7 @@ const runOnce = async ({ mode, file, cold, timeoutMs }) => {
     }
   }, timeoutMs)
 
-  const code = await new Promise((resolve) => child.on('close', (c) => resolve(c)))
+  const code = await new Promise(resolve => child.on('close', c => resolve(c)))
   clearTimeout(timer)
 
   const wall = Date.now() - started
@@ -269,8 +270,11 @@ const runMode = async () => {
   }
 
   if (results.length > 1) {
-    const walls = results.filter((r) => !r.contaminated).map((r) => r.wall)
-    const reported = results.filter((r) => !r.contaminated).map((r) => r.reported).filter(Boolean)
+    const walls = results.filter(r => !r.contaminated).map(r => r.wall)
+    const reported = results
+      .filter(r => !r.contaminated)
+      .map(r => r.reported)
+      .filter(Boolean)
     console.log(
       `median(wall)=${median(walls) === null ? '?' : (median(walls) / 1000).toFixed(2)}s ` +
         `median(reported)=${median(reported) === null ? '?' : (median(reported) / 1000).toFixed(2)}s ` +
@@ -291,7 +295,7 @@ const compareMode = async () => {
     .readFileSync(resultsPath, 'utf8')
     .split('\n')
     .filter(Boolean)
-    .map((l) => {
+    .map(l => {
       try {
         return JSON.parse(l)
       } catch {
@@ -300,7 +304,7 @@ const compareMode = async () => {
     })
     .filter(Boolean)
 
-  const clean = rows.filter((r) => !r.contaminated && r.reported !== null)
+  const clean = rows.filter(r => !r.contaminated && r.reported !== null)
   const groups = new Map()
   for (const r of clean) {
     const key = `${r.mode}:${r.cache}${r.file ? `:${path.basename(r.file)}` : ''}`
@@ -323,14 +327,14 @@ const compareMode = async () => {
   const prevByMode = new Map()
   for (const [key, list] of ordered) {
     const recent = list.slice(-last)
-    const medWall = median(recent.map((r) => r.wall))
-    const medReported = median(recent.map((r) => r.reported))
+    const medWall = median(recent.map(r => r.wall))
+    const medReported = median(recent.map(r => r.reported))
     const tests = recent[recent.length - 1].tests
     const mode = key.split(':')[0]
     const prev = prevByMode.get(mode)
     const delta =
       prev !== undefined && medReported !== null
-        ? `  (${medReported > prev ? '+' : ''}${((medReported - prev) / prev * 100).toFixed(1)}% vs prev ${mode})`
+        ? `  (${medReported > prev ? '+' : ''}${(((medReported - prev) / prev) * 100).toFixed(1)}% vs prev ${mode})`
         : ''
     if (medReported !== null) {
       prevByMode.set(mode, medReported)

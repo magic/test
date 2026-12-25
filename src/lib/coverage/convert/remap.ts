@@ -3,9 +3,9 @@
  * Extracted from src/lib/coverage/convert.ts.
  */
 
-import { originalPositionTryBoth, originalEndPositionFor } from '../sourcemap.js'
-
 import type { ScriptSources } from './source.js'
+
+import { originalPositionTryBoth, originalEndPositionFor } from '../sourcemap.js'
 
 /**
  * Converts one V8 range (in generated offsets) to original-source offsets.

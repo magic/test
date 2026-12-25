@@ -1,7 +1,8 @@
-import fs from '@magic/fs'
 // type-only (not an operation — @magic/fs does not re-export the Stats type;
 // same pattern as the Dirent type imports in lib/coverage/filter.ts)
 import type { Stats } from 'node:fs'
+
+import fs from '@magic/fs'
 
 /**
  * Synchronous fs helpers for the registerHooks() loader.

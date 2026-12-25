@@ -21,10 +21,11 @@
  */
 
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -45,13 +46,13 @@ if (target.length === 0) {
 const profDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mt-cpu-prof-'))
 
 const started = Date.now()
-const code = await new Promise((resolve) => {
+const code = await new Promise(resolve => {
   const child = spawn(
     process.execPath,
     [...nodeArgs, '--cpu-prof', `--cpu-prof-dir=${profDir}`, ...target],
     { cwd: repoRoot, stdio: 'inherit' },
   )
-  child.on('close', (c) => resolve(c))
+  child.on('close', c => resolve(c))
   child.on('error', () => resolve(1))
 })
 const wallMs = Date.now() - started
@@ -60,7 +61,7 @@ const wallMs = Date.now() - started
 // Aggregate
 // ---------------------------------------------------------------------------
 
-const files = (await fs.readdir(profDir)).filter((f) => f.endsWith('.cpuprofile'))
+const files = (await fs.readdir(profDir)).filter(f => f.endsWith('.cpuprofile'))
 
 if (files.length === 0) {
   console.error(`[profile] no .cpuprofile files produced in ${profDir} (exit ${code})`)
@@ -78,7 +79,7 @@ const callersOf = new Map()
 
 let totalBusyUs = 0
 
-const areaFor = (url) => {
+const areaFor = url => {
   if (!url) {
     return '(anonymous)'
   }
@@ -102,7 +103,9 @@ const areaFor = (url) => {
   const nm = filePath.split(`${path.sep}node_modules${path.sep}`)
   if (nm.length > 1) {
     const rest = nm[nm.length - 1].split(path.sep)
-    return rest[0].startsWith('@') ? `node_modules/${rest[0]}/${rest[1]}` : `node_modules/${rest[0]}`
+    return rest[0].startsWith('@')
+      ? `node_modules/${rest[0]}/${rest[1]}`
+      : `node_modules/${rest[0]}`
   }
   return filePath.split(path.sep)[0] || '(other)'
 }
@@ -115,7 +118,7 @@ for (const file of files) {
     continue
   }
   const nodes = prof.nodes || []
-  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const byId = new Map(nodes.map(n => [n.id, n]))
   for (const n of nodes) {
     for (const childId of n.children || []) {
       if (!parentsOf.has(childId)) {
@@ -124,7 +127,7 @@ for (const file of files) {
       parentsOf.get(childId).push(n.id)
     }
   }
-  const keyOf = (n) => {
+  const keyOf = n => {
     const cf = n.callFrame || {}
     const name = cf.functionName || '(anonymous)'
     const where = cf.url ? `${cf.url.split('/').pop()}:${(cf.lineNumber ?? -1) + 1}` : '(native)'
@@ -165,8 +168,8 @@ for (const file of files) {
   }
 }
 
-const ms = (us) => us / 1000
-const pct = (us) => `${((us / totalBusyUs) * 100).toFixed(1).padStart(5)}%`
+const ms = us => us / 1000
+const pct = us => `${((us / totalBusyUs) * 100).toFixed(1).padStart(5)}%`
 
 const avgParallelism = totalBusyUs / 1000 / wallMs
 

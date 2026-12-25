@@ -1,9 +1,10 @@
 import type { Test } from '#src/types.js'
 
 import { createHash } from 'node:crypto'
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { initWorkerShim } from '#lib/dom/worker.js'
 

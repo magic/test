@@ -9,12 +9,11 @@ import type {
   ImportSpecifier,
   Node as AstNode,
 } from 'oxc-parser'
+import type { FileInfo } from './cache.js'
 
 import is from '@magic/types'
 
 import { parseAst } from '../../../analysis/parseAst.js'
-
-import type { FileInfo } from './cache.js'
 import { getOriginal } from './exports.js'
 
 const getSpecifierString = (

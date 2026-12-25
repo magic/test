@@ -27,15 +27,15 @@ import log from '@magic/log';
 import is from '@magic/types';
 import { CACHE_DIR } from '../../../constants.js';
 import { hasSvelteRunes } from '../../../lib/svelte/compile/astParse.js';
+import { traceStart, traceEnd } from '../../../lib/trace/timing.js';
 import { callBridge } from '../sync/bridge.js';
 import { resolveAliasSync } from '../sync/syncAliases.js';
 import { fileExists, readText } from '../sync/syncFs.js';
-import { remoteModuleCache, svelteCompileMemo, svelteJsCompileMemo } from './cache.js';
-import { traceStart, traceEnd } from '../../../lib/trace/timing.js';
-import { isSvelteAvailable, resolveCacheRelativeSync, resolveRealPackageEntrySync, resolveSvelteBrowserTargetSync, resolveSvelteOnlyUnscopedPackageSync, } from './svelte.js';
-import { resolveQueryImportSync } from './queries.js';
 import { resolveAppEnvSubpathSync, resolveAppImportSync } from './appShims.js';
+import { remoteModuleCache, svelteCompileMemo, svelteJsCompileMemo } from './cache.js';
 import { findNearestPackageJsonSync, resolveImportMapSpecifierSync } from './packages.js';
+import { resolveQueryImportSync } from './queries.js';
+import { isSvelteAvailable, resolveCacheRelativeSync, resolveRealPackageEntrySync, resolveSvelteBrowserTargetSync, resolveSvelteOnlyUnscopedPackageSync, } from './svelte.js';
 // ---------------------------------------------------------------------------
 // Bridge-backed async work (remote modules, svelte compiles, rune compiles)
 // ---------------------------------------------------------------------------

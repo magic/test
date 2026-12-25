@@ -1,5 +1,6 @@
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { WriteQueue } from '#lib/svelte/compile/writeQueue.js'
 import { CACHE_DIR } from '#src/constants.js'

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { compileSvelteWithWrite } from '#lib/svelte/compile/compileSvelteWithWrite.js'
 import { getTempFilePath } from '#lib/svelte/compile/getTempFilePath.js'

@@ -11,9 +11,9 @@
  * everything downstream of a resolved path.
  */
 
-import path from 'node:path'
-
 import type { ResolveAndCompileResult } from '../../../../types.js'
+
+import path from 'node:path'
 
 import fs from '@magic/fs'
 
@@ -268,9 +268,7 @@ export const resolveImportPath = async (ctx: ResolveCtx): Promise<ResolveOutcome
     const parts = afterNodeModules.split('/').filter(Boolean)
     if (parts.length >= 2 && parts[0] && parts[1]) {
       const isScoped = parts[0].startsWith('@')
-      const pkgPath = isScoped
-        ? `node_modules/${parts[0]}/${parts[1]}`
-        : `node_modules/${parts[0]}`
+      const pkgPath = isScoped ? `node_modules/${parts[0]}/${parts[1]}` : `node_modules/${parts[0]}`
       const relPath = isScoped ? parts.slice(2).join('/') : parts.slice(1).join('/')
       const distCandidate = path.join(process.cwd(), pkgPath, 'dist', relPath)
       if (await existsCached(distCandidate)) {

@@ -1,9 +1,9 @@
 import type { Test, TestBeforeHook, TestAfterHook } from '#src/types.js'
 
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import {
@@ -18,7 +18,8 @@ import {
   scanDir,
 } from '#src/bin/node-test-runner.js'
 
-const makeTmpDir = async (prefix: string) => fs.mkdtemp(path.join(os.tmpdir(), `magic-ntr-${prefix}-`))
+const makeTmpDir = async (prefix: string) =>
+  fs.mkdtemp(path.join(os.tmpdir(), `magic-ntr-${prefix}-`))
 
 const writeFixture = async (dir: string, name: string, content: string) => {
   await fs.writeFile(path.join(dir, name), content)

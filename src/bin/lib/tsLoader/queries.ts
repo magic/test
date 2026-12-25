@@ -16,11 +16,11 @@
  * idioms. Specifiers without `?` are never affected.
  */
 
+import type { ResolveFnOutput, ResolveHookContext } from 'node:module'
+
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-
-import type { ResolveFnOutput, ResolveHookContext } from 'node:module'
 
 import { CACHE_DIR, getCwd } from '../../../constants.js'
 import { fileExists, mkdirpSync, readText, writeTextAtomic } from '../sync/syncFs.js'
@@ -47,7 +47,11 @@ export const resolveQueryImportSync = (
   nextResolve: NextResolve,
   /** Full resolve-hook fallback (resolve.ts resolveSync) — avoids a circular
    *  import by being passed in. Same semantics as the pre-split monolith. */
-  fallbackResolve?: (specifier: string, context: ResolveHookContext, nextResolve: NextResolve) => ResolveFnOutput,
+  fallbackResolve?: (
+    specifier: string,
+    context: ResolveHookContext,
+    nextResolve: NextResolve,
+  ) => ResolveFnOutput,
 ): { url: string; shortCircuit: boolean } | null => {
   const qIdx = specifier.indexOf('?')
   const base = specifier.slice(0, qIdx)

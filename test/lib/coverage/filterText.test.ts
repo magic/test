@@ -1,8 +1,9 @@
 import type { FileCoverage } from '#lib/coverage/types.js'
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { FileFilter } from '#lib/coverage/filter.js'
 import { printTextReport } from '#lib/coverage/text.js'

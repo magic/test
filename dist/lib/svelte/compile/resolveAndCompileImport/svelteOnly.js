@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { existsCached } from '../../../caches/pathCache.js';
 import { extractPureNamedImportsFromCode } from '../astParse.js';
 import { extractNamedImportsFromCode, isSvelteBarrel } from '../exportAnalysis.js';
-import { compileSvelteOnlyExport, buildOnDemandSvelteBarrel, } from '../resolveSvelteOnlyExports.js';
+import { compileSvelteOnlyExport, buildOnDemandSvelteBarrel } from '../resolveSvelteOnlyExports.js';
 // On-demand svelte-barrel loading (env-gated via MAGIC_TEST_LAZY_BARREL=1).
 // When enabled, an import that resolves to a node_modules svelte barrel AND whose
 // usage is a pure named import where every name resolves to a .svelte file is

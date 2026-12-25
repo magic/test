@@ -1,14 +1,8 @@
 import type { Test } from '#src/types.js'
 
 import { has } from '#lib/has.js'
-import {
-  SHARED_WINDOW_KEY,
-  probeDomTimerHealth,
-} from '#src/lib/dom/globals.js'
-import {
-  describePendingImageDecodes,
-  getPendingImageDecodes,
-} from '#src/lib/dom/image.js'
+import { SHARED_WINDOW_KEY, probeDomTimerHealth } from '#src/lib/dom/globals.js'
+import { describePendingImageDecodes, getPendingImageDecodes } from '#src/lib/dom/image.js'
 import { collectTimeoutDiagnostics } from '#src/run/lib/runTestCore.js'
 
 /**
@@ -19,10 +13,7 @@ import { collectTimeoutDiagnostics } from '#src/run/lib/runTestCore.js'
  * suspect). These tests pin the three probe outcomes and the registry.
  */
 
-const withFakeWindow = async <T>(
-  win: unknown,
-  fn: () => Promise<T>,
-): Promise<T> => {
+const withFakeWindow = async <T>(win: unknown, fn: () => Promise<T>): Promise<T> => {
   const g = globalThis as Record<PropertyKey, unknown>
   const original = g[SHARED_WINDOW_KEY]
   if (win === undefined) {
@@ -44,9 +35,8 @@ const withFakeWindow = async <T>(
 export default [
   {
     fn: () =>
-      withFakeWindow(
-        { setTimeout: (cb: () => void) => setTimeout(cb, 0) },
-        () => probeDomTimerHealth(),
+      withFakeWindow({ setTimeout: (cb: () => void) => setTimeout(cb, 0) }, () =>
+        probeDomTimerHealth(),
       ),
     expect: 'ok',
     info: 'a window whose setTimeout fires reports ok',
@@ -105,27 +95,25 @@ export default [
   },
   {
     fn: () =>
-      withFakeWindow(
-        { setTimeout: () => undefined },
-        async () => {
-          const list = getPendingImageDecodes()
-          const beforeCount = list.length
-          list.push({ start: Date.now() - 30000, label: 'data:image/png;base64,TEST' })
-          try {
-            const diagnostics = await collectTimeoutDiagnostics(
-              new Error('Test timed out after 30000ms: /lib/dom/image.ts.isImageTransparent'),
-            )
-            return {
-              mentionsDecodes: diagnostics.includes(
-                `image decodes pending: ${beforeCount + 1}`,
-              ),
-              mentionsStarved: diagnostics.includes('dom timer probe: starved'),
-            }
-          } finally {
-            list.splice(list.findIndex(d => d.label === 'data:image/png;base64,TEST'), 1)
+      withFakeWindow({ setTimeout: () => undefined }, async () => {
+        const list = getPendingImageDecodes()
+        const beforeCount = list.length
+        list.push({ start: Date.now() - 30000, label: 'data:image/png;base64,TEST' })
+        try {
+          const diagnostics = await collectTimeoutDiagnostics(
+            new Error('Test timed out after 30000ms: /lib/dom/image.ts.isImageTransparent'),
+          )
+          return {
+            mentionsDecodes: diagnostics.includes(`image decodes pending: ${beforeCount + 1}`),
+            mentionsStarved: diagnostics.includes('dom timer probe: starved'),
           }
-        },
-      ),
+        } finally {
+          list.splice(
+            list.findIndex(d => d.label === 'data:image/png;base64,TEST'),
+            1,
+          )
+        }
+      }),
     expect: has.properties({
       mentionsDecodes: true,
       mentionsStarved: true,

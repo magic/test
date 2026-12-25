@@ -43,8 +43,8 @@
 import type { LoadHookSync, ResolveHookSync } from 'node:module'
 
 import { traceStart, traceEnd } from '../../lib/trace/timing.js'
-import { resolveSync } from './tsLoader/resolve.js'
 import { loadSync } from './tsLoader/load.js'
+import { resolveSync } from './tsLoader/resolve.js'
 
 // ---------------------------------------------------------------------------
 // Hook exports — registered via module.registerHooks() in bin/lib/registerLoader

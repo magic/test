@@ -1,11 +1,11 @@
 import type { ResolveHookContext } from 'node:module'
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { mount as svelteMount } from 'svelte'
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { resolve } from '#src/bin/lib/tsLoader.js'

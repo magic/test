@@ -21,9 +21,9 @@ import { getCwd, CACHE_DIR } from '../../../../constants.js'
 import { existsCached } from '../../../caches/pathCache.js'
 import { getSvelteCompiler } from '../../compiler-cache.js'
 import { hasSvelteRunes, parseFile, extractExports, extractImports } from '../astParse.js'
-import { compileSvelteOnlyExport } from '../resolveSvelteOnlyExports.js'
 import { processImports } from '../processImports.js'
 import { resolvePackageExport } from '../resolvePackageExport.js'
+import { compileSvelteOnlyExport } from '../resolveSvelteOnlyExports.js'
 import { computeTempPath, writeTempFile } from '../tempFiles.js'
 import { transformForNode } from '../transformForNode.js'
 import {
@@ -158,7 +158,9 @@ export const handleJsWithSvelteReexports = async (
           if (degraded) {
             degraded.hit = true
           }
-          log.warn(`${cause} Emitting a throwing placeholder. The result is not cached; the next run retries.`)
+          log.warn(
+            `${cause} Emitting a throwing placeholder. The result is not cached; the next run retries.`,
+          )
         } else {
           log.warn(`${cause} Emitting a throwing placeholder.`)
         }
@@ -216,7 +218,9 @@ export const handleJsWithSvelteReexports = async (
           if (degraded) {
             degraded.hit = true
           }
-          log.warn(`${cause} Emitting throwing placeholders. The result is not cached; the next run retries.`)
+          log.warn(
+            `${cause} Emitting throwing placeholders. The result is not cached; the next run retries.`,
+          )
         } else {
           log.warn(`${cause} Emitting throwing placeholders.`)
         }

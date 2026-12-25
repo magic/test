@@ -24,13 +24,23 @@ export const greet = (name: string): string => {
 `
 
 let seq = 0
-benchSync('transpile', 'miss-unique', () => {
-  seq += 1
-  // Unique bytes per call defeat the content-addressed cache (realistic:
-  // every distinct test file transpiles once per process).
-  cachedTranspileSync(`// gen-${seq}-${Math.random()}\n` + sample)
-}, { iters: 30, note: 'unique source: TS transpile + cache write' })
+benchSync(
+  'transpile',
+  'miss-unique',
+  () => {
+    seq += 1
+    // Unique bytes per call defeat the content-addressed cache (realistic:
+    // every distinct test file transpiles once per process).
+    cachedTranspileSync(`// gen-${seq}-${Math.random()}\n` + sample)
+  },
+  { iters: 30, note: 'unique source: TS transpile + cache write' },
+)
 
-benchSync('transpile', 'hit-same', () => {
-  cachedTranspileSync(sample)
-}, { iters: 200, note: 'identical source: cache hash + read' })
+benchSync(
+  'transpile',
+  'hit-same',
+  () => {
+    cachedTranspileSync(sample)
+  },
+  { iters: 200, note: 'identical source: cache hash + read' },
+)

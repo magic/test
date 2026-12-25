@@ -14,7 +14,6 @@ import { DTS_COVERAGE_FILE_ENV } from '../lib/dts/coverageResults.js'
 import { env } from '../lib/env.js'
 import * as stats from '../lib/stats/index.js'
 import { RESULTS_FILE_ENV } from '../lib/stats/resultsFile.js'
-import { markPhase, printPhases } from '../lib/trace/phases.js'
 import {
   describeSystem,
   getMaxOldSpaceMb,
@@ -23,6 +22,7 @@ import {
   pressureVerdict,
   shouldDescribeSystem,
 } from '../lib/system/index.js'
+import { markPhase, printPhases } from '../lib/trace/phases.js'
 import { getEffectiveWorkerLimit } from '../lib/workerPool.js'
 import { abort } from '../run.js'
 import { isolation } from '../run/isolation.js'

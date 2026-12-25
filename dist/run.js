@@ -6,8 +6,8 @@ import { stats, createStore, ERRORS, Store } from './lib/index.js';
 import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompiles.js';
 import { printTraceSummary, isTraceEnabled } from './lib/trace/timing.js';
 import { isolation } from './run/isolation.js';
-import { drainIsolationWorkers } from './run/lib/isolation/worker.js';
 import { printWorkerTraceSummary } from './run/lib/isolation/trace.js';
+import { drainIsolationWorkers } from './run/lib/isolation/worker.js';
 import { runSuite } from './run/suite.js';
 /**
  * Incrementally merge one suite's raw results into the store's results map.

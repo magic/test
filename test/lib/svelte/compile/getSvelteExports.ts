@@ -1,7 +1,7 @@
-import fs from '@magic/fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { has } from '#lib/has.js'

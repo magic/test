@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
-import fs from '@magic/fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { CACHE_DIR, getCwd } from '../../../constants.js'
 import { traceStart, traceEnd } from '../../../lib/trace/timing.js'

@@ -18,8 +18,8 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadScriptSources } from './convert/source.js';
 import { remapRange } from './convert/remap.js';
+import { loadScriptSources } from './convert/source.js';
 // Re-exported so consumers keep importing mergeFileCoverage from convert.js
 export { mergeFileCoverage } from './convert/merge.js';
 /**

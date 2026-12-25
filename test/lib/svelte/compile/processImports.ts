@@ -1,7 +1,7 @@
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { has } from '#lib/has.js'

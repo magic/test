@@ -1,9 +1,10 @@
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import fs from '@magic/fs'
 
 import { barrelCache, pendingPromises } from '#lib/caches/cache.js'
 import { compileBarrel } from '#lib/svelte/compile/compileBarrel.js'

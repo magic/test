@@ -53,13 +53,10 @@ export default [
   {
     fn: () => {
       const visited: Visited = { infos: [] }
-      const stopped = walkTests(
-        [{ info: 'first' }, { info: 'second' }],
-        test => {
-          visited.infos.push((test as { info: string }).info)
-          return visited.infos.length === 1
-        },
-      )
+      const stopped = walkTests([{ info: 'first' }, { info: 'second' }], test => {
+        visited.infos.push((test as { info: string }).info)
+        return visited.infos.length === 1
+      })
       return { stopped, infos: visited.infos }
     },
     expect: has.properties({

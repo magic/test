@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 /**
  * Micro: manifest mutation ops — worker-routed vs local (OPEN_ISSUES.md §1,
  * PERF.md §4.3 "manifest-ops.mjs: mutateManifest via worker vs local; lock
@@ -13,7 +15,6 @@
  * record-compile.mjs under scripts/perf/exit-guard.mjs.
  */
 import fs from '@magic/fs'
-import path from 'node:path'
 
 import { bench, repoRoot, rmrf, useBenchCache } from './_util.mjs'
 

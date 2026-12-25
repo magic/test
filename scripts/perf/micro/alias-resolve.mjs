@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 /**
  * Micro: alias resolution cost, with and without a vite config (OPEN_ISSUES.md
  * §1, PERF.md §4.3 "alias-resolve.mjs: resolve-hook cost with/without vite
@@ -12,7 +14,6 @@
  * (the stat-storm primitive) against each root.
  */
 import fs from '@magic/fs'
-import path from 'node:path'
 
 import { benchSync, repoRoot, rmrf, useBenchCache } from './_util.mjs'
 
@@ -35,8 +36,7 @@ const noConfig = await mkProject('noconfig', {
 const withConfig = await mkProject('withconfig', {
   'package.json': '{"name":"fx-withconfig","version":"0.0.1","type":"module"}',
   'vite.config.js': `export default {\n  resolve: {\n    alias: [\n      { find: '$fx', replacement: './src' },\n      { find: '@', replacement: './src' }\n    ]\n  }\n}\n`,
-  'tsconfig.json':
-    '{"compilerOptions":{"baseUrl":".","paths":{"#fx/*":["src/*"]}}}',
+  'tsconfig.json': '{"compilerOptions":{"baseUrl":".","paths":{"#fx/*":["src/*"]}}}',
   'src/caller.ts': 'export {}\n',
 })
 
@@ -63,14 +63,24 @@ benchSync('alias-resolve', 'withconfig-alias', () => resolveAliasSync('$fx/Thing
   note: 'alias lookup WITH vite config: cache-validation stats per call',
 })
 
-benchSync('alias-resolve', 'findConfig-noconfig', () => findConfigFileSync(noConfig, VITE_CONFIG_NAMES), {
-  iters: 300,
-  note: 'config-name existence probes, no config (the stat storm floor)',
-})
+benchSync(
+  'alias-resolve',
+  'findConfig-noconfig',
+  () => findConfigFileSync(noConfig, VITE_CONFIG_NAMES),
+  {
+    iters: 300,
+    note: 'config-name existence probes, no config (the stat storm floor)',
+  },
+)
 
-benchSync('alias-resolve', 'findConfig-withconfig', () => findConfigFileSync(withConfig, VITE_CONFIG_NAMES), {
-  iters: 300,
-  note: 'config-name existence probes, config present',
-})
+benchSync(
+  'alias-resolve',
+  'findConfig-withconfig',
+  () => findConfigFileSync(withConfig, VITE_CONFIG_NAMES),
+  {
+    iters: 300,
+    note: 'config-name existence probes, config present',
+  },
+)
 
 await rmrf(cacheDir)

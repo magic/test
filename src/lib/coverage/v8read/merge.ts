@@ -48,7 +48,9 @@ export const stringifyFunctionRootRange = (funcCov: V8FunctionCoverage): string 
  * range trees: deltas are summed, children are matched by start offset and
  * split at shared boundaries.
  */
-export const mergeFunctionCovs = (funcCovs: V8FunctionCoverage[]): V8FunctionCoverage | undefined => {
+export const mergeFunctionCovs = (
+  funcCovs: V8FunctionCoverage[],
+): V8FunctionCoverage | undefined => {
   if (funcCovs.length === 0) {
     return undefined
   } else if (funcCovs.length === 1) {

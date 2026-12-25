@@ -212,9 +212,7 @@ export const resolveImportPath = async (ctx) => {
         const parts = afterNodeModules.split('/').filter(Boolean);
         if (parts.length >= 2 && parts[0] && parts[1]) {
             const isScoped = parts[0].startsWith('@');
-            const pkgPath = isScoped
-                ? `node_modules/${parts[0]}/${parts[1]}`
-                : `node_modules/${parts[0]}`;
+            const pkgPath = isScoped ? `node_modules/${parts[0]}/${parts[1]}` : `node_modules/${parts[0]}`;
             const relPath = isScoped ? parts.slice(2).join('/') : parts.slice(1).join('/');
             const distCandidate = path.join(process.cwd(), pkgPath, 'dist', relPath);
             if (await existsCached(distCandidate)) {

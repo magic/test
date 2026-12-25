@@ -1,9 +1,10 @@
 import type { Test } from '#src/types.js'
 
 import { spawn } from 'node:child_process'
-import fs from '@magic/fs'
 import os from 'node:os'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { coverage } from '#lib/stats/coverage.js'
 

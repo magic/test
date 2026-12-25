@@ -1,7 +1,8 @@
 import type { Test } from '#src/types.js'
 
-import fs from '@magic/fs'
 import path from 'node:path'
+
+import fs from '@magic/fs'
 
 import { mutateManifest, type ManifestMutation } from '#lib/caches/persistentCache.js'
 import { CACHE_DIR } from '#src/constants.js'

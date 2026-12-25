@@ -1,3 +1,7 @@
+import path from 'node:path'
+
+import fs from '@magic/fs'
+
 /**
  * Exit-guard fixture: compiles a .svelte file via compileSvelteWithWrite —
  * the exact path that spawns the manifest writer worker — then exits WITHOUT
@@ -5,8 +9,6 @@
  * leak hangs this child (exit 99 via backstop); the fixed code exits 0.
  */
 import { compileSvelteWithWrite } from '../../../dist/lib/svelte/compile/compileSvelteWithWrite.js'
-import fs from '@magic/fs'
-import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..')
 const dir = path.join(repoRoot, 'node_modules/.magic-test-cache/exit-guard-fixture')

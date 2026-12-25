@@ -18,6 +18,8 @@ import { importCache, LRUCache } from '../../../caches/cache.js';
 import { existsCached } from '../../../caches/pathCache.js';
 import { getCachedCompile, readSource, recordCompile, } from '../../../caches/persistentCache.js';
 import { traceStart, traceEnd } from '../../../trace/timing.js';
+import { acquireLock } from '../acquireLock.js';
+import { adjustSourceMap } from '../adjustSourceMap.js';
 import { isAssetFile } from '../assets.js';
 import { compileBarrel } from '../compileBarrel.js';
 import { compileSvelte } from '../compileSvelte.js';
@@ -28,8 +30,6 @@ import { getSvelteExports } from '../getSvelteExports.js';
 import { getTempFilePath } from '../getTempFilePath.js';
 import { isSvelteFile } from '../isSvelteFile.js';
 import { processImportsWithEdits } from '../processImports.js';
-import { acquireLock } from '../acquireLock.js';
-import { adjustSourceMap } from '../adjustSourceMap.js';
 import { writeQueue } from '../writeQueue.js';
 import { maybeOnDemandBarrel } from './svelteOnly.js';
 // Plain (non-svelte) files resolve to a source-independent file:// URL.

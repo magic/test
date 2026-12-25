@@ -47,7 +47,8 @@ export default [
   },
   {
     fn: () => {
-      const block = extractKitBlock(`defineConfig({ kit: { mydev: 'x', dev: true, version: '1.2.3' } })`) ?? ''
+      const block =
+        extractKitBlock(`defineConfig({ kit: { mydev: 'x', dev: true, version: '1.2.3' } })`) ?? ''
       return {
         dev: scrapeKitValue(block, 'dev'),
         version: scrapeKitString(block, 'version'),

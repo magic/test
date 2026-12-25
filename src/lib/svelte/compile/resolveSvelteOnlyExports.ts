@@ -25,7 +25,7 @@ import { existsCached } from '../../caches/pathCache.js'
 import { compileSvelteWithWrite } from './compileSvelteWithWrite.js'
 import { ddl, ddlHold, ddlRelease } from './ddl.js'
 import { getTempFilePath } from './getTempFilePath.js'
-import { writeTempFile } from './tempFiles.js'
+import { handleJsWithSvelteReexports } from './resolveSvelteOnlyExports/reexport.js'
 import {
   compiling,
   compileStack,
@@ -33,7 +33,7 @@ import {
   tmpFileCache,
   waitForPendingCompile,
 } from './resolveSvelteOnlyExports/state.js'
-import { handleJsWithSvelteReexports } from './resolveSvelteOnlyExports/reexport.js'
+import { writeTempFile } from './tempFiles.js'
 
 // Re-exported for import compatibility (tsLoader, readRecursive, tests)
 export { writeTempFile } from './tempFiles.js'

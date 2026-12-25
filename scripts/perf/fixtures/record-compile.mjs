@@ -1,3 +1,7 @@
+import path from 'node:path'
+
+import fs from '@magic/fs'
+
 /**
  * Exit-guard fixture: records a compile into the persistent cache manifest
  * (the recordCompile path) then exits WITHOUT process.exit. Same hang class
@@ -8,8 +12,6 @@ import {
   readSource,
   teardownManifestWorkers,
 } from '../../../dist/lib/caches/persistentCache.js'
-import fs from '@magic/fs'
-import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..')
 const dir = path.join(repoRoot, 'node_modules/.magic-test-cache/exit-guard-record')
