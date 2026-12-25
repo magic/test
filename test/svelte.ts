@@ -136,4 +136,14 @@ export default [
     expect: true,
     info: 'ensureSvelte caches the svelte import (same module on repeat calls)',
   },
+  {
+    component: 'src/lib/svelte/testFixtures/components/Counter.svelte',
+    fn: async ({ target, unmount }) => {
+      await unmount()
+      await unmount() // one-shot: the second call is a no-op, not an error
+      return target.innerHTML
+    },
+    expect: '',
+    info: 'unmount is one-shot and safe to call twice',
+  },
 ] satisfies Test[]

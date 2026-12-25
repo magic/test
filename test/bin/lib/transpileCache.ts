@@ -17,6 +17,11 @@ import { CACHE_DIR } from '#src/constants.js'
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+// FIXED source (no timestamp/randomness): the on-disk layer persists between
+// runs, so from the second run onwards this exercises the disk-hit path
+// (the memory layer is per-process and starts empty).
+const FIXED_SOURCE = 'export const diskHitProbe: number = 7\n'
+
 const runInChild = (code: string, env: Record<string, string> = {}): Promise<string> =>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', code], {
@@ -77,6 +82,11 @@ export default [
     },
     expect: (v: { persisted: boolean }) => v.persisted,
     info: 'transpiled output is persisted under the cache dir',
+  },
+  {
+    fn: () => cachedTranspile(FIXED_SOURCE),
+    expect: (out: string) => out.includes('export const diskHitProbe') && !out.includes(': number'),
+    info: 'the fixed-key source transpiles (disk hit from the second run on)',
   },
   {
     fn: async () => {
