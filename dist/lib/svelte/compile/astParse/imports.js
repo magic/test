@@ -19,6 +19,32 @@ const getSpecifierString = (spec) => {
     }
     return '';
 };
+/**
+ * A declaration or specifier marked `type` is erased at runtime — rewriting it
+ * into a value import breaks ESM linking against modules that only provide the
+ * name as a type (e.g. `import type { Path } from '$app/types'` → the runtime
+ * shim has no `Path` export). `importKind` is optional on the specifier union
+ * (ImportNamespaceSpecifier does not declare it), hence the accessor.
+ */
+const importKindOf = (node) => node.importKind;
+/**
+ * Value specifiers of an ImportDeclaration: the whole declaration is skipped
+ * when it is `import type ...`, and type-marked specifiers are dropped from
+ * mixed imports (`import { type A, B }`). When the declaration HAD specifiers
+ * but none survived, the whole import is erased at runtime too — return null
+ * so callers skip it (an empty specifier list means side-effect import, which
+ * is a DIFFERENT thing and must not be conflated).
+ */
+const valueSpecifiers = (node) => {
+    if (importKindOf(node) === 'type') {
+        return null;
+    }
+    const specs = node.specifiers.filter(spec => importKindOf(spec) !== 'type');
+    if (node.specifiers.length > 0 && specs.length === 0) {
+        return null;
+    }
+    return specs;
+};
 const findImportExpressions = (node, code) => {
     const results = [];
     const walk = (n) => {
@@ -55,7 +81,11 @@ export const extractImports = (fileInfo) => {
     const imports = [];
     for (const node of ast.body) {
         if (node.type === 'ImportDeclaration') {
-            const specifiers = node.specifiers.map(s => getSpecifierString(s)).filter(Boolean);
+            const specs = valueSpecifiers(node);
+            if (specs === null) {
+                continue;
+            }
+            const specifiers = specs.map(s => getSpecifierString(s)).filter(Boolean);
             let type = 'static';
             if (node.specifiers.some(s => s.type === 'ImportNamespaceSpecifier')) {
                 type = 'namespace';
@@ -100,7 +130,7 @@ export const extractImportedNamesFromCode = (code, spec) => {
         for (const node of ast.body) {
             if (node.type === 'ImportDeclaration' && node.source.value === spec) {
                 for (const s of node.specifiers) {
-                    if (s.type === 'ImportSpecifier') {
+                    if (s.type === 'ImportSpecifier' && importKindOf(s) !== 'type') {
                         const imported = s.imported.type === 'Identifier' ? s.imported.name : String(s.imported.value ?? '');
                         if (imported) {
                             names.push(imported);
@@ -133,8 +163,8 @@ export const extractPureNamedImportsFromCode = (code, spec) => {
         const ast = parseAst(code);
         for (const node of ast.body) {
             if (node.type === 'ImportDeclaration' && node.source.value === spec) {
-                const specs = node.specifiers;
-                if (specs.length === 0) {
+                const specs = valueSpecifiers(node);
+                if (specs === null || specs.length === 0) {
                     return null;
                 }
                 const names = [];
@@ -167,6 +197,11 @@ export const extractImportsSync = (code) => {
         const imports = [];
         for (const node of ast.body) {
             if (node.type === 'ImportDeclaration') {
+                // Type-only imports are erased at runtime — never rewrite them.
+                const specs = valueSpecifiers(node);
+                if (specs === null) {
+                    continue;
+                }
                 // Get original text for replacement
                 const originalText = code.slice(node.start, node.end);
                 // Get source path
@@ -176,7 +211,7 @@ export const extractImportsSync = (code) => {
                 let stub = '';
                 let type = 'static';
                 const localNames = [];
-                const allSpecs = node.specifiers;
+                const allSpecs = specs;
                 if (allSpecs.length === 0) {
                     type = 'sideEffect';
                     specifiers = '';

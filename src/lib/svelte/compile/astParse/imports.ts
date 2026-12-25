@@ -4,6 +4,8 @@
  */
 
 import type {
+  ImportDeclaration,
+  ImportDeclarationSpecifier,
   ImportDefaultSpecifier,
   ImportNamespaceSpecifier,
   ImportSpecifier,
@@ -32,6 +34,35 @@ const getSpecifierString = (
     return `* as ${spec.local.name}`
   }
   return ''
+}
+
+/**
+ * A declaration or specifier marked `type` is erased at runtime — rewriting it
+ * into a value import breaks ESM linking against modules that only provide the
+ * name as a type (e.g. `import type { Path } from '$app/types'` → the runtime
+ * shim has no `Path` export). `importKind` is optional on the specifier union
+ * (ImportNamespaceSpecifier does not declare it), hence the accessor.
+ */
+const importKindOf = (node: object): string | undefined =>
+  (node as { importKind?: string }).importKind
+
+/**
+ * Value specifiers of an ImportDeclaration: the whole declaration is skipped
+ * when it is `import type ...`, and type-marked specifiers are dropped from
+ * mixed imports (`import { type A, B }`). When the declaration HAD specifiers
+ * but none survived, the whole import is erased at runtime too — return null
+ * so callers skip it (an empty specifier list means side-effect import, which
+ * is a DIFFERENT thing and must not be conflated).
+ */
+const valueSpecifiers = (node: ImportDeclaration): ImportDeclarationSpecifier[] | null => {
+  if (importKindOf(node) === 'type') {
+    return null
+  }
+  const specs = node.specifiers.filter(spec => importKindOf(spec) !== 'type')
+  if (node.specifiers.length > 0 && specs.length === 0) {
+    return null
+  }
+  return specs
 }
 
 const findImportExpressions = (
@@ -89,7 +120,11 @@ export const extractImports = (
 
   for (const node of ast.body) {
     if (node.type === 'ImportDeclaration') {
-      const specifiers = node.specifiers.map(s => getSpecifierString(s)).filter(Boolean)
+      const specs = valueSpecifiers(node)
+      if (specs === null) {
+        continue
+      }
+      const specifiers = specs.map(s => getSpecifierString(s)).filter(Boolean)
 
       let type: 'static' | 'namespace' | 'sideEffect' = 'static'
       if (node.specifiers.some(s => s.type === 'ImportNamespaceSpecifier')) {
@@ -135,7 +170,7 @@ export const extractImportedNamesFromCode = (code: string, spec: string): string
     for (const node of ast.body) {
       if (node.type === 'ImportDeclaration' && node.source.value === spec) {
         for (const s of node.specifiers) {
-          if (s.type === 'ImportSpecifier') {
+          if (s.type === 'ImportSpecifier' && importKindOf(s) !== 'type') {
             const imported =
               s.imported.type === 'Identifier' ? s.imported.name : String(s.imported.value ?? '')
             if (imported) {
@@ -167,8 +202,8 @@ export const extractPureNamedImportsFromCode = (code: string, spec: string): str
     const ast = parseAst(code)
     for (const node of ast.body) {
       if (node.type === 'ImportDeclaration' && node.source.value === spec) {
-        const specs = node.specifiers
-        if (specs.length === 0) {
+        const specs = valueSpecifiers(node)
+        if (specs === null || specs.length === 0) {
           return null
         }
         const names: string[] = []
@@ -216,6 +251,11 @@ export const extractImportsSync = (code: string): SimpleImport[] => {
 
     for (const node of ast.body) {
       if (node.type === 'ImportDeclaration') {
+        // Type-only imports are erased at runtime — never rewrite them.
+        const specs = valueSpecifiers(node)
+        if (specs === null) {
+          continue
+        }
         // Get original text for replacement
         const originalText = code.slice(node.start, node.end)
 
@@ -228,7 +268,7 @@ export const extractImportsSync = (code: string): SimpleImport[] => {
         let type: 'static' | 'namespace' | 'sideEffect' = 'static'
         const localNames: string[] = []
 
-        const allSpecs = node.specifiers
+        const allSpecs = specs
         if (allSpecs.length === 0) {
           type = 'sideEffect'
           specifiers = ''
