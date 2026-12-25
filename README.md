@@ -152,9 +152,9 @@ example output, from this repository, lots of worker tests:
 (passing test files are silent if -p is passed)
 
 ```
-### Testing package: @magic/test@0.3.71
+### Testing package: @magic/test@0.3.73
 
-Ran 3551 tests in 6.7s. Passed 3551/3551 100.00%
+Ran 3772 tests in 6.7s. Passed 3772/3772 100.00%
 ```
 
 fastest run, from a private project
