@@ -2,6 +2,15 @@ import type { Test } from '#src/types.js'
 
 import { expectedArguments } from '#lib/expectedArguments.js'
 
+// The TS loader re-emits arrow sources with parens, so paren-less shapes can't
+// be written by hand. expectedArguments only reads fn.toString(), so stubbing
+// toString pins the parser branch for a given function source without eval.
+const fnWithSource = (source: string): unknown => {
+  const fn = () => {}
+  fn.toString = () => source
+  return fn
+}
+
 export default [
   // No arguments
   {
@@ -154,15 +163,15 @@ export default [
     info: 'expectedArguments of a bound native returns []',
   },
   // The paren-less arrow shape (x => x) is unreachable from hand-written
-  // source through the TS loader (it re-emits parens), so eval pins it:
+  // source through the TS loader (it re-emits parens), so fnWithSource pins it:
   // no '(' in the source means the split('=>') branch runs.
   {
-    fn: () => expectedArguments(eval('x => x') as unknown),
+    fn: () => expectedArguments(fnWithSource('x => x')),
     expect: ['x'],
     info: 'paren-less arrow (x => x) takes the no-paren split branch',
   },
   {
-    fn: () => expectedArguments(eval('async x => x') as unknown),
+    fn: () => expectedArguments(fnWithSource('async x => x')),
     expect: ['async x'],
     info: 'async paren-less arrow keeps the async prefix in the param list (pins current output)',
   },
@@ -170,23 +179,23 @@ export default [
   // list is cut at the FIRST ')' — a param list with an inner ')' (e.g.
   // default arrows) would lose its tail; these pin the current rendering.
   {
-    fn: () => expectedArguments(eval('([_a, b]) => b') as unknown),
+    fn: () => expectedArguments(fnWithSource('([_a, b]) => b')),
     expect: ['[a', 'b]'],
     info: 'array-destructured param: [_a renders as [a, the rest keeps its bracket',
   },
   {
-    fn: () => expectedArguments(eval('({_a, b}) => b') as unknown),
+    fn: () => expectedArguments(fnWithSource('({_a, b}) => b')),
     expect: ['{a', 'b}'],
     info: 'object-destructured param: {_a renders as {a',
   },
   {
-    fn: () => expectedArguments(eval('([a, _b]) => a') as unknown),
+    fn: () => expectedArguments(fnWithSource('([a, _b]) => a')),
     expect: ['[a', '_b]'],
     info: 'stripping only applies to the bracketed first element, not later ones',
   },
   {
     // an inner ')' (a default arrow) truncates the param list — pins the cut
-    fn: () => expectedArguments(eval('([_a], c = () => 1) => c') as unknown),
+    fn: () => expectedArguments(fnWithSource('([_a], c = () => 1) => c')),
     expect: ['[a]', 'c = ('],
     info: 'the arg list is cut at the FIRST ) — an inner arrow default truncates mid-param',
   },
