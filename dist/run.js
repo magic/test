@@ -7,6 +7,7 @@ import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompile
 import { printTraceSummary, isTraceEnabled } from './lib/trace/timing.js';
 import { isolation } from './run/isolation.js';
 import { drainIsolationWorkers } from './run/lib/isolation/worker.js';
+import { printWorkerTraceSummary } from './run/lib/isolation/trace.js';
 import { runSuite } from './run/suite.js';
 /**
  * Incrementally merge one suite's raw results into the store's results map.
@@ -227,6 +228,9 @@ export const run = async (tests, options = {}) => {
     // round-trip's worker thread keeps its ref'd handle (and the process
     // alive) until it exits, and a natural CLI exit must not race that.
     await drainIsolationWorkers();
+    // Worker-execution trace (MAGIC_TEST_WORKER_TRACE=1): the summary goes
+    // out AFTER the drain so every round-trip has settled into the counters.
+    printWorkerTraceSummary();
     // The library must not terminate the process — the CLI (bin/unit.ts)
     // decides the exit code from this result.
     return { failed: !allPassed };

@@ -1,3 +1,5 @@
+// FIRST import: timestamps worker bootstrap for the trace (see workerBoot.ts).
+import './workerBoot.js';
 import { parentPort, workerData } from 'node:worker_threads';
 import is from '@magic/types';
 import { beginTimerScope } from '../lib/dom/globals.js';
@@ -6,15 +8,20 @@ import { restoreFromSnapshot } from './isolation.js';
 import { createFailResult } from './lib/index.js';
 import { runSingleTestFromFileInWorker, importFileInWorker, makeSafeClone } from './lib/index.js';
 import { prewarmWorkerModules } from './lib/prewarmWorkerModules.js';
+import { postWorkerPhases, workerTracePhase } from './lib/isolation/trace.js';
 import '../bin/lib/registerLoader.js';
 const setupSuite = async (suiteSnapshot) => {
+    const t0 = performance.now();
     if (suiteSnapshot && is.object(suiteSnapshot) && 'props' in suiteSnapshot) {
         restoreFromSnapshot(suiteSnapshot);
     }
     const tests = await importFileInWorker(workerData.testFileUrl);
+    workerTracePhase('setup', performance.now() - t0);
     let afterAllCleanup;
     if (is.objectNative(tests) && is.function(tests.beforeAll)) {
+        const t1 = performance.now();
         const result = await tests.beforeAll();
+        workerTracePhase('beforeAll', performance.now() - t1);
         if (is.function(result)) {
             afterAllCleanup = result;
         }
@@ -98,6 +105,10 @@ const postResults = (payload) => {
     if (!parentPort) {
         return;
     }
+    // Phase report FIRST (same port = FIFO): the parent correlates it with
+    // this worker and waits for the result message that follows.
+    const port = parentPort;
+    postWorkerPhases(message => port.postMessage(message));
     const list = Array.isArray(payload) ? payload : [payload];
     const hasFailure = list.some(r => !r || !r.pass);
     const output = takeCapturedOutput();
@@ -109,6 +120,11 @@ const postResults = (payload) => {
 };
 const main = async () => {
     const batchMode = workerData.batchMode === true;
+    // Bootstrap = thread start → main(): the module-graph evaluation (lib/index,
+    // registerLoader, …) plus thread startup — the part of a round-trip the
+    // in-worker phases below cannot see.
+    const bootMs = globalThis.__mtWorkerBootMs;
+    workerTracePhase('bootstrap', bootMs !== undefined ? performance.now() - bootMs : 0);
     // Worker-lifetime (suite) scope: beforeAll/afterAll timers die with the
     // worker's suite; per-test scopes (below) die per test. The worker is
     // terminated right after, so this is also the in-worker guarantee that no
@@ -131,12 +147,16 @@ const runSingleMode = async () => {
         const { tests, afterAllCleanup } = await setupSuite(suiteSnapshot);
         let result;
         const testScope = beginTimerScope();
+        const tRun = performance.now();
         try {
             result = await testScope.run(() => runWithHooks(tests, () => runSingleTestFromFileInWorker(tests, testIndex, testPkg, testParent, testName)));
         }
         finally {
             testScope.end();
+            workerTracePhase('run', performance.now() - tRun);
+            const tCleanup = performance.now();
             await cleanupSuite(tests, afterAllCleanup);
+            workerTracePhase('cleanup', performance.now() - tCleanup);
         }
         postResults(safeResult(result));
     }
@@ -151,8 +171,11 @@ const runBatchMode = async () => {
         // Move the one-time worker cost (component graph import/compile) out of
         // the first test's timeout budget: in a shared worker the first test
         // would otherwise carry it, and under load that is what flakes.
+        const tPrewarm = performance.now();
         await prewarmWorkerModules(tests);
+        workerTracePhase('prewarm', performance.now() - tPrewarm);
         const results = [];
+        const tRun = performance.now();
         try {
             for (let i = 0; i < testIndices.length; i++) {
                 const testIndex = testIndices[i];
@@ -171,7 +194,10 @@ const runBatchMode = async () => {
             }
         }
         finally {
+            workerTracePhase('run', performance.now() - tRun);
+            const tCleanup = performance.now();
             await cleanupSuite(tests, afterAllCleanup);
+            workerTracePhase('cleanup', performance.now() - tCleanup);
         }
         postResults(results);
     }

@@ -7,6 +7,7 @@
  * -------------------------------------------------------------------------- */
 import { Worker } from 'node:worker_threads';
 import { rawStdoutWrite } from '../../../lib/outputCapture.js';
+import { mergeSpawnToBoot, recordWorkerPhases, takeWorkerPhases, traceWorkerOp, traceWorkerSpawn, traceWorkerTermination, } from './trace.js';
 /**
  * Terminations in flight: a settled round-trip calls worker.terminate(), but
  * the thread keeps running (and its ref'd handle keeps the main process
@@ -16,6 +17,7 @@ import { rawStdoutWrite } from '../../../lib/outputCapture.js';
  */
 const pendingWorkerExits = new Set();
 const trackTermination = (worker) => {
+    traceWorkerTermination();
     // `const` works: the .finally closure only runs after the assignment has
     // completed, so the TDZ is never hit.
     const pending = worker
@@ -127,6 +129,18 @@ outputLabel = '') => {
             if (settled) {
                 return;
             }
+            // Phase report (posted BEFORE the result, same port = FIFO): record it
+            // against this worker for the round-trip trace, then wait for the
+            // actual result message.
+            if (result &&
+                typeof result === 'object' &&
+                '__mtWorkerPhases' in result &&
+                !('results' in result) &&
+                !('__mtCapturedOutput' in result)) {
+                const envelope = result;
+                recordWorkerPhases(worker, envelope.__mtWorkerPhases, typeof envelope.__mtBootAt === 'number' ? envelope.__mtBootAt : undefined);
+                return;
+            }
             settled = true;
             cleanup();
             trackTermination(worker);
@@ -162,6 +176,7 @@ outputLabel = '') => {
  * without the pre-beforeAll state restore rather than failing the batch.
  */
 const spawnWorker = (data) => {
+    traceWorkerSpawn();
     const url = new URL('../../worker.js', import.meta.url);
     try {
         return new Worker(url, { workerData: data });
@@ -175,9 +190,19 @@ const spawnWorker = (data) => {
     }
 };
 /**
+ * Classify a settled round-trip error for the trace: the backstop timeout
+ * is its own outcome (a worker that never posted), everything else is an
+ * error (worker death, DataCloneError, rejection).
+ */
+const classifyWorkerOpError = (error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    return message.includes('timed out') ? 'timeout' : 'error';
+};
+/**
  * Run a single test in a worker thread for true isolation.
  */
 export const executeInWorker = (options, activeWorkers) => {
+    const started = performance.now();
     const worker = spawnWorker({
         testFileUrl: options.testFileUrl,
         testIndex: options.testIndex,
@@ -186,12 +211,31 @@ export const executeInWorker = (options, activeWorkers) => {
         testName: options.testName,
         suiteSnapshot: options.suiteSnapshot,
     });
-    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs, options.testPkg);
+    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs, options.testPkg).then(result => {
+        traceWorkerOp({
+            kind: 'single',
+            ms: performance.now() - started,
+            tests: 1,
+            outcome: 'ok',
+            phases: mergeSpawnToBoot(takeWorkerPhases(worker), started),
+        });
+        return result;
+    }, error => {
+        traceWorkerOp({
+            kind: 'single',
+            ms: performance.now() - started,
+            tests: 1,
+            outcome: classifyWorkerOpError(error),
+            phases: mergeSpawnToBoot(takeWorkerPhases(worker), started),
+        });
+        throw error;
+    });
 };
 /**
  * Run multiple tests in a single worker for better performance.
  */
 export const executeBatchInWorker = (options, activeWorkers) => {
+    const started = performance.now();
     const worker = spawnWorker({
         testFileUrl: options.testFileUrl,
         testIndices: options.testIndices,
@@ -201,6 +245,24 @@ export const executeBatchInWorker = (options, activeWorkers) => {
         suiteSnapshot: options.suiteSnapshot,
         batchMode: true,
     });
-    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs, options.testPkg);
+    return createWorkerPromise(worker, r => r, activeWorkers, options.timeoutMs, options.testPkg).then(result => {
+        traceWorkerOp({
+            kind: 'batch',
+            ms: performance.now() - started,
+            tests: options.testIndices.length,
+            outcome: 'ok',
+            phases: mergeSpawnToBoot(takeWorkerPhases(worker), started),
+        });
+        return result;
+    }, error => {
+        traceWorkerOp({
+            kind: 'batch',
+            ms: performance.now() - started,
+            tests: options.testIndices.length,
+            outcome: classifyWorkerOpError(error),
+            phases: mergeSpawnToBoot(takeWorkerPhases(worker), started),
+        });
+        throw error;
+    });
 };
 //# sourceMappingURL=worker.js.map
