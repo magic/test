@@ -12,6 +12,7 @@ interface WalkableTest {
   beforeAll?: unknown
   afterAll?: unknown
   nested?: unknown
+  __isolate?: unknown
 }
 
 /**

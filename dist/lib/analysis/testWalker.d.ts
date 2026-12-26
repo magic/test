@@ -9,6 +9,7 @@ interface WalkableTest {
     beforeAll?: unknown;
     afterAll?: unknown;
     nested?: unknown;
+    __isolate?: unknown;
 }
 /**
  * Walk test structure recursively, calling visitor on each test.

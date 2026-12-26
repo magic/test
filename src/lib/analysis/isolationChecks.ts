@@ -193,7 +193,16 @@ export const analyzeTestHooks = (
   walkTests(tests, test => {
     if (
       !result.needsIsolation &&
-      (is.fn(test.before) || is.fn(test.after) || is.fn(test.beforeEach) || is.fn(test.afterEach))
+      (is.fn(test.before) ||
+        is.fn(test.after) ||
+        is.fn(test.beforeEach) ||
+        is.fn(test.afterEach) ||
+        // __isolate must count here too: testNeedsIsolation (per-test) honors
+        // it, but without this the suite-level analysis missed it and an
+        // array suite whose only isolation signal is __isolate never reached
+        // runIsolatedArray — its tests ran main-thread with snapshot/restore,
+        // racing sibling suites (freezeRaf vs requestAnimationFrame).
+        (Object.hasOwn(test, '__isolate') && test.__isolate === true))
     ) {
       result.needsIsolation = true
     }
