@@ -26,6 +26,13 @@ import { type ServedTranspilation } from './server.js';
 export declare const BROWSER_MISSING_ENV = "MAGIC_TEST_BROWSER_MISSING";
 /** Env: page timeout in ms (default 120000). */
 export declare const BROWSER_TIMEOUT_ENV = "MAGIC_TEST_BROWSER_TIMEOUT";
+/**
+ * Minimal concurrency pool: run `fn` over `items` with at most `limit` in
+ * flight; results come back in INPUT order (each worker writes its slot by
+ * index). Used to run browser files in parallel pages without unbounded
+ * renderer processes.
+ */
+export declare const runPool: <T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>) => Promise<R[]>;
 export interface BrowserRunOptions {
     /** Max ms to wait for a page to finish (default: env or 120000). */
     pageTimeout?: number;
@@ -35,6 +42,10 @@ export interface BrowserRunOptions {
     browserPath?: string;
     /** Extra Chromium flags (appended to the defaults). */
     args?: string[];
+    /** Max files in flight at once (default 8). Each page is a renderer
+     *  process; unbounded parallelism on a large browser suite would balloon
+     *  memory. Result order is preserved regardless. */
+    concurrency?: number;
 }
 export interface BrowserRunOutcome {
     /** One Suite per file (flat TestResult[] inside), for printSuite + totals. */

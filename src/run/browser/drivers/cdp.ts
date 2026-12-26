@@ -76,6 +76,34 @@ interface Pending {
 }
 
 /**
+ * Map one CDP event message onto the surfaced page-event shape, or null when
+ * the event is not one we surface. Pure — events arrive tagged with their
+ * flattened-session id and are routed to that page's listeners.
+ */
+const cdpEventToPageEvent = (msg: {
+  method?: string
+  params?: Record<string, unknown>
+}): CdpPageEvent | null => {
+  if (msg.method === 'Runtime.consoleAPICalled') {
+    const args = (msg.params?.args as Array<{ value?: unknown }>) || []
+    const text = args.map(a => String(a.value ?? '')).join(' ')
+    return { type: 'console', text }
+  }
+  if (msg.method === 'Runtime.exceptionThrown') {
+    const d = msg.params?.exceptionDetails as { text?: string; exception?: { description?: string } }
+    const text = d?.exception?.description || d?.text || 'exception'
+    return { type: 'exception', text }
+  }
+  if (msg.method === 'Log.entryAdded') {
+    const e = msg.params?.entry as { text?: string; level?: string }
+    if (e?.level === 'error') {
+      return { type: 'error', text: e.text || '' }
+    }
+  }
+  return null
+}
+
+/**
  * The REAL WebSocket constructor.
  *
  * The unit runner installs happy-dom's window over globalThis, which replaces
@@ -231,6 +259,7 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
         error?: { message: string }
         result?: unknown
         method?: string
+        sessionId?: string
         params?: Record<string, unknown>
       }
       if (msg.id !== undefined && pending.has(msg.id)) {
@@ -242,15 +271,29 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
           resolve((msg.result || {}) as Record<string, unknown>)
         }
       }
-      // Events (console/exception/log) are surfaced per-page via onEvent.
-      if (msg.method && eventBus) {
-        eventBus(msg)
+      // Events (console/exception/log) are surfaced per-page via onEvent,
+      // routed by the flattened-session id (several pages run at once).
+      if (msg.method && msg.sessionId) {
+        const pageEvent = cdpEventToPageEvent(msg)
+        if (pageEvent) {
+          const listeners = pageListeners.get(msg.sessionId)
+          if (listeners) {
+            for (const cb of listeners) {
+              cb(pageEvent)
+            }
+          }
+        }
       }
     })
   }
 
-  // A single event sink is enough for the first cut (one active page at a time).
-  let eventBus: ((msg: { method?: string; params?: Record<string, unknown> }) => void) | null = null
+  /**
+   * Per-page event listeners, keyed by flattened-session id. Multiple pages
+   * run concurrently (one browser, several targets); each page's
+   * console/exception/log events arrive tagged with its sessionId and are
+   * routed here.
+   */
+  const pageListeners = new Map<string, Array<(e: CdpPageEvent) => void>>()
 
   const newPage = async (url: string, options: NewPageOptions = {}): Promise<CdpPage> => {
     if (!ws) {
@@ -272,31 +315,8 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
     }
 
     const listeners: Array<(e: CdpPageEvent) => void> = []
-    eventBus = msg => {
-      if (msg.method === 'Runtime.consoleAPICalled') {
-        const args = (msg.params?.args as Array<{ value?: unknown }>) || []
-        const text = args.map(a => String(a.value ?? '')).join(' ')
-        for (const cb of listeners) {
-          cb({ type: 'console', text })
-        }
-      } else if (msg.method === 'Runtime.exceptionThrown') {
-        const d = msg.params?.exceptionDetails as {
-          text?: string
-          exception?: { description?: string }
-        }
-        const text = d?.exception?.description || d?.text || 'exception'
-        for (const cb of listeners) {
-          cb({ type: 'exception', text })
-        }
-      } else if (msg.method === 'Log.entryAdded') {
-        const e = msg.params?.entry as { text?: string; level?: string }
-        if (e?.level === 'error') {
-          for (const cb of listeners) {
-            cb({ type: 'error', text: e.text || '' })
-          }
-        }
-      }
-    }
+    pageListeners.set(sessionId, listeners)
+
     // Enable the domains that emit the events we surface.
     await send('Runtime.enable', {}, sessionId).catch(() => {})
     await send('Log.enable', {}, sessionId).catch(() => {})
@@ -328,6 +348,7 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
         return Array.isArray(scripts) ? (scripts as V8ScriptCoverage[]) : []
       },
       close: async () => {
+        pageListeners.delete(sessionId)
         await send('Target.closeTarget', { targetId }).catch(() => {})
       },
     }

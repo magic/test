@@ -1,6 +1,7 @@
 import {
   normalizeResults,
   runBrowserFiles,
+  runPool,
   synthesizeFailure,
   toSuite,
 } from '#src/run/browser/runner.js'
@@ -78,5 +79,31 @@ export default [
     },
     expect: true,
     info: 'synthesizeFailure: accounted-for failing result with all keys',
+  },
+  {
+    fn: async () => {
+      // runPool: input-order results, concurrency cap respected, empty input
+      const order: number[] = []
+      let inFlight = 0
+      let maxInFlight = 0
+      const items = [1, 2, 3, 4, 5, 6]
+      const out = await runPool(items, 2, async n => {
+        inFlight++
+        maxInFlight = Math.max(maxInFlight, inFlight)
+        order.push(n)
+        await new Promise(r => setTimeout(r, 10))
+        inFlight--
+        return n * 10
+      })
+      const empty = await runPool([], 4, async () => 1)
+      return (
+        out.join(',') === '10,20,30,40,50,60' &&
+        order.join(',') === '1,2,3,4,5,6' &&
+        maxInFlight <= 2 &&
+        empty.length === 0
+      )
+    },
+    expect: true,
+    info: 'runPool: ordered results, capped concurrency, empty input safe',
   },
 ]

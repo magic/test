@@ -46,6 +46,31 @@ export const BROWSER_TIMEOUT_ENV = 'MAGIC_TEST_BROWSER_TIMEOUT'
 
 const DEFAULT_PAGE_TIMEOUT = 120_000
 const POLL_INTERVAL = 100
+const DEFAULT_CONCURRENCY = 8
+
+/**
+ * Minimal concurrency pool: run `fn` over `items` with at most `limit` in
+ * flight; results come back in INPUT order (each worker writes its slot by
+ * index). Used to run browser files in parallel pages without unbounded
+ * renderer processes.
+ */
+export const runPool = async <T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> => {
+  const results: R[] = new Array(items.length)
+  let next = 0
+  const workerCount = Math.min(Math.max(1, limit), items.length)
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await fn(items[index]!, index)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
 
 export interface BrowserRunOptions {
   /** Max ms to wait for a page to finish (default: env or 120000). */
@@ -56,6 +81,10 @@ export interface BrowserRunOptions {
   browserPath?: string
   /** Extra Chromium flags (appended to the defaults). */
   args?: string[]
+  /** Max files in flight at once (default 8). Each page is a renderer
+   *  process; unbounded parallelism on a large browser suite would balloon
+   *  memory. Result order is preserved regardless. */
+  concurrency?: number
 }
 
 export interface BrowserRunOutcome {
@@ -431,22 +460,28 @@ export const runBrowserFiles = async (
   const suites: Suite[] = []
   const results: TestResult[] = []
 
-  try {
-    for (const fileKey of fileKeys) {
-      const entryAbs = path.join(process.cwd(), 'test', fileKey)
-      if (!fs.existsSync(entryAbs)) {
-        const outcome: FileOutcome = {
-          results: [synthesizeFailure(fileKey, `test file not found: ${entryAbs}`)],
-          durationMs: 0,
-        }
-        results.push(...outcome.results)
-        suites.push(toSuite(fileKey, outcome.results, outcome.durationMs))
-        continue
-      }
+  // Files run in PARALLEL (one browser, one page + server per file), capped
+  // by `concurrency`. Result/suite order is preserved (the pool writes by
+  // input index), so the merged report is deterministic.
+  const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
 
-      const outcome = await runFile(driver, fileKey, entryAbs, shared, options, pageTimeout, testTimeout)
+  const runOne = async (fileKey: string): Promise<FileOutcome> => {
+    const entryAbs = path.join(process.cwd(), 'test', fileKey)
+    if (!fs.existsSync(entryAbs)) {
+      return {
+        results: [synthesizeFailure(fileKey, `test file not found: ${entryAbs}`)],
+        durationMs: 0,
+      }
+    }
+    return runFile(driver, fileKey, entryAbs, shared, options, pageTimeout, testTimeout)
+  }
+
+  try {
+    const outcomes = await runPool(fileKeys, concurrency, runOne)
+    for (let i = 0; i < fileKeys.length; i++) {
+      const outcome = outcomes[i]!
       results.push(...outcome.results)
-      suites.push(toSuite(fileKey, outcome.results, outcome.durationMs))
+      suites.push(toSuite(fileKeys[i]!, outcome.results, outcome.durationMs))
     }
   } finally {
     await driver.close().catch(() => {})

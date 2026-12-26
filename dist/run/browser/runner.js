@@ -34,6 +34,26 @@ export const BROWSER_MISSING_ENV = 'MAGIC_TEST_BROWSER_MISSING';
 export const BROWSER_TIMEOUT_ENV = 'MAGIC_TEST_BROWSER_TIMEOUT';
 const DEFAULT_PAGE_TIMEOUT = 120_000;
 const POLL_INTERVAL = 100;
+const DEFAULT_CONCURRENCY = 8;
+/**
+ * Minimal concurrency pool: run `fn` over `items` with at most `limit` in
+ * flight; results come back in INPUT order (each worker writes its slot by
+ * index). Used to run browser files in parallel pages without unbounded
+ * renderer processes.
+ */
+export const runPool = async (items, limit, fn) => {
+    const results = new Array(items.length);
+    let next = 0;
+    const workerCount = Math.min(Math.max(1, limit), items.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+        while (next < items.length) {
+            const index = next++;
+            results[index] = await fn(items[index], index);
+        }
+    });
+    await Promise.all(workers);
+    return results;
+};
 /**
  * Resolve a module to a served `/@fs/` URL, preferring the dist build (the
  * published layout — only `dist` ships) and falling back to the TypeScript
@@ -339,21 +359,26 @@ export const runBrowserFiles = async (fileKeys, options = {}) => {
     const testTimeout = getTestTimeout(undefined);
     const suites = [];
     const results = [];
+    // Files run in PARALLEL (one browser, one page + server per file), capped
+    // by `concurrency`. Result/suite order is preserved (the pool writes by
+    // input index), so the merged report is deterministic.
+    const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
+    const runOne = async (fileKey) => {
+        const entryAbs = path.join(process.cwd(), 'test', fileKey);
+        if (!fs.existsSync(entryAbs)) {
+            return {
+                results: [synthesizeFailure(fileKey, `test file not found: ${entryAbs}`)],
+                durationMs: 0,
+            };
+        }
+        return runFile(driver, fileKey, entryAbs, shared, options, pageTimeout, testTimeout);
+    };
     try {
-        for (const fileKey of fileKeys) {
-            const entryAbs = path.join(process.cwd(), 'test', fileKey);
-            if (!fs.existsSync(entryAbs)) {
-                const outcome = {
-                    results: [synthesizeFailure(fileKey, `test file not found: ${entryAbs}`)],
-                    durationMs: 0,
-                };
-                results.push(...outcome.results);
-                suites.push(toSuite(fileKey, outcome.results, outcome.durationMs));
-                continue;
-            }
-            const outcome = await runFile(driver, fileKey, entryAbs, shared, options, pageTimeout, testTimeout);
+        const outcomes = await runPool(fileKeys, concurrency, runOne);
+        for (let i = 0; i < fileKeys.length; i++) {
+            const outcome = outcomes[i];
             results.push(...outcome.results);
-            suites.push(toSuite(fileKey, outcome.results, outcome.durationMs));
+            suites.push(toSuite(fileKeys[i], outcome.results, outcome.durationMs));
         }
     }
     finally {
