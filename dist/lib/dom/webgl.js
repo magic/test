@@ -138,6 +138,60 @@ export const createFakeWebGL2Context = (canvas) => {
         },
     });
 };
+/**
+ * Install `globalThis.ImageBitmap` as an empty class when undefined.
+ *
+ * three/webgpu references the global `ImageBitmap` class unguarded during
+ * texture upload (`texture.image instanceof ImageBitmap` in
+ * TextureNode._getFlipYUniform, reached through the WebGL fallback backend),
+ * and happy-dom does not implement it — a WebGPURenderer-on-WebGL-backend
+ * test crashes on the first render without the stub. The stub makes the
+ * instanceof check false for every real texture image
+ * (HTMLImageElement/Canvas/Video/DataTexture), which is the correct outcome
+ * for code that never uses ImageBitmap textures.
+ *
+ * Opt-in: stubbing a global constructor changes `instanceof` semantics, so
+ * it is not part of initWebGL. No-op if ImageBitmap already exists.
+ */
+export const initImageBitmap = () => {
+    const g = globalThis;
+    if (g.ImageBitmap !== undefined) {
+        return;
+    }
+    g.ImageBitmap = class ImageBitmap {
+    };
+};
+/**
+ * Install a minimal `globalThis.XRWebGLLayer` for three.js WebXR paths.
+ *
+ * The fake exposes the surface three.js reads off the XR layer: `framebuffer`
+ * (null — no real framebuffer), fixed 256×256 dimensions, `ignoreDepthValues`
+ * true, and `antialias` taken from the constructor attrs. No-op if
+ * XRWebGLLayer already exists or is already installed.
+ */
+export const initFakeXR = () => {
+    const g = globalThis;
+    if (g.XRWebGLLayer !== undefined) {
+        return;
+    }
+    class FakeXRWebGLLayer {
+        session;
+        framebuffer;
+        framebufferWidth = 256;
+        framebufferHeight = 256;
+        ignoreDepthValues = true;
+        antialias;
+        constructor(session, _gl, attrs) {
+            this.session = session;
+            this.framebuffer = null;
+            this.framebufferWidth = 256;
+            this.framebufferHeight = 256;
+            this.ignoreDepthValues = true;
+            this.antialias = !!attrs?.antialias;
+        }
+    }
+    g.XRWebGLLayer = FakeXRWebGLLayer;
+};
 let installed = false;
 /**
  * Patch HTMLCanvasElement.prototype.getContext so 'webgl2'/'webgl' return a

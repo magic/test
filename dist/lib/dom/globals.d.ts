@@ -64,3 +64,19 @@ export declare const initGlobals: () => {
     window: HappyWindow;
     document: HappyDocument;
 };
+/**
+ * Replace requestAnimationFrame/cancelAnimationFrame on globalThis and the
+ * happy-dom window with no-ops (rAF resolves to 0, callbacks never fire).
+ *
+ * Already-queued frames still fire once — setImmediate is not cancelable
+ * through the patch. Idempotent: a second call does not clobber the captured
+ * originals. Freeze is process-wide within a worker; call unfreezeRaf() when
+ * the suite that needed it is done, or rely on worker isolation.
+ */
+export declare const freezeRaf: () => void;
+/**
+ * Restore the requestAnimationFrame/cancelAnimationFrame originals captured
+ * by freezeRaf. No-op when rAF is not frozen or when freezeRaf captured
+ * nothing (never happens in practice — the guard keeps the pair symmetric).
+ */
+export declare const unfreezeRaf: () => void;

@@ -1041,4 +1041,76 @@ export const initGlobals = () => {
         document: document,
     };
 };
+/* ---------------------------------------------------------------------------
+ * rAF freeze
+ *
+ * happy-dom implements requestAnimationFrame with setImmediate, so any
+ * rAF-driven loop (render loops, three.js WebGLAnimation, app-level frame
+ * loops) keeps firing between and after tests on the main thread — crashing
+ * on half-torn-down state and burning CPU for the rest of the suite.
+ * freezeRaf() replaces rAF with a no-op so those loops die silently;
+ * unfreezeRaf() puts the real functions back (the pair matters: parallel
+ * suites in the same process may await a frame, which would deadlock
+ * against a permanent freeze).
+ *
+ * Both globalThis and the window are patched: three.js WebGLAnimation
+ * captures `self` (the happy-dom Window) as its rAF context, so patching
+ * only globalThis leaves window-bound loops alive.
+ *
+ * State lives under a Symbol.for key (same convention as the timer
+ * registry): two copies of this module can coexist in one process and must
+ * agree on whether rAF is frozen and what the originals were.
+ * ----------------------------------------------------------------------- */
+const RAF_FREEZE_KEY = Symbol.for('@magic/test.raf-freeze');
+const rafFrozen = () => globalThis[RAF_FREEZE_KEY] ??
+    undefined;
+const rafNoop = () => 0;
+const cancelNoop = () => undefined;
+/**
+ * Replace requestAnimationFrame/cancelAnimationFrame on globalThis and the
+ * happy-dom window with no-ops (rAF resolves to 0, callbacks never fire).
+ *
+ * Already-queued frames still fire once — setImmediate is not cancelable
+ * through the patch. Idempotent: a second call does not clobber the captured
+ * originals. Freeze is process-wide within a worker; call unfreezeRaf() when
+ * the suite that needed it is done, or rely on worker isolation.
+ */
+export const freezeRaf = () => {
+    if (rafFrozen()) {
+        return;
+    }
+    const { window: win } = initGlobals();
+    const g = globalThis;
+    const w = win;
+    const state = {
+        raf: g.requestAnimationFrame,
+        cancel: g.cancelAnimationFrame,
+        winRaf: w.requestAnimationFrame,
+        winCancel: w.cancelAnimationFrame,
+    };
+    globalThis[RAF_FREEZE_KEY] = state;
+    define(g, 'requestAnimationFrame', rafNoop);
+    define(g, 'cancelAnimationFrame', cancelNoop);
+    define(w, 'requestAnimationFrame', rafNoop);
+    define(w, 'cancelAnimationFrame', cancelNoop);
+};
+/**
+ * Restore the requestAnimationFrame/cancelAnimationFrame originals captured
+ * by freezeRaf. No-op when rAF is not frozen or when freezeRaf captured
+ * nothing (never happens in practice — the guard keeps the pair symmetric).
+ */
+export const unfreezeRaf = () => {
+    const state = rafFrozen();
+    if (!state) {
+        return;
+    }
+    delete globalThis[RAF_FREEZE_KEY];
+    const g = globalThis;
+    define(g, 'requestAnimationFrame', state.raf);
+    define(g, 'cancelAnimationFrame', state.cancel);
+    const { window: win } = initGlobals();
+    const w = win;
+    define(w, 'requestAnimationFrame', state.winRaf);
+    define(w, 'cancelAnimationFrame', state.winCancel);
+};
 //# sourceMappingURL=globals.js.map

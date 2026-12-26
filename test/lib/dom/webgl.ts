@@ -1,6 +1,8 @@
 import type { Test } from '#src/types.js'
 
-import { createFakeWebGL2Context, initWebGL } from '#lib/dom/webgl.js'
+import is from '@magic/types'
+
+import { createFakeWebGL2Context, initFakeXR, initImageBitmap, initWebGL } from '#lib/dom/webgl.js'
 
 const fakeCanvas = (width = 320, height = 240): HTMLCanvasElement =>
   ({ width, height }) as unknown as HTMLCanvasElement
@@ -184,5 +186,105 @@ export default [
     },
     expect: true,
     info: 'getContext("2d") still delegates to the original implementation',
+  },
+  {
+    fn: () => {
+      const g = globalThis as Record<PropertyKey, unknown>
+      const orig = g.ImageBitmap
+      try {
+        delete g.ImageBitmap
+        initImageBitmap()
+        const first = g.ImageBitmap
+        initImageBitmap() // idempotent — must not replace the installed stub
+        const IB = first as { new (): unknown }
+        const inst = new IB()
+        return [g.ImageBitmap === first, is.function(IB), inst instanceof IB]
+      } finally {
+        if (orig === undefined) {
+          delete g.ImageBitmap
+        } else {
+          g.ImageBitmap = orig
+        }
+      }
+    },
+    expect: (v: unknown[]) => v[0] === true && v[1] === true && v[2] === true,
+    info: 'initImageBitmap installs the stub class once (three/webgpu fallback path), instanceof works',
+  },
+  {
+    fn: () => {
+      // an existing ImageBitmap (real or otherwise) must never be clobbered
+      const g = globalThis as Record<PropertyKey, unknown>
+      const orig = g.ImageBitmap
+      const sentinel = class RealImageBitmap {}
+      try {
+        g.ImageBitmap = sentinel
+        initImageBitmap()
+        return g.ImageBitmap === sentinel
+      } finally {
+        if (orig === undefined) {
+          delete g.ImageBitmap
+        } else {
+          g.ImageBitmap = orig
+        }
+      }
+    },
+    expect: true,
+    info: 'initImageBitmap is a no-op when ImageBitmap already exists',
+  },
+  {
+    fn: () => {
+      const g = globalThis as Record<PropertyKey, unknown>
+      const orig = g.XRWebGLLayer
+      try {
+        delete g.XRWebGLLayer
+        initFakeXR()
+        const first = g.XRWebGLLayer as new (
+          session: unknown,
+          gl: unknown,
+          attrs: { antialias?: boolean } | null,
+        ) => Record<string, unknown>
+        initFakeXR() // idempotent
+        const layer = new first({}, null, { antialias: true })
+        const plain = new first({}, null, null)
+        return [
+          g.XRWebGLLayer === first,
+          layer.framebuffer === null,
+          layer.framebufferWidth === 256,
+          layer.framebufferHeight === 256,
+          layer.ignoreDepthValues === true,
+          layer.antialias === true,
+          plain.antialias === false,
+          layer.session !== undefined,
+        ]
+      } finally {
+        if (orig === undefined) {
+          delete g.XRWebGLLayer
+        } else {
+          g.XRWebGLLayer = orig
+        }
+      }
+    },
+    expect: (v: unknown[]) => v.every(x => x === true),
+    info: 'initFakeXR installs a minimal XRWebGLLayer (three.js WebXR paths), idempotent',
+  },
+  {
+    fn: () => {
+      const g = globalThis as Record<PropertyKey, unknown>
+      const orig = g.XRWebGLLayer
+      const sentinel = class RealXRWebGLLayer {}
+      try {
+        g.XRWebGLLayer = sentinel
+        initFakeXR()
+        return g.XRWebGLLayer === sentinel
+      } finally {
+        if (orig === undefined) {
+          delete g.XRWebGLLayer
+        } else {
+          g.XRWebGLLayer = orig
+        }
+      }
+    },
+    expect: true,
+    info: 'initFakeXR is a no-op when XRWebGLLayer already exists',
   },
 ] satisfies Test[]

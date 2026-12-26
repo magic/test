@@ -7,7 +7,7 @@ export { run } from './run.js';
 export { teardownWorkers } from './lib/teardown.js';
 export { ERRORS, createError, curry, env, http, mock, promise, suiteNeedsIsolation, vals, version, tryCatch, } from './lib/index.js';
 export { initDOM, getDocument, getWindow } from './lib/dom/index.js';
-export { createFakeWebGL2Context, initWebGL, type FakeGPUObject, FAKE_WEBGPU_FEATURES, FAKE_WEBGPU_LIMITS, createFakeGPUQueue, createFakeWebGPUDevice, createFakeWebGPUAdapter, createFakeWebGPU, createFakeGPUCanvasContext, getSharedFakeWebGPU, initWebGPU, initWorkerShim, initMaplibre, type InitMaplibreOptions, } from './lib/dom/index.js';
+export { createFakeWebGL2Context, initWebGL, initImageBitmap, initFakeXR, initFakeAudio, type FakeAudioOptions, freezeRaf, unfreezeRaf, type FakeGPUObject, FAKE_WEBGPU_FEATURES, FAKE_WEBGPU_LIMITS, createFakeGPUQueue, createFakeWebGPUDevice, createFakeWebGPUAdapter, createFakeWebGPU, createFakeGPUCanvasContext, getSharedFakeWebGPU, initWebGPU, initWorkerShim, initMaplibre, type InitMaplibreOptions, } from './lib/dom/index.js';
 export * from './types.js';
 export declare const log: import("@magic/log").Log;
 export declare const isProd: boolean;

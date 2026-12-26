@@ -30,6 +30,12 @@ export { initDOM, getDocument, getWindow } from './lib/dom/index.js'
 export {
   createFakeWebGL2Context,
   initWebGL,
+  initImageBitmap,
+  initFakeXR,
+  initFakeAudio,
+  type FakeAudioOptions,
+  freezeRaf,
+  unfreezeRaf,
   type FakeGPUObject,
   FAKE_WEBGPU_FEATURES,
   FAKE_WEBGPU_LIMITS,

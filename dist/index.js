@@ -9,7 +9,7 @@ export { teardownWorkers } from './lib/teardown.js';
 import { armDomLazy } from './lib/dom/index.js';
 export { ERRORS, createError, curry, env, http, mock, promise, suiteNeedsIsolation, vals, version, tryCatch, } from './lib/index.js';
 export { initDOM, getDocument, getWindow } from './lib/dom/index.js';
-export { createFakeWebGL2Context, initWebGL, FAKE_WEBGPU_FEATURES, FAKE_WEBGPU_LIMITS, createFakeGPUQueue, createFakeWebGPUDevice, createFakeWebGPUAdapter, createFakeWebGPU, createFakeGPUCanvasContext, getSharedFakeWebGPU, initWebGPU, initWorkerShim, initMaplibre, } from './lib/dom/index.js';
+export { createFakeWebGL2Context, initWebGL, initImageBitmap, initFakeXR, initFakeAudio, freezeRaf, unfreezeRaf, FAKE_WEBGPU_FEATURES, FAKE_WEBGPU_LIMITS, createFakeGPUQueue, createFakeWebGPUDevice, createFakeWebGPUAdapter, createFakeWebGPU, createFakeGPUCanvasContext, getSharedFakeWebGPU, initWebGPU, initWorkerShim, initMaplibre, } from './lib/dom/index.js';
 export * from './types.js';
 // Auto-arm the DOM for all tests: the happy-dom window is built eagerly on
 // import (before any test module runs — see .plans/COMPONENTS.md, P3), so
