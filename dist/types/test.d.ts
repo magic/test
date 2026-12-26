@@ -44,6 +44,12 @@ export interface Test {
      */
     __isolate?: boolean;
     /**
+     * Run this test in a real browser (Chrome/Chromium/Edge over CDP) instead of
+     * node. On a suite, applies to every test inside it. A node's own value wins;
+     * otherwise it inherits the nearest ancestor suite's value (default false).
+     */
+    browser?: boolean;
+    /**
      * The test function, a promise, or a direct value to evaluate.
      * When using component mount, fn receives { target, component, unmount, css }
      */
@@ -245,6 +251,8 @@ export interface TestObject {
     afterAll?: CleanupFunction;
     fn?: () => unknown | Promise<unknown>;
     tests?: TestCollection;
+    /** Run every test inside this suite in a real browser (see Test.browser). */
+    browser?: boolean;
     [key: string]: unknown;
 }
 /**
@@ -256,6 +264,8 @@ export interface TestCollectionObject {
     fn?: () => unknown | Promise<unknown>;
     tests?: TestCollection;
     nested?: TestCollection;
+    /** Run every test inside this suite in a real browser (see Test.browser). */
+    browser?: boolean;
     [key: string]: unknown;
 }
 export type TestCollection = Test[] | TestCollectionObject;

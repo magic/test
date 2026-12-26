@@ -1,0 +1,78 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ASSET_RE = /\.(css|scss|sass|less|styl|png|jpe?g|gif|webp|avif|bmp|tiff?|ico|svg|woff2?|ttf|eot|otf|mp[34]|wav|ogg|flac|aac|mov|mp4|webm|pdf|zip|gz|br)$/i;
+const RELATIVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs'];
+const JS_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
+const tryFile = (candidate) => {
+    try {
+        if (fs.statSync(candidate).isFile()) {
+            return candidate;
+        }
+    }
+    catch {
+        // not there — keep trying
+    }
+    return null;
+};
+/**
+ * Candidate paths for a resolved relative base. Handles the TS-ESM convention
+ * where source writes `./x.js` but the file on disk is `x.ts`.
+ */
+const relativeCandidates = (base) => {
+    const out = [base];
+    const ext = path.extname(base);
+    const stem = ext ? base.slice(0, base.length - ext.length) : base;
+    if (JS_EXTENSIONS.includes(ext)) {
+        out.push(`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`);
+    }
+    else if (!ext) {
+        for (const e of RELATIVE_EXTENSIONS) {
+            out.push(stem + e);
+        }
+    }
+    for (const e of RELATIVE_EXTENSIONS) {
+        out.push(path.join(base, `index${e}`));
+    }
+    return out;
+};
+const resolveRelative = (specifier, importerFile) => {
+    const base = path.resolve(path.dirname(importerFile), specifier);
+    for (const candidate of relativeCandidates(base)) {
+        const found = tryFile(candidate);
+        if (found) {
+            return { file: found };
+        }
+    }
+    return { error: `cannot resolve relative import "${specifier}" from ${importerFile}` };
+};
+const resolveBare = (specifier, importerFile) => {
+    try {
+        // ESM resolution honours "import" conditions that createRequire/require
+        // cannot — e.g. @magic/types exports only an "import" condition, so
+        // require.resolve throws ERR_PACKAGE_PATH_NOT_EXPORTED. Resolves relative
+        // to this module; within a single node_modules tree (the common case, and
+        // the installed case where this module lives inside the running repo's
+        // node_modules) that matches resolution from the importer.
+        return { file: fileURLToPath(import.meta.resolve(specifier)) };
+    }
+    catch {
+        return { error: `cannot resolve import "${specifier}" from ${importerFile}` };
+    }
+};
+/**
+ * Resolve one specifier relative to `importerFile`.
+ */
+export const resolveSpecifier = (specifier, importerFile) => {
+    if (specifier.startsWith('node:')) {
+        return { error: `node builtin "${specifier}" cannot run in a browser` };
+    }
+    if (ASSET_RE.test(specifier)) {
+        return { error: `"${specifier}" is a non-JS asset and cannot be imported as a module` };
+    }
+    if (specifier.startsWith('./') || specifier.startsWith('../')) {
+        return resolveRelative(specifier, importerFile);
+    }
+    return resolveBare(specifier, importerFile);
+};
+//# sourceMappingURL=resolveSpecifier.js.map

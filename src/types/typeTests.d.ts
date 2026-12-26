@@ -22,6 +22,7 @@ import type {
   EvaluateResult,
   TestObject,
   TestCollection,
+  TestCollectionObject,
   WrappedTest,
   TestItem,
 } from '../index.js'
@@ -93,6 +94,10 @@ type _f2 = Expect<
   >
 >
 
+// browser field (leaf Test + suite objects).
+type _g1 = Expect<AssertEqual<Test['browser'], boolean | undefined>>
+type _g2 = Expect<AssertEqual<TestCollectionObject['browser'], boolean | undefined>>
+
 export type _TypeTests = [
   _a1,
   _a2,
@@ -117,4 +122,6 @@ export type _TypeTests = [
   _e3,
   _f1,
   _f2,
+  _g1,
+  _g2,
 ]
