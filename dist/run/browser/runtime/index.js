@@ -45,12 +45,22 @@ import { getTestKey } from '../../../lib/getTestKey.js';
 import { evaluateTestResult } from '../../lib/evaluateTestResult.js';
 const globals = () => globalThis;
 // Minimal node-compat shim: the shared `is.deep.equal` (@magic/types) calls
-// `Buffer.isBuffer` — a ReferenceError in the browser. This makes the shared
-// helpers safe to reuse as-is; tests needing a REAL Buffer are out of scope
-// for browser mode (the shim reports "not a buffer" for everything).
+// `Buffer.isBuffer` — a ReferenceError in the browser, which would crash EVERY
+// deep-equal comparison. Defining a stub makes the shared helper safe to
+// reuse as-is.
+//
+// `isBuffer` reports any ArrayBuffer view (Buffer, Uint8Array, …) as buffer-
+// like, so `is.deep.equal` takes its real byte-comparison branch and compares
+// views correctly (different views -> false, identical -> true). A naive
+// `() => false` would instead let buffers fall through to the helper's final
+// `typeof a === typeof b` check and compare EQUAL regardless of contents — a
+// silent false-positive (and browsers use Uint8Array, not Node Buffer, so this
+// path is common, not exotic). Guarded so a real polyfill is never clobbered.
 if (globalThis.Buffer === undefined) {
     ;
-    globalThis.Buffer = { isBuffer: () => false };
+    globalThis.Buffer = {
+        isBuffer: (e) => ArrayBuffer.isView(e),
+    };
 }
 /** Keys that are suite metadata / structure, never named nested suites. */
 const META_KEYS = new Set(['beforeAll', 'afterAll', 'beforeEach', 'afterEach', 'fn', 'tests']);

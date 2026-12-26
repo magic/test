@@ -40,6 +40,23 @@ export default [
     expect: (r: unknown[]) => Array.isArray(r) && r.length === 1,
     browser: true,
   },
+  {
+    // Regression for the browser Buffer shim: is.deep.equal must be
+    // CONTENT-SENSITIVE on typed arrays (Uint8Array/Buffer). The shim's
+    // isBuffer reports ArrayBuffer views as buffer-like so the helper takes
+    // its real byte-compare branch; a naive `() => false` shim would let
+    // different views fall through to the typeof check and compare EQUAL.
+    // This test passes only when different views -> false, identical -> true.
+    name: 'browser-live: typed-array deep equal is content-sensitive',
+    fn: () => {
+      const a = new Uint8Array([1, 2])
+      const b = new Uint8Array([1, 3])
+      const c = new Uint8Array([1, 2])
+      return !is.deep.equal(a, b) && is.deep.equal(a, c)
+    },
+    expect: true,
+    browser: true,
+  },
   // node leaf in the same file: proves the partition splits one file in two
   {
     name: 'browser-live: node leaf stays on node',
