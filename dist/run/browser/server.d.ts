@@ -1,3 +1,4 @@
+import type { RawSourceMap } from '../../lib/coverage/types.js';
 /**
  * Module servers for browser mode.
  *
@@ -29,6 +30,26 @@ export interface ModuleServer {
 }
 /** Start the thin-slice module server (fixed pre-transpiled sources). */
 export declare const startModuleServer: (modules: BrowserModule[]) => Promise<ModuleServer>;
+/**
+ * One file served by {@link startFileServer}, recorded for the coverage
+ * pipeline: the browser's V8 coverage carries the SERVED url
+ * (`http://host/@fs<abs>.js`); this maps it back to the file on disk plus the
+ * source map + line structure needed to remap coverage onto the original.
+ */
+export interface ServedTranspilation {
+    /** the requested absolute path (decoded from `/@fs<...>`) */
+    requested: string;
+    /** the file on disk actually served (the .js→.ts fallback resolved) */
+    resolved: string;
+    /** inline source map (TS only), null for plain JS or a missing map */
+    map: RawSourceMap | null;
+    /** per-line lengths of the served code (V8 source-map-cache format) */
+    lineLengths: number[];
+}
+/** A running file server: plus the record of everything it served. */
+export interface FileServer extends ModuleServer {
+    served: Map<string, ServedTranspilation>;
+}
 export interface FileServerOptions {
     /** Bare / scoped / alias specifier → `/@fs/` URL (from the GraphResolver). */
     importMap: Record<string, string>;
@@ -49,7 +70,9 @@ export interface FileServerOptions {
  * Start the real-module file server.
  *
  * Serves the runner page at `/` and any `/@fs<abs>` path by reading the file
- * from disk, transpiling TypeScript to ESM on the fly, and serving it as a
- * JavaScript module.
+ * from disk, transpiling TypeScript to ESM on the fly (WITH an inline source
+ * map — the coverage pipeline remaps browser V8 ranges through it), and
+ * serving it as a JavaScript module. Every served file is recorded in
+ * `server.served`, keyed by the requested absolute path.
  */
-export declare const startFileServer: (options: FileServerOptions) => Promise<ModuleServer>;
+export declare const startFileServer: (options: FileServerOptions) => Promise<FileServer>;

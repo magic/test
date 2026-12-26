@@ -1,8 +1,13 @@
+import type {
+  SourceMapCache,
+  V8ProcessCoverage,
+  V8ScriptCoverage,
+} from '../../lib/coverage/types.js'
 import type { Suite, TestResult } from '../../types.js'
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import log from '@magic/log'
 
@@ -10,7 +15,7 @@ import { getTestTimeout } from '../lib/getTestTimeout.js'
 import { createCdpDriver, type CdpDriver, type CdpPageEvent } from './drivers/cdp.js'
 import { createDefaultDeps, resolveBrowser } from './resolveBrowser.js'
 import { buildGraph, urlFor, type BrowserGraph } from './resolver/index.js'
-import { startFileServer, type ModuleServer } from './server.js'
+import { startFileServer, type FileServer, type ServedTranspilation } from './server.js'
 
 /**
  * Browser test runner — the node-side orchestrator for `browser: true` tests.
@@ -102,6 +107,78 @@ interface FileOutcome {
   durationMs: number
 }
 
+/**
+ * Convert the page's V8 script coverage into the node NODE_V8_COVERAGE
+ * process-coverage format, so the existing pipeline (loadCoverage ->
+ * convertScript -> istanbul merge) consumes browser coverage unchanged.
+ *
+ * The mapping: a browser script url is `http://host/@fs<abs>`; the file
+ * server recorded every served file (requested path -> resolved disk file +
+ * inline source map + line lengths). Each covered script becomes a
+ * `file://<resolved>` entry (loadCoverage converts file:// urls to absolute
+ * paths), and TS files contribute a source-map-cache entry keyed by the same
+ * absolute path — convertScript then remaps the V8 ranges onto the original
+ * source exactly like it does for node coverage.
+ */
+export const buildBrowserCoverageDoc = (
+  scripts: V8ScriptCoverage[],
+  served: Map<string, ServedTranspilation>,
+  origin: string,
+): V8ProcessCoverage => {
+  const result: V8ScriptCoverage[] = []
+  const sourceMapCache: SourceMapCache = {}
+
+  for (const script of scripts) {
+    if (!script || typeof script.url !== 'string') continue
+    if (!script.url.startsWith(origin)) continue
+    const urlPath = script.url.slice(origin.length)
+    if (!urlPath.startsWith('/@fs')) continue
+
+    const requested = decodeURIComponent(urlPath.slice('/@fs'.length))
+    const entry = served.get(requested)
+    if (!entry) continue
+
+    result.push({
+      scriptId: script.scriptId,
+      url: pathToFileURL(entry.resolved).href,
+      functions: Array.isArray(script.functions) ? script.functions : [],
+    })
+
+    if (entry.map) {
+      sourceMapCache[entry.resolved] = {
+        lineLengths: entry.lineLengths,
+        data: entry.map,
+        url: null,
+      }
+    }
+  }
+
+  return { result, 'source-map-cache': sourceMapCache }
+}
+
+/**
+ * Write a browser coverage document into the NODE_V8_COVERAGE directory so
+ * the parent's report pass (after the child exits) picks it up alongside the
+ * node coverage files. No-op when coverage is not enabled.
+ */
+export const writeBrowserCoverage = (doc: V8ProcessCoverage): boolean => {
+  const dir = process.env.NODE_V8_COVERAGE
+  if (!dir || doc.result.length === 0) {
+    return false
+  }
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, `coverage-browser-${process.pid}-${Date.now()}.json`),
+      JSON.stringify(doc),
+    )
+    return true
+  } catch (e) {
+    log.warn(`[browser] coverage write failed: ${e instanceof Error ? e.message : String(e)}`)
+    return false
+  }
+}
+
 /** Run one file's page to completion; resolves (never rejects). */
 const runFile = async (
   driver: CdpDriver,
@@ -113,7 +190,8 @@ const runFile = async (
   testTimeout: number,
 ): Promise<FileOutcome> => {
   const startTime = Date.now()
-  let server: ModuleServer | null = null
+  const coverageEnabled = Boolean(process.env.NODE_V8_COVERAGE)
+  let server: FileServer | null = null
   let page: Awaited<ReturnType<CdpDriver['newPage']>> | null = null
 
   try {
@@ -128,7 +206,7 @@ const runFile = async (
       context: { pkg: fileKey, parent: fileKey, timeout: testTimeout },
     })
 
-    page = await driver.newPage(server.url)
+    page = await driver.newPage(server.url, { coverage: coverageEnabled })
 
     const events: CdpPageEvent[] = []
     page.onEvent(e => events.push(e))
@@ -148,6 +226,21 @@ const runFile = async (
       return {
         results: [synthesizeFailure(fileKey, `browser page timed out after ${pageTimeout}ms${detail}`)],
         durationMs: Date.now() - startTime,
+      }
+    }
+
+    // Coverage FIRST (before anything can navigate the page away): the V8
+    // ranges describe every script compiled since the profiler started.
+    if (coverageEnabled && server) {
+      try {
+        const scripts = await page.takeCoverage()
+        const origin = server.url.replace(/\/$/, '')
+        const doc = buildBrowserCoverageDoc(scripts, server.served, origin)
+        if (writeBrowserCoverage(doc)) {
+          log.info(`[browser] ${fileKey}: captured coverage for ${doc.result.length} script(s)`)
+        }
+      } catch (e) {
+        log.warn(`[browser] ${fileKey}: coverage capture failed: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
 

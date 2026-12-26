@@ -1,4 +1,6 @@
+import type { V8ProcessCoverage, V8ScriptCoverage } from '../../lib/coverage/types.js';
 import type { Suite, TestResult } from '../../types.js';
+import { type ServedTranspilation } from './server.js';
 /**
  * Browser test runner — the node-side orchestrator for `browser: true` tests.
  *
@@ -46,6 +48,26 @@ export interface BrowserRunOutcome {
 }
 /** Synthetic failure so the summary accounts for a file that never ran. */
 export declare const synthesizeFailure: (fileKey: string, message: string) => TestResult;
+/**
+ * Convert the page's V8 script coverage into the node NODE_V8_COVERAGE
+ * process-coverage format, so the existing pipeline (loadCoverage ->
+ * convertScript -> istanbul merge) consumes browser coverage unchanged.
+ *
+ * The mapping: a browser script url is `http://host/@fs<abs>`; the file
+ * server recorded every served file (requested path -> resolved disk file +
+ * inline source map + line lengths). Each covered script becomes a
+ * `file://<resolved>` entry (loadCoverage converts file:// urls to absolute
+ * paths), and TS files contribute a source-map-cache entry keyed by the same
+ * absolute path — convertScript then remaps the V8 ranges onto the original
+ * source exactly like it does for node coverage.
+ */
+export declare const buildBrowserCoverageDoc: (scripts: V8ScriptCoverage[], served: Map<string, ServedTranspilation>, origin: string) => V8ProcessCoverage;
+/**
+ * Write a browser coverage document into the NODE_V8_COVERAGE directory so
+ * the parent's report pass (after the child exits) picks it up alongside the
+ * node coverage files. No-op when coverage is not enabled.
+ */
+export declare const writeBrowserCoverage: (doc: V8ProcessCoverage) => boolean;
 /**
  * Normalize parsed browser results to the node TestResult shape.
  *

@@ -1,3 +1,5 @@
+import type { V8ScriptCoverage } from '../../../lib/coverage/types.js'
+
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -33,12 +35,19 @@ export interface CdpPage {
   evaluate<T>(expr: string): Promise<T>
   /** Subscribe to console / exception / log events (for failure dumps). */
   onEvent(cb: (e: CdpPageEvent) => void): void
+  /**
+   * V8 precise coverage for every script compiled in this page since
+   * navigation (only when the page was created with `coverage: true`).
+   * The shape is V8's own — the same V8ScriptCoverage the node pipeline
+   * consumes from NODE_V8_COVERAGE.
+   */
+  takeCoverage(): Promise<V8ScriptCoverage[]>
   close(): Promise<void>
 }
 
 export interface CdpDriver {
   launch(): Promise<void>
-  newPage(url: string): Promise<CdpPage>
+  newPage(url: string, options?: NewPageOptions): Promise<CdpPage>
   close(): Promise<void>
 }
 
@@ -49,6 +58,16 @@ export interface CdpDriverOptions {
   args?: string[]
   /** Launch without `--headless` (debugging). */
   headed?: boolean
+}
+
+export interface NewPageOptions {
+  /**
+   * Collect V8 precise coverage for the page. The target is created on
+   * `about:blank` and the profiler started BEFORE navigating, so every module
+   * script the page loads is compiled under the profiler (scripts compiled
+   * before `startPreciseCoverage` are not covered).
+   */
+  coverage?: boolean
 }
 
 interface Pending {
@@ -233,14 +252,24 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
   // A single event sink is enough for the first cut (one active page at a time).
   let eventBus: ((msg: { method?: string; params?: Record<string, unknown> }) => void) | null = null
 
-  const newPage = async (url: string): Promise<CdpPage> => {
+  const newPage = async (url: string, options: NewPageOptions = {}): Promise<CdpPage> => {
     if (!ws) {
       throw new Error('CdpDriver: launch() before newPage()')
     }
-    const created = await send('Target.createTarget', { url })
+    // Coverage pages: blank target first, profiler on, THEN navigate — so the
+    // profiler sees every script compilation (see NewPageOptions.coverage).
+    const created = await send('Target.createTarget', {
+      url: options.coverage ? 'about:blank' : url,
+    })
     const targetId = created.targetId as string
     const attached = await send('Target.attachToTarget', { targetId, flatten: true })
     const sessionId = attached.sessionId as string
+
+    if (options.coverage) {
+      await send('Profiler.enable', {}, sessionId)
+      await send('Profiler.startPreciseCoverage', { detailed: true }, sessionId)
+      await send('Page.navigate', { url }, sessionId)
+    }
 
     const listeners: Array<(e: CdpPageEvent) => void> = []
     eventBus = msg => {
@@ -287,6 +316,16 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
       },
       onEvent: cb => {
         listeners.push(cb)
+      },
+      takeCoverage: async (): Promise<V8ScriptCoverage[]> => {
+        if (!options.coverage) {
+          return []
+        }
+        // send() resolves with the envelope's `result`, which for this
+        // command IS `{ result: [scripts] }` — take its `.result` once.
+        const res = await send('Profiler.takePreciseCoverage', {}, sessionId)
+        const scripts = res.result
+        return Array.isArray(scripts) ? (scripts as V8ScriptCoverage[]) : []
       },
       close: async () => {
         await send('Target.closeTarget', { targetId }).catch(() => {})

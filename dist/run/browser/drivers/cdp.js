@@ -159,14 +159,23 @@ export const createCdpDriver = (options = {}) => {
     };
     // A single event sink is enough for the first cut (one active page at a time).
     let eventBus = null;
-    const newPage = async (url) => {
+    const newPage = async (url, options = {}) => {
         if (!ws) {
             throw new Error('CdpDriver: launch() before newPage()');
         }
-        const created = await send('Target.createTarget', { url });
+        // Coverage pages: blank target first, profiler on, THEN navigate — so the
+        // profiler sees every script compilation (see NewPageOptions.coverage).
+        const created = await send('Target.createTarget', {
+            url: options.coverage ? 'about:blank' : url,
+        });
         const targetId = created.targetId;
         const attached = await send('Target.attachToTarget', { targetId, flatten: true });
         const sessionId = attached.sessionId;
+        if (options.coverage) {
+            await send('Profiler.enable', {}, sessionId);
+            await send('Profiler.startPreciseCoverage', { detailed: true }, sessionId);
+            await send('Page.navigate', { url }, sessionId);
+        }
         const listeners = [];
         eventBus = msg => {
             if (msg.method === 'Runtime.consoleAPICalled') {
@@ -206,6 +215,16 @@ export const createCdpDriver = (options = {}) => {
             },
             onEvent: cb => {
                 listeners.push(cb);
+            },
+            takeCoverage: async () => {
+                if (!options.coverage) {
+                    return [];
+                }
+                // send() resolves with the envelope's `result`, which for this
+                // command IS `{ result: [scripts] }` — take its `.result` once.
+                const res = await send('Profiler.takePreciseCoverage', {}, sessionId);
+                const scripts = res.result;
+                return Array.isArray(scripts) ? scripts : [];
             },
             close: async () => {
                 await send('Target.closeTarget', { targetId }).catch(() => { });

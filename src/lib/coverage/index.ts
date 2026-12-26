@@ -249,7 +249,15 @@ export const findStaleBuildFiles = (files: Map<string, FileCoverage>): string[] 
 
   // V8 synthesises these names; they repeat by design and carry no identity.
   const isSynthetic = (name: string): boolean =>
-    name.startsWith('<') || name.includes('anonymous') || name === ''
+    name.startsWith('<') ||
+    name.includes('anonymous') ||
+    // V8 ALSO infers names for anonymous callbacks from the call site
+    // (`ws.addEventListener.once`) — the same inferred name repeats across
+    // every listener registered the same way (an `open` and an `error`
+    // handler are different functions, hits differ, positions are close).
+    // Those are not stale-build twins either.
+    name.includes('addEventListener') ||
+    name === ''
 
   for (const [filePath, fc] of files) {
     const byName = new Map<string, Array<{ line: number; hits: number }>>()

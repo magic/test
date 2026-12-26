@@ -225,7 +225,15 @@ export const buildCoverageMap = async (opts) => {
 export const findStaleBuildFiles = (files) => {
     const stale = [];
     // V8 synthesises these names; they repeat by design and carry no identity.
-    const isSynthetic = (name) => name.startsWith('<') || name.includes('anonymous') || name === '';
+    const isSynthetic = (name) => name.startsWith('<') ||
+        name.includes('anonymous') ||
+        // V8 ALSO infers names for anonymous callbacks from the call site
+        // (`ws.addEventListener.once`) — the same inferred name repeats across
+        // every listener registered the same way (an `open` and an `error`
+        // handler are different functions, hits differ, positions are close).
+        // Those are not stale-build twins either.
+        name.includes('addEventListener') ||
+        name === '';
     for (const [filePath, fc] of files) {
         const byName = new Map();
         for (const key of Object.keys(fc.f ?? {})) {

@@ -54,7 +54,24 @@ const resolveBare = (specifier, importerFile) => {
         // to this module; within a single node_modules tree (the common case, and
         // the installed case where this module lives inside the running repo's
         // node_modules) that matches resolution from the importer.
-        return { file: fileURLToPath(import.meta.resolve(specifier)) };
+        const file = fileURLToPath(import.meta.resolve(specifier));
+        if (tryFile(file)) {
+            return { file };
+        }
+        // TS-ESM convention through package "imports"/"exports" maps: the map
+        // points at `x.js`, the disk has `x.ts` (same fallback the server applies
+        // to relative specifiers — those bypass the import map entirely).
+        const ext = path.extname(file);
+        if (JS_EXTENSIONS.includes(ext)) {
+            const stem = file.slice(0, file.length - ext.length);
+            for (const candidate of [`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`]) {
+                const found = tryFile(candidate);
+                if (found) {
+                    return { file: found };
+                }
+            }
+        }
+        return { file };
     }
     catch {
         return { error: `cannot resolve import "${specifier}" from ${importerFile}` };

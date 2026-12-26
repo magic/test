@@ -1,10 +1,12 @@
 import type { AddressInfo } from 'node:net'
 
+import type { RawSourceMap } from '../../lib/coverage/types.js'
+
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 
-import { transpileWithTypescript } from '../../bin/lib/tsTranspile.js'
+import { transpileWithSourceMap } from '../../bin/lib/tsTranspile.js'
 
 /**
  * Module servers for browser mode.
@@ -83,6 +85,28 @@ export const startModuleServer = (modules: BrowserModule[]): Promise<ModuleServe
   return listen(server)
 }
 
+/**
+ * One file served by {@link startFileServer}, recorded for the coverage
+ * pipeline: the browser's V8 coverage carries the SERVED url
+ * (`http://host/@fs<abs>.js`); this maps it back to the file on disk plus the
+ * source map + line structure needed to remap coverage onto the original.
+ */
+export interface ServedTranspilation {
+  /** the requested absolute path (decoded from `/@fs<...>`) */
+  requested: string
+  /** the file on disk actually served (the .js→.ts fallback resolved) */
+  resolved: string
+  /** inline source map (TS only), null for plain JS or a missing map */
+  map: RawSourceMap | null
+  /** per-line lengths of the served code (V8 source-map-cache format) */
+  lineLengths: number[]
+}
+
+/** A running file server: plus the record of everything it served. */
+export interface FileServer extends ModuleServer {
+  served: Map<string, ServedTranspilation>
+}
+
 export interface FileServerOptions {
   /** Bare / scoped / alias specifier → `/@fs/` URL (from the GraphResolver). */
   importMap: Record<string, string>
@@ -157,10 +181,14 @@ const fileRunnerHtml = (o: FileServerOptions): string => `<!doctype html>
  * Start the real-module file server.
  *
  * Serves the runner page at `/` and any `/@fs<abs>` path by reading the file
- * from disk, transpiling TypeScript to ESM on the fly, and serving it as a
- * JavaScript module.
+ * from disk, transpiling TypeScript to ESM on the fly (WITH an inline source
+ * map — the coverage pipeline remaps browser V8 ranges through it), and
+ * serving it as a JavaScript module. Every served file is recorded in
+ * `server.served`, keyed by the requested absolute path.
  */
-export const startFileServer = (options: FileServerOptions): Promise<ModuleServer> => {
+export const startFileServer = (options: FileServerOptions): Promise<FileServer> => {
+  const served = new Map<string, ServedTranspilation>()
+
   const server = http.createServer((req, res) => {
     const [url = '/'] = (req.url || '/').split('?')
 
@@ -175,12 +203,22 @@ export const startFileServer = (options: FileServerOptions): Promise<ModuleServe
       const file = resolveServedFile(absPath)
       if (file) {
         try {
-          let code = fs.readFileSync(file, 'utf8')
+          const code = fs.readFileSync(file, 'utf8')
           if (TS_RE.test(file)) {
-            code = transpileWithTypescript(code)
+            const { outputText, map } = transpileWithSourceMap(code, file)
+            served.set(absPath, {
+              requested: absPath,
+              resolved: file,
+              map,
+              lineLengths: outputText.split('\n').map(l => l.length),
+            })
+            res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+            res.end(outputText)
+          } else {
+            served.set(absPath, { requested: absPath, resolved: file, map: null, lineLengths: [] })
+            res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+            res.end(code)
           }
-          res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
-          res.end(code)
         } catch {
           res.statusCode = 404
           res.setHeader('Content-Type', 'text/plain; charset=utf-8')
@@ -207,8 +245,15 @@ export const startFileServer = (options: FileServerOptions): Promise<ModuleServe
     res.end('not found')
   })
 
-  return listen(server)
+  return listenFileServer(server, served)
 }
+
+/** Like {@link listen}, but also exposes the served-file record. */
+const listenFileServer = (
+  server: http.Server,
+  served: Map<string, ServedTranspilation>,
+): Promise<FileServer> =>
+  listen(server).then(base => ({ ...base, served }))
 
 const listen = (server: http.Server): Promise<ModuleServer> =>
   new Promise<ModuleServer>((resolve, reject) => {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import log from '@magic/log';
 import { getTestTimeout } from '../lib/getTestTimeout.js';
 import { createCdpDriver } from './drivers/cdp.js';
@@ -64,9 +64,73 @@ export const synthesizeFailure = (fileKey, message) => ({
     pkg: fileKey,
     info: 'browser harness',
 });
+/**
+ * Convert the page's V8 script coverage into the node NODE_V8_COVERAGE
+ * process-coverage format, so the existing pipeline (loadCoverage ->
+ * convertScript -> istanbul merge) consumes browser coverage unchanged.
+ *
+ * The mapping: a browser script url is `http://host/@fs<abs>`; the file
+ * server recorded every served file (requested path -> resolved disk file +
+ * inline source map + line lengths). Each covered script becomes a
+ * `file://<resolved>` entry (loadCoverage converts file:// urls to absolute
+ * paths), and TS files contribute a source-map-cache entry keyed by the same
+ * absolute path — convertScript then remaps the V8 ranges onto the original
+ * source exactly like it does for node coverage.
+ */
+export const buildBrowserCoverageDoc = (scripts, served, origin) => {
+    const result = [];
+    const sourceMapCache = {};
+    for (const script of scripts) {
+        if (!script || typeof script.url !== 'string')
+            continue;
+        if (!script.url.startsWith(origin))
+            continue;
+        const urlPath = script.url.slice(origin.length);
+        if (!urlPath.startsWith('/@fs'))
+            continue;
+        const requested = decodeURIComponent(urlPath.slice('/@fs'.length));
+        const entry = served.get(requested);
+        if (!entry)
+            continue;
+        result.push({
+            scriptId: script.scriptId,
+            url: pathToFileURL(entry.resolved).href,
+            functions: Array.isArray(script.functions) ? script.functions : [],
+        });
+        if (entry.map) {
+            sourceMapCache[entry.resolved] = {
+                lineLengths: entry.lineLengths,
+                data: entry.map,
+                url: null,
+            };
+        }
+    }
+    return { result, 'source-map-cache': sourceMapCache };
+};
+/**
+ * Write a browser coverage document into the NODE_V8_COVERAGE directory so
+ * the parent's report pass (after the child exits) picks it up alongside the
+ * node coverage files. No-op when coverage is not enabled.
+ */
+export const writeBrowserCoverage = (doc) => {
+    const dir = process.env.NODE_V8_COVERAGE;
+    if (!dir || doc.result.length === 0) {
+        return false;
+    }
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `coverage-browser-${process.pid}-${Date.now()}.json`), JSON.stringify(doc));
+        return true;
+    }
+    catch (e) {
+        log.warn(`[browser] coverage write failed: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+    }
+};
 /** Run one file's page to completion; resolves (never rejects). */
 const runFile = async (driver, fileKey, entryAbs, shared, options, pageTimeout, testTimeout) => {
     const startTime = Date.now();
+    const coverageEnabled = Boolean(process.env.NODE_V8_COVERAGE);
     let server = null;
     let page = null;
     try {
@@ -79,7 +143,7 @@ const runFile = async (driver, fileKey, entryAbs, shared, options, pageTimeout, 
             entryUrl: urlFor(entryAbs),
             context: { pkg: fileKey, parent: fileKey, timeout: testTimeout },
         });
-        page = await driver.newPage(server.url);
+        page = await driver.newPage(server.url, { coverage: coverageEnabled });
         const events = [];
         page.onEvent(e => events.push(e));
         let done = false;
@@ -97,6 +161,21 @@ const runFile = async (driver, fileKey, entryAbs, shared, options, pageTimeout, 
                 results: [synthesizeFailure(fileKey, `browser page timed out after ${pageTimeout}ms${detail}`)],
                 durationMs: Date.now() - startTime,
             };
+        }
+        // Coverage FIRST (before anything can navigate the page away): the V8
+        // ranges describe every script compiled since the profiler started.
+        if (coverageEnabled && server) {
+            try {
+                const scripts = await page.takeCoverage();
+                const origin = server.url.replace(/\/$/, '');
+                const doc = buildBrowserCoverageDoc(scripts, server.served, origin);
+                if (writeBrowserCoverage(doc)) {
+                    log.info(`[browser] ${fileKey}: captured coverage for ${doc.result.length} script(s)`);
+                }
+            }
+            catch (e) {
+                log.warn(`[browser] ${fileKey}: coverage capture failed: ${e instanceof Error ? e.message : String(e)}`);
+            }
         }
         const pageError = await page.evaluate('globalThis.__MAGIC_TEST_ERROR__ ?? null');
         const json = await page.evaluate('globalThis.__MAGIC_TEST_RESULTS_JSON__ ?? "[]"');

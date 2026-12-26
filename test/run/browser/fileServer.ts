@@ -43,13 +43,27 @@ export default [
         const missing = await get(`${server.url}@fs${path.join(dir, 'nope.js')}`)
         const favicon = await get(`${server.url}favicon.ico`)
 
+        // TS is served WITH an inline source map (coverage remapping + real
+        // stack traces), and the served record maps the requested .js path to
+        // the resolved .ts file with the map + line lengths.
+        const servedJs = server.served.get(tsFile.replace(/\.ts$/, '.js'))
+        const servedTs = server.served.get(tsFile)
+
         return (
           jsReq.status === 200 &&
           jsReq.type.includes('text/javascript') &&
           jsReq.body.includes('export const value') &&
+          jsReq.body.includes('//# sourceMappingURL=data:application/json;base64,') &&
           tsReq.status === 200 &&
           missing.status === 404 &&
-          favicon.status === 204
+          favicon.status === 204 &&
+          servedJs !== undefined &&
+          servedJs.resolved === tsFile &&
+          servedJs.map !== null &&
+          typeof servedJs.map.mappings === 'string' &&
+          servedJs.lineLengths.length > 0 &&
+          servedTs !== undefined &&
+          servedTs.resolved === tsFile
         )
       } finally {
         await server.close()

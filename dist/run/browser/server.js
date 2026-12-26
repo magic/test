@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { transpileWithTypescript } from '../../bin/lib/tsTranspile.js';
+import { transpileWithSourceMap } from '../../bin/lib/tsTranspile.js';
 const RUNNER_HTML = `<!doctype html>
 <html>
   <head>
@@ -95,10 +95,13 @@ const fileRunnerHtml = (o) => `<!doctype html>
  * Start the real-module file server.
  *
  * Serves the runner page at `/` and any `/@fs<abs>` path by reading the file
- * from disk, transpiling TypeScript to ESM on the fly, and serving it as a
- * JavaScript module.
+ * from disk, transpiling TypeScript to ESM on the fly (WITH an inline source
+ * map — the coverage pipeline remaps browser V8 ranges through it), and
+ * serving it as a JavaScript module. Every served file is recorded in
+ * `server.served`, keyed by the requested absolute path.
  */
 export const startFileServer = (options) => {
+    const served = new Map();
     const server = http.createServer((req, res) => {
         const [url = '/'] = (req.url || '/').split('?');
         if (url === '/' || url === '/__runner.html') {
@@ -111,12 +114,23 @@ export const startFileServer = (options) => {
             const file = resolveServedFile(absPath);
             if (file) {
                 try {
-                    let code = fs.readFileSync(file, 'utf8');
+                    const code = fs.readFileSync(file, 'utf8');
                     if (TS_RE.test(file)) {
-                        code = transpileWithTypescript(code);
+                        const { outputText, map } = transpileWithSourceMap(code, file);
+                        served.set(absPath, {
+                            requested: absPath,
+                            resolved: file,
+                            map,
+                            lineLengths: outputText.split('\n').map(l => l.length),
+                        });
+                        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+                        res.end(outputText);
                     }
-                    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-                    res.end(code);
+                    else {
+                        served.set(absPath, { requested: absPath, resolved: file, map: null, lineLengths: [] });
+                        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+                        res.end(code);
+                    }
                 }
                 catch {
                     res.statusCode = 404;
@@ -141,8 +155,10 @@ export const startFileServer = (options) => {
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.end('not found');
     });
-    return listen(server);
+    return listenFileServer(server, served);
 };
+/** Like {@link listen}, but also exposes the served-file record. */
+const listenFileServer = (server, served) => listen(server).then(base => ({ ...base, served }));
 const listen = (server) => new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
