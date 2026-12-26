@@ -50,6 +50,8 @@ const res = cli({
     ['--failed-only', '--failures-only', '--failed', '--fail'],
     ['--native'],
     ['--cache'],
+    ['--browser'],
+    ['--browser-missing'],
   ],
   // env: [[['--production', '--prod', '--p', '-p'], 'NODE_ENV', 'production']],
   help: {
@@ -74,6 +76,10 @@ const res = cli({
         'silent except failing tests: no banner/progress/pass lines, tests’ own console output of passing suites is dropped (failures still print theirs) — a final summary is always printed; built for feeding test output to an LLM, pair with --error-length 0 for untruncated error strings (unit runner; ignored with --native)',
       '--native': 'use the Node.js native test runner (node --test) instead of the unit runner',
       '--cache': 'print what is in the compile cache after the run (size, entries, stamps, cap)',
+      '--browser':
+        'path to a Chrome/Chromium/Edge binary for browser: true tests (default: auto-discover; env: MAGIC_TEST_BROWSER)',
+      '--browser-missing':
+        'what to do when no browser is found for browser: true tests: fail (default) or skip',
     },
     header: `
 simple unit testing. runs all tests found in {cwd}/test/
@@ -437,6 +443,20 @@ const run = async () => {
   // the coverage-only 'test' default is already covered by SKIP_DIRS).
   if (exclude) {
     process.env.MAGIC_TEST_EXCLUDE = JSON.stringify(exclude)
+  }
+
+  // Browser-mode options (consumed by the unit runner's browser phase):
+  // --browser <path> and --browser-missing fail|skip.
+  if (res.args.browser) {
+    process.env.MAGIC_TEST_BROWSER = String((is.array(res.args.browser) ? res.args.browser : [res.args.browser])[0])
+  }
+  if (res.args.browserMissing) {
+    const mode = String((is.array(res.args.browserMissing) ? res.args.browserMissing : [res.args.browserMissing])[0])
+    if (mode !== 'fail' && mode !== 'skip') {
+      log.error(`--browser-missing expects "fail" or "skip", got: ${mode}`)
+      process.exit(1)
+    }
+    process.env.MAGIC_TEST_BROWSER_MISSING = mode
   }
 
   // Enable Node.js source map capture for coverage remapping: Node caches

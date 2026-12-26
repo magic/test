@@ -668,6 +668,27 @@ const NODE_OWNED_DOM_KEYS: ReadonlySet<string> = new Set([
 // recursing; the getters then serve values straight from the window object.
 let domBusy = false
 let lazyArmed = false
+
+/**
+ * Node-native globals stashed right before the happy-dom build replaces them.
+ *
+ * NODE_OWNED_DOM_KEYS are globals a fresh Node process provides itself
+ * (fetch, WebSocket, …). The build overwrites them with happy-dom's
+ * emulations — correct for DOM tests, wrong for framework internals that need
+ * the REAL thing (the CDP browser driver's WebSocket, for one). Each is
+ * captured once, here, so `getPristineGlobal` serves the native value
+ * regardless of import order.
+ */
+const pristineGlobals = new Map<string, unknown>()
+
+/**
+ * The Node-native global for `key`, captured before the DOM build replaced
+ * it — or `undefined` when the build never replaced it (then the current
+ * global IS the native one; callers can fall back to it).
+ */
+export const getPristineGlobal = <T = unknown>(key: string): T | undefined =>
+  pristineGlobals.get(key) as T | undefined
+
 // Writes to DOM globals that arrived before the build (e.g. a test
 // installing a mock at module top level). Applied after installDomGlobals
 // installs the window values so the user's write wins — the same semantics
@@ -810,6 +831,13 @@ const installDomGlobals = (win: HappyWindow): void => {
   // lazy flow must do the same (it also triggers the same lazy-builtin
   // materialization — same cost, deferred to build time).
   const installValue = (key: string, value: unknown): void => {
+    // Stash the Node-native value before replacing it (see pristineGlobals).
+    if (NODE_OWNED_DOM_KEYS.has(key) && !pristineGlobals.has(key)) {
+      const current = (globalThis as Record<string, unknown>)[key]
+      if (current !== undefined) {
+        pristineGlobals.set(key, current)
+      }
+    }
     Object.defineProperty(globalThis, key, {
       configurable: true,
       enumerable: true,

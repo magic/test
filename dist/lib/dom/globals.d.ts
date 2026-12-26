@@ -49,6 +49,12 @@ export declare const trackedDomTimerCount: () => number;
  */
 export declare const probeDomTimerHealth: (budgetMs?: number) => Promise<'ok' | 'starved' | 'no-dom'>;
 /**
+ * The Node-native global for `key`, captured before the DOM build replaced
+ * it — or `undefined` when the build never replaced it (then the current
+ * global IS the native one; callers can fall back to it).
+ */
+export declare const getPristineGlobal: <T = unknown>(key: string) => T | undefined;
+/**
  * Set up the DOM globals for this process (see file header): EAGER build by
  * default (the happy-dom window exists before any test module is imported —
  * no File/Blob brand race), tracked timer wrappers + lazy getters when

@@ -1,7 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+
+import { getPristineGlobal } from '../../../lib/dom/globals.js'
 
 /**
  * CDP driver — the only driver (Chrome/Chromium/Edge all speak CDP).
@@ -53,6 +56,66 @@ interface Pending {
   reject: (e: Error) => void
 }
 
+/**
+ * The REAL WebSocket constructor.
+ *
+ * The unit runner installs happy-dom's window over globalThis, which replaces
+ * WebSocket (and fetch) with emulations that cannot talk to a real CDP
+ * endpoint. globals.ts stashes the Node-native value before replacing it —
+ * prefer that; fall back to the current global when no DOM build happened.
+ */
+const realWebSocket = (): typeof WebSocket =>
+  getPristineGlobal<typeof WebSocket>('WebSocket') ?? WebSocket
+
+/**
+ * Node-native globals the CDP transport needs, swapped in for the driver's
+ * lifetime (install on launch, restore on close).
+ *
+ * Why a swap instead of just using the pristine WebSocket:
+ *  - undici's WebSocket dispatches events through the GLOBAL `queueMicrotask`
+ *    (happy-dom's queue never drains -> 'open'/'message' never fire) and
+ *    constructs events with the GLOBAL `Event` (happy-dom's Event fails
+ *    Node's internal brand check -> dispatch throws).
+ *  - The swap window is exactly the browser phase: run() finishes all node
+ *    suites BEFORE launching the browser, and worker threads have their own
+ *    globals, so no node test observes the swapped values. close() restores.
+ *
+ * One driver per run is the design (a single browser serves all files);
+ * the guard makes a second install a no-op rather than corrupting the save.
+ */
+const PRISTINE_GLOBAL_KEYS = ['WebSocket', 'Event', 'queueMicrotask'] as const
+let savedGlobals: Array<[string, unknown]> | null = null
+
+const installPristineGlobals = (): void => {
+  if (savedGlobals) {
+    return
+  }
+  savedGlobals = []
+  for (const key of PRISTINE_GLOBAL_KEYS) {
+    const pristine = getPristineGlobal(key)
+    if (pristine === undefined) {
+      continue
+    }
+    const target = globalThis as Record<string, unknown>
+    if (target[key] === pristine) {
+      continue
+    }
+    savedGlobals.push([key, target[key]])
+    target[key] = pristine
+  }
+}
+
+const restoreGlobals = (): void => {
+  if (!savedGlobals) {
+    return
+  }
+  const target = globalThis as Record<string, unknown>
+  for (const [key, value] of savedGlobals) {
+    target[key] = value
+  }
+  savedGlobals = null
+}
+
 const DEFAULT_FLAGS = ['--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage']
 
 /** Launch a headless Chromium-family browser and expose CDP pages. */
@@ -65,7 +128,7 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
 
   const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) =>
     new Promise<Record<string, unknown>>((resolve, reject) => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (!ws || ws.readyState !== 1 /* OPEN */) {
         reject(new Error('CDP websocket is not open'))
         return
       }
@@ -78,6 +141,7 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
     if (!options.executable) {
       throw new Error('CdpDriver: an executable path is required (resolveBrowser first)')
     }
+    installPristineGlobals()
     const args = [
       '--remote-debugging-port=0',
       ...(options.headed ? [] : ['--headless=new']),
@@ -105,15 +169,41 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
       throw new Error(`CdpDriver: browser did not open a debugging port (${options.executable})`)
     }
 
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`)
-    const { webSocketDebuggerUrl } = (await res.json()) as { webSocketDebuggerUrl: string }
+    // NOTE: deliberately NOT global fetch — the unit runner installs
+    // happy-dom's window.fetch onto globalThis (same-origin enforced), which
+    // blocks this loopback request. node:http is immune to that shim.
+    const version = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      http
+        .get(`http://127.0.0.1:${port}/json/version`, res => {
+          const chunks: Buffer[] = []
+          res.on('data', c => chunks.push(c))
+          res.on('end', () => {
+            try {
+              resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+            } catch (e) {
+              reject(e)
+            }
+          })
+        })
+        .on('error', reject)
+    })
+    const { webSocketDebuggerUrl } = version as { webSocketDebuggerUrl: string }
 
-    ws = new WebSocket(webSocketDebuggerUrl)
+    const WS = realWebSocket()
+    ws = new WS(webSocketDebuggerUrl)
     await new Promise<void>((resolve, reject) => {
-      ws!.addEventListener('open', () => resolve(), { once: true })
-      ws!.addEventListener('error', () => reject(new Error('CdpDriver: websocket failed')), {
-        once: true,
-      })
+      const fail = setTimeout(
+        () => reject(new Error('CdpDriver: websocket connect timed out')),
+        10_000,
+      )
+      ws!.addEventListener('open', () => {
+        clearTimeout(fail)
+        resolve()
+      }, { once: true })
+      ws!.addEventListener('error', () => {
+        clearTimeout(fail)
+        reject(new Error('CdpDriver: websocket failed'))
+      }, { once: true })
     })
 
     ws.addEventListener('message', (ev: MessageEvent) => {
@@ -211,10 +301,17 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
       // already closed
     }
     ws = null
+    restoreGlobals()
     if (proc && proc.exitCode === null) {
       proc.kill()
     }
-    fs.rmSync(tmpDir, { recursive: true, force: true })
+    // Best effort: the browser may still be flushing its profile dir, which
+    // makes a synchronous rm race (ENOTEMPTY) — cleanup must never throw.
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+    } catch {
+      // leftover temp dir — harmless
+    }
   }
 
   return { launch, newPage, close }

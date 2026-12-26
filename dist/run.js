@@ -5,6 +5,8 @@ import { BEFORE_ALL_KEYS, AFTER_ALL_KEYS } from './lib/hookFiles.js';
 import { stats, createStore, ERRORS, Store } from './lib/index.js';
 import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompiles.js';
 import { printTraceSummary, isTraceEnabled } from './lib/trace/timing.js';
+import { partitionCollection } from './run/browser/partition.js';
+import { runBrowserFiles } from './run/browser/runner.js';
 import { isolation } from './run/isolation.js';
 import { printWorkerTraceSummary } from './run/lib/isolation/trace.js';
 import { drainIsolationWorkers } from './run/lib/isolation/worker.js';
@@ -158,12 +160,42 @@ export const run = async (tests, options = {}) => {
     // After removing hook files, all remaining entries should be processed as test suites.
     // convertSuite will handle arrays, functions, and objects (including plain test objects).
     const testEntries = Object.entries(testsObj);
+    // Browser/node split (opt-in per test/suite via `browser: true`).
+    //
+    // CONTAINMENT: an entry without a single browser leaf goes through the exact
+    // current path with the ORIGINAL collection value — the partition output is
+    // only used when the entry actually has browser leaves, so a suite with no
+    // `browser: true` anywhere behaves bit-identically to before this feature.
+    // Browser leaves are removed from the collection handed to runSuite, so they
+    // can never reach the node worker/isolation dispatch either.
+    const browserKeys = [];
+    const runEntries = [];
+    for (const [name, testsValue] of testEntries) {
+        let partition;
+        try {
+            partition = partitionCollection(testsValue);
+        }
+        catch {
+            partition = undefined;
+        }
+        if (!partition || !partition.hasBrowser) {
+            runEntries.push([name, testsValue]);
+            continue;
+        }
+        browserKeys.push(name);
+        const nodeTests = partition.nodeTests;
+        // An all-browser suite leaves nothing for node — skip runSuite entirely
+        // (an empty collection would raise E_EMPTY_SUITE).
+        if (!(is.array(nodeTests) && nodeTests.length === 0)) {
+            runEntries.push([name, nodeTests]);
+        }
+    }
     // Pre-compile Svelte components referenced by the tests so the one-time
     // compile cost (including the full dependency graph) is paid here, outside
     // any per-test timeout. No-op when no components are referenced.
     await warmComponentCompiles(testsObj);
     // Run suites and print each as it completes (output as soon as a suite finishes)
-    const suites = await Promise.all(testEntries.map(async ([name, testsValue]) => {
+    const suites = await Promise.all(runEntries.map(async ([name, testsValue]) => {
         if (aborted) {
             return;
         }
@@ -192,6 +224,26 @@ export const run = async (tests, options = {}) => {
         log.warn('Test run was aborted');
         return;
     }
+    // Browser phase: run every file with `browser: true` leaves in a real
+    // (headless Chromium-family) browser, then merge its results into the same
+    // store/summary as the node results. Runs AFTER the node suites so output
+    // order stays deterministic (node first, browser second).
+    let browserFailed = false;
+    if (browserKeys.length > 0) {
+        const outcome = await runBrowserFiles(browserKeys);
+        if (outcome.error) {
+            log.error(ERRORS.E_BROWSER, outcome.error);
+            browserFailed = true;
+        }
+        if (!outcome.skipped) {
+            mergeResults(outcome.results, store);
+            const results = store.get('results') || {};
+            for (const suite of outcome.suites) {
+                stats.printSuite(suite, results);
+            }
+            validSuites.push(...outcome.suites);
+        }
+    }
     // Run all afterAll files
     for (const afterAll of afterAllFns) {
         await afterAll();
@@ -201,8 +253,8 @@ export const run = async (tests, options = {}) => {
         await cleanup();
     }
     // Persistent cache saves on each write, no need for explicit save here
-    // Compute overall pass/fail from suites
-    const allPassed = validSuites.every(s => s && s.fail === 0);
+    // Compute overall pass/fail from suites (browser failures fold in here)
+    const allPassed = validSuites.every(s => s && s.fail === 0) && !browserFailed;
     // Print final overall summary
     const totalAll = validSuites.reduce((sum, s) => sum + (s?.all || 0), 0);
     const totalPass = validSuites.reduce((sum, s) => sum + (s?.pass || 0), 0);

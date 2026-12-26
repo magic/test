@@ -720,6 +720,7 @@ const spec = {
     {
       E_EMPTY_SUITE: 'str',
       E_RUN_SUITE_UNKNOWN: 'str',
+      E_BROWSER: 'str',
       E_TEST_NO_FN: 'str',
       E_TEST_EXPECT: 'str',
       E_TEST_BEFORE: 'str',

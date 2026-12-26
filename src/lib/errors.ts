@@ -3,6 +3,7 @@ import type { CustomError } from '@magic/error'
 export const ERRORS: Record<string, string> = {
   E_EMPTY_SUITE: 'E_EMPTY_SUITE',
   E_RUN_SUITE_UNKNOWN: 'E_RUN_SUITE_UNKNOWN',
+  E_BROWSER: 'E_BROWSER',
   E_TEST_NO_FN: 'E_TEST_NO_FN',
   E_TEST_EXPECT: 'E_TEST_EXPECT',
   E_TEST_BEFORE: 'E_TEST_BEFORE',

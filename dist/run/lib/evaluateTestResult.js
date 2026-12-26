@@ -1,5 +1,7 @@
 import is from '@magic/types';
-import { cleanFunctionString } from '../../lib/index.js';
+// Direct import (not via lib/index.js): this module is served to the browser
+// by the browser runtime, and the barrel pulls in node-only modules.
+import { cleanFunctionString } from '../../lib/cleanFunctionString.js';
 /**
  * Evaluate test result against expected value
  */

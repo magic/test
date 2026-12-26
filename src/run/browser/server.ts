@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net'
 
 import fs from 'node:fs'
 import http from 'node:http'
+import path from 'node:path'
 
 import { transpileWithTypescript } from '../../bin/lib/tsTranspile.js'
 
@@ -91,9 +92,49 @@ export interface FileServerOptions {
   filterUrl: string
   /** `/@fs/` URL of the entry test module. */
   entryUrl: string
+  /**
+   * Context handed to `runPage` (pkg/parent/timeout): the runner mirrors the
+   * node runner's suite naming, which the browser cannot derive from the
+   * collection alone (the file key lives on the node side).
+   */
+  context?: Record<string, unknown>
 }
 
 const TS_RE = /\.(ts|tsx|mts|cts)$/
+
+const JS_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs']
+
+/**
+ * Resolve a served `/@fs` path to a readable file.
+ *
+ * Handles the TS-ESM convention: source writes `./x.js` but the file on disk
+ * is `x.ts` (the GraphResolver already applies the same fallback when it
+ * walks the graph — relative specifiers bypass the import map and resolve
+ * natively in the browser, so the server must apply it too).
+ */
+const resolveServedFile = (absPath: string): string | null => {
+  try {
+    if (fs.statSync(absPath).isFile()) {
+      return absPath
+    }
+  } catch {
+    // not there — try the TS source variants
+  }
+  const ext = path.extname(absPath)
+  if (JS_EXTENSIONS.includes(ext)) {
+    const stem = absPath.slice(0, absPath.length - ext.length)
+    for (const candidate of [`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.cts`]) {
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          return candidate
+        }
+      } catch {
+        // keep trying
+      }
+    }
+  }
+  return null
+}
 
 const fileRunnerHtml = (o: FileServerOptions): string => `<!doctype html>
 <html>
@@ -106,7 +147,7 @@ const fileRunnerHtml = (o: FileServerOptions): string => `<!doctype html>
       import { runPage } from '${o.runtimeUrl}'
       import testCollection from '${o.entryUrl}'
       import { browserOnly } from '${o.filterUrl}'
-      runPage(browserOnly(testCollection))
+      runPage(browserOnly(testCollection), ${JSON.stringify(o.context ?? {})})
     </script>
   </body>
 </html>
@@ -131,18 +172,33 @@ export const startFileServer = (options: FileServerOptions): Promise<ModuleServe
 
     if (url.startsWith('/@fs/')) {
       const absPath = decodeURIComponent(url.slice('/@fs'.length))
-      try {
-        let code = fs.readFileSync(absPath, 'utf8')
-        if (TS_RE.test(absPath)) {
-          code = transpileWithTypescript(code)
+      const file = resolveServedFile(absPath)
+      if (file) {
+        try {
+          let code = fs.readFileSync(file, 'utf8')
+          if (TS_RE.test(file)) {
+            code = transpileWithTypescript(code)
+          }
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+          res.end(code)
+        } catch {
+          res.statusCode = 404
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+          res.end('not found')
         }
-        res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
-        res.end(code)
-      } catch {
-        res.statusCode = 404
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8')
-        res.end('not found')
+        return
       }
+      res.statusCode = 404
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+      res.end('not found')
+      return
+    }
+
+    // The headless browser fetches /favicon.ico unprompted; answer 204 so the
+    // run output stays free of benign 404 lines.
+    if (url === '/favicon.ico') {
+      res.statusCode = 204
+      res.end()
       return
     }
 

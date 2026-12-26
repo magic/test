@@ -38,6 +38,12 @@ export interface FileServerOptions {
     filterUrl: string;
     /** `/@fs/` URL of the entry test module. */
     entryUrl: string;
+    /**
+     * Context handed to `runPage` (pkg/parent/timeout): the runner mirrors the
+     * node runner's suite naming, which the browser cannot derive from the
+     * collection alone (the file key lives on the node side).
+     */
+    context?: Record<string, unknown>;
 }
 /**
  * Start the real-module file server.
