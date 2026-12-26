@@ -1358,6 +1358,8 @@ initMaplibre({
 ```
 
 - `initWebGL()` - patches `canvas.getContext('webgl2' | 'webgl')` to return a fake context: satisfies maplibre's capability probes, every other GL call is a no-op (Proxy). `createFakeWebGL2Context(canvas)` exposes the factory directly.
+- `initImageBitmap()` - installs a `globalThis.ImageBitmap` stub when undefined. three/webgpu references the class unguarded during texture upload (`TextureNode._getFlipYUniform` instanceof check); needed for WebGPURenderer-on-WebGL-backend tests. Opt-in: stubbing a global constructor changes `instanceof` semantics, so it is not part of `initWebGL`.
+- `initFakeXR()` - installs a minimal `globalThis.XRWebGLLayer` (null framebuffer, 256×256, `ignoreDepthValues`) for three.js WebXR paths. Opt-in.
 - `initWorkerShim(workerBundlePath)` - installs a `globalThis.Worker` backed by `node:worker_threads`; every `new Worker(url)` runs `workerBundlePath` inside an emulated Web Worker scope (the worker entry is generated once per bundle in `os.tmpdir()`). No-op when a `Worker` global already exists.
 - `initMaplibre({ workerBundle })` - both of the above in one call; `workerBundle` is the absolute path to the project's maplibre-gl worker bundle, e.g. `require.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs')`.
 - `teardownWorkers()` - terminates every helper worker thread the test machinery spawned (dts type-check, loader bridge, manifest writer, DOM shim workers). The `t` CLI calls it automatically once the run is over. If you drive `run()` programmatically, call it before deciding to exit: a worker's message channel keeps the event loop ref'd even after `worker.unref()` (Node cannot unref the implicit IPC port), so the process would otherwise linger for seconds after your last test.
@@ -1365,6 +1367,14 @@ initMaplibre({
 **WebGPU:**
 
 `initWebGPU()` patches `navigator.gpu` and `canvas.getContext('webgpu')` with a fake WebGPU API (adapter/device/queue, buffers, textures, encoders — every unimplemented call is a no-op), so renderers like three.js' WebGPURenderer construct and run their draw paths in the test DOM. rendering produces no pixels; the fake exists for exercising construction and pipeline-creation code. `createFakeWebGPUAdapter/Device/Queue`, `createFakeGPUCanvasContext` and `getSharedFakeWebGPU` expose the pieces directly.
+
+**Web Audio:**
+
+`initFakeAudio({ timeDomainFill?, frequencyFill? })` installs a fake `AudioContext` on `window.AudioContext`, `window.webkitAudioContext` and `globalThis.AudioContext` (happy-dom ships no Web Audio): gain/analyser/buffer-source/compressor/panner/media-source node construction, `decodeAudioData`, `suspend`/`resume`/`close`. The analyser feeds stable byte values so audio-reactive code can be asserted on — fills default to 128 and a second call with new opts retunes them without reinstalling (128 is "silence" for time-domain data but "mid-loud" for frequency data). Opt-in: never installed automatically.
+
+**Frame loops:**
+
+happy-dom implements `requestAnimationFrame` with `setImmediate`, so any rAF-driven loop (render loops, three.js `WebGLAnimation`, app-level frame loops) keeps firing between and after tests. `freezeRaf()` replaces `requestAnimationFrame`/`cancelAnimationFrame` with no-ops on both `globalThis` and the window (three.js captures `self` as its rAF context); already-queued frames still fire once. `unfreezeRaf()` restores the originals — use the pair: a permanent freeze deadlocks sibling suites that await a frame.
 
 ###### <a name="lib-svelte"></a>Svelte Testing
 

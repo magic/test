@@ -753,6 +753,12 @@ initMaplibre({
       'initWebGL() - patches canvas.getContext("webgl2" | "webgl") to return a fake context: satisfies maplibre’s capability probes, every other GL call is a no-op (Proxy). createFakeWebGL2Context(canvas) exposes the factory directly.',
     ),
     li(
+      'initImageBitmap() - installs a globalThis.ImageBitmap stub when undefined. three/webgpu references the class unguarded during texture upload (TextureNode._getFlipYUniform instanceof check); needed for WebGPURenderer-on-WebGL-backend tests. Opt-in: stubbing a global constructor changes instanceof semantics, so it is not part of initWebGL.',
+    ),
+    li(
+      'initFakeXR() - installs a minimal globalThis.XRWebGLLayer (null framebuffer, 256×256, ignoreDepthValues) for three.js WebXR paths. Opt-in.',
+    ),
+    li(
       'initWorkerShim(workerBundlePath) - installs a globalThis.Worker backed by node:worker_threads; every new Worker(url) runs workerBundlePath inside an emulated Web Worker scope (the worker entry is generated once per bundle in os.tmpdir()). No-op when a Worker global already exists.',
     ),
     li(
@@ -768,5 +774,26 @@ initMaplibre({
     ' like three.js’ WebGPURenderer construct and run their draw paths in the test DOM.',
     ' Rendering produces no pixels; the fake exists for exercising construction and pipeline-creation code.',
     ' createFakeWebGPUAdapter/Device/Queue, createFakeGPUCanvasContext and getSharedFakeWebGPU expose the pieces directly.',
+  ]),
+
+  h3({}, 'Web Audio'),
+
+  p([
+    'initFakeAudio({ timeDomainFill?, frequencyFill? }) installs a fake AudioContext on window.AudioContext,',
+    ' window.webkitAudioContext and globalThis.AudioContext (happy-dom ships no Web Audio): gain/analyser/',
+    ' buffer-source/compressor/panner/media-source node construction, decodeAudioData, suspend/resume/close.',
+    ' The analyser feeds stable byte values so audio-reactive code can be asserted on — fills default to 128',
+    ' and a second call with new opts retunes them without reinstalling (128 is “silence” for time-domain',
+    ' data but “mid-loud” for frequency data). Opt-in: never installed automatically.',
+  ]),
+
+  h3({}, 'Frame loops'),
+
+  p([
+    'happy-dom implements requestAnimationFrame with setImmediate, so any rAF-driven loop (render loops,',
+    ' three.js WebGLAnimation, app-level frame loops) keeps firing between and after tests. freezeRaf()',
+    ' replaces requestAnimationFrame/cancelAnimationFrame with no-ops on both globalThis and the window',
+    ' (three.js captures self as its rAF context); already-queued frames still fire once. unfreezeRaf()',
+    ' restores the originals — use the pair: a permanent freeze deadlocks sibling suites that await a frame.',
   ]),
 ]
