@@ -14,8 +14,9 @@
  * Fails loudly on any unresolvable specifier (node: builtin, asset, or a
  * package Node cannot resolve) — never a silent browser 404.
  *
- * Thin-slice scope: static import/export declarations. Dynamic `import()`
- * expressions are not yet walked.
+ * Walks static import/export declarations AND dynamic `import()` expressions
+ * (ImportExpression nodes, at any nesting depth). Template-literal dynamic
+ * imports (`` import(`./x.js`) ``) are not statically resolvable and skipped.
  */
 export interface BrowserGraph {
     /** Bare / scoped / alias specifier → served `/@fs/` URL. */
@@ -24,10 +25,14 @@ export interface BrowserGraph {
 /** Path-preserving served URL for an absolute file path. */
 export declare const urlFor: (absPath: string) => string;
 /**
- * Extract module specifiers (import / export sources) from source code.
+ * Extract module specifiers (static import/export sources + dynamic
+ * `import()` arguments) from source code.
  *
- * Uses the framework's oxc-backed {@link parseAst}. Reads each top-level
- * declaration's `source.value`; works for both TS and JS.
+ * Uses the framework's oxc-backed {@link parseAst}. A generic recursive walk
+ * collects every module-source node (dynamic imports can sit at any depth —
+ * inside functions, conditionals, …); only string literals count, so
+ * template-literal dynamic imports are skipped (not statically resolvable).
+ * Works for both TS and JS.
  */
 export declare const getImportSpecifiers: (code: string, filename: string) => string[];
 /**

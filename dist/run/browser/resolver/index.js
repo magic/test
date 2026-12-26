@@ -3,21 +3,50 @@ import { parseAst } from '../../../lib/analysis/parseAst.js';
 import { resolveSpecifier } from './resolveSpecifier.js';
 /** Path-preserving served URL for an absolute file path. */
 export const urlFor = (absPath) => `/@fs${absPath}`;
+/** AST node types whose `source` is a module specifier. */
+const MODULE_SOURCE_TYPES = new Set([
+    'ImportDeclaration',
+    'ExportNamedDeclaration',
+    'ExportAllDeclaration',
+    'ImportExpression',
+]);
 /**
- * Extract module specifiers (import / export sources) from source code.
+ * Extract module specifiers (static import/export sources + dynamic
+ * `import()` arguments) from source code.
  *
- * Uses the framework's oxc-backed {@link parseAst}. Reads each top-level
- * declaration's `source.value`; works for both TS and JS.
+ * Uses the framework's oxc-backed {@link parseAst}. A generic recursive walk
+ * collects every module-source node (dynamic imports can sit at any depth —
+ * inside functions, conditionals, …); only string literals count, so
+ * template-literal dynamic imports are skipped (not statically resolvable).
+ * Works for both TS and JS.
  */
 export const getImportSpecifiers = (code, filename) => {
     const ast = parseAst(code, filename);
     const sources = [];
-    for (const node of ast.body) {
-        const value = node.source?.value;
-        if (typeof value === 'string') {
-            sources.push(value);
+    const walk = (node) => {
+        if (Array.isArray(node)) {
+            for (const item of node) {
+                walk(item);
+            }
+            return;
         }
-    }
+        if (!node || typeof node !== 'object') {
+            return;
+        }
+        const obj = node;
+        if (typeof obj.type === 'string' &&
+            MODULE_SOURCE_TYPES.has(obj.type) &&
+            obj.source &&
+            typeof obj.source === 'object' &&
+            obj.source.type === 'Literal' &&
+            typeof obj.source.value === 'string') {
+            sources.push(obj.source.value);
+        }
+        for (const value of Object.values(obj)) {
+            walk(value);
+        }
+    };
+    walk(ast);
     return sources;
 };
 /**

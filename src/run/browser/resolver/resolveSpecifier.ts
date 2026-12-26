@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /**
  * Specifier resolution for the browser module graph.
@@ -77,11 +77,16 @@ const resolveBare = (specifier: string, importerFile: string): ResolveResult => 
   try {
     // ESM resolution honours "import" conditions that createRequire/require
     // cannot — e.g. @magic/types exports only an "import" condition, so
-    // require.resolve throws ERR_PACKAGE_PATH_NOT_EXPORTED. Resolves relative
-    // to this module; within a single node_modules tree (the common case, and
-    // the installed case where this module lives inside the running repo's
-    // node_modules) that matches resolution from the importer.
-    const file = fileURLToPath(import.meta.resolve(specifier))
+    // require.resolve throws ERR_PACKAGE_PATH_NOT_EXPORTED.
+    //
+    // Resolved with the IMPORTER as parent: bare specifiers then walk
+    // node_modules from the importer's location, and `#` aliases resolve
+    // against the importer's package "imports" field — not this package's.
+    // The zero-arg form resolves relative to THIS module, which misresolves
+    // a consumer's own `#imports` aliases (they would be looked up in
+    // @magic/test's package.json).
+    const parent = pathToFileURL(importerFile).href
+    const file = fileURLToPath(import.meta.resolve(specifier, parent))
     if (tryFile(file)) {
       return { file }
     }

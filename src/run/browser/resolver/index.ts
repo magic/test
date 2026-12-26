@@ -19,8 +19,9 @@ import { resolveSpecifier } from './resolveSpecifier.js'
  * Fails loudly on any unresolvable specifier (node: builtin, asset, or a
  * package Node cannot resolve) — never a silent browser 404.
  *
- * Thin-slice scope: static import/export declarations. Dynamic `import()`
- * expressions are not yet walked.
+ * Walks static import/export declarations AND dynamic `import()` expressions
+ * (ImportExpression nodes, at any nesting depth). Template-literal dynamic
+ * imports (`` import(`./x.js`) ``) are not statically resolvable and skipped.
  */
 
 export interface BrowserGraph {
@@ -31,21 +32,55 @@ export interface BrowserGraph {
 /** Path-preserving served URL for an absolute file path. */
 export const urlFor = (absPath: string): string => `/@fs${absPath}`
 
+/** AST node types whose `source` is a module specifier. */
+const MODULE_SOURCE_TYPES = new Set([
+  'ImportDeclaration',
+  'ExportNamedDeclaration',
+  'ExportAllDeclaration',
+  'ImportExpression',
+])
+
 /**
- * Extract module specifiers (import / export sources) from source code.
+ * Extract module specifiers (static import/export sources + dynamic
+ * `import()` arguments) from source code.
  *
- * Uses the framework's oxc-backed {@link parseAst}. Reads each top-level
- * declaration's `source.value`; works for both TS and JS.
+ * Uses the framework's oxc-backed {@link parseAst}. A generic recursive walk
+ * collects every module-source node (dynamic imports can sit at any depth —
+ * inside functions, conditionals, …); only string literals count, so
+ * template-literal dynamic imports are skipped (not statically resolvable).
+ * Works for both TS and JS.
  */
 export const getImportSpecifiers = (code: string, filename: string): string[] => {
   const ast = parseAst(code, filename)
   const sources: string[] = []
-  for (const node of ast.body as Array<{ source?: { value?: unknown } }>) {
-    const value = node.source?.value
-    if (typeof value === 'string') {
-      sources.push(value)
+
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item)
+      }
+      return
+    }
+    if (!node || typeof node !== 'object') {
+      return
+    }
+    const obj = node as Record<string, unknown>
+    if (
+      typeof obj.type === 'string' &&
+      MODULE_SOURCE_TYPES.has(obj.type) &&
+      obj.source &&
+      typeof obj.source === 'object' &&
+      (obj.source as Record<string, unknown>).type === 'Literal' &&
+      typeof (obj.source as Record<string, unknown>).value === 'string'
+    ) {
+      sources.push((obj.source as { value: string }).value)
+    }
+    for (const value of Object.values(obj)) {
+      walk(value)
     }
   }
+
+  walk(ast)
   return sources
 }
 
