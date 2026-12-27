@@ -1,7 +1,11 @@
 import type { ResolveBrowserDeps } from '#src/run/browser/resolveBrowser.js'
 import type { Test } from '#src/types.js'
 
-import { candidates, resolveBrowser } from '#src/run/browser/resolveBrowser.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+import { candidates, findCachedBrowsers, resolveBrowser } from '#src/run/browser/resolveBrowser.js'
 
 /** Injectable probes default to "nothing found, everything valid". */
 const mockDeps = (overrides: Partial<ResolveBrowserDeps> = {}): ResolveBrowserDeps => ({
@@ -11,6 +15,7 @@ const mockDeps = (overrides: Partial<ResolveBrowserDeps> = {}): ResolveBrowserDe
   findInPath: () => null,
   registryAppPath: () => null,
   validate: async () => true,
+  cachedBrowsers: () => [],
   ...overrides,
 })
 
@@ -104,6 +109,83 @@ export default [
     },
     expect: true,
     info: 'returns null when no browser is found (caller decides download vs fail/skip)',
+  },
+
+  // --- downloaded caches ------------------------------------------------------
+  {
+    fn: async () => {
+      const r = await resolveBrowser(
+        mockDeps({ cachedBrowsers: () => [{ executable: '/cache/chromium', name: 'chromium' }] }),
+      )
+      return (
+        r?.executable === '/cache/chromium' && r.name === 'chromium' && r.source === 'downloaded'
+      )
+    },
+    expect: true,
+    info: 'an already-downloaded cache browser is used when no system browser exists',
+  },
+  {
+    fn: async () => {
+      const r = await resolveBrowser(
+        mockDeps({
+          findInPath: () => '/usr/bin/chromium',
+          cachedBrowsers: () => [{ executable: '/cache/chromium', name: 'chromium' }],
+        }),
+      )
+      return r?.source === 'system' && r.executable === '/usr/bin/chromium'
+    },
+    expect: true,
+    info: 'a system browser wins over the download caches',
+  },
+  {
+    fn: async () => {
+      const r = await resolveBrowser(
+        mockDeps({
+          cachedBrowsers: () => [{ executable: '/cache/broken', name: 'chromium' }],
+          validate: async () => false,
+        }),
+      )
+      return r === null
+    },
+    expect: true,
+    info: 'a cache browser that fails --version is skipped, not used',
+  },
+  {
+    fn: () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'magic-test-cache-'))
+      try {
+        // puppeteer-style layout: <root>/<browser>/<buildId>/<platform>/<exe>
+        const exe = path.join(root, 'chromium', '1234', 'linux64', 'chrome-linux64', 'chrome')
+        fs.mkdirSync(path.dirname(exe), { recursive: true })
+        fs.writeFileSync(exe, '#!/bin/sh\n')
+        fs.chmodSync(exe, 0o755)
+        // a non-executable decoy that must NOT be picked up
+        fs.writeFileSync(path.join(path.dirname(exe), 'chrome.exe'), 'x')
+        const found = findCachedBrowsers({ PUPPETEER_CACHE_DIR: root })
+        return found.length === 1 && found[0]!.executable === exe && found[0]!.name === 'chromium'
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'findCachedBrowsers walks a puppeteer cache layout and only returns executable browsers',
+  },
+  {
+    fn: () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'magic-test-cache-'))
+      try {
+        fs.mkdirSync(root, { recursive: true })
+        const found = findCachedBrowsers({
+          PUPPETEER_CACHE_DIR: root,
+          MAGIC_TEST_BROWSER_CACHE: root,
+        })
+        return Array.isArray(found) && found.length === 0
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'findCachedBrowsers on an empty/missing cache returns [] (and dedupes identical roots)',
   },
 
   // --- Windows --------------------------------------------------------------

@@ -27,6 +27,7 @@ export const state = {
         { to: '/writing-tests/#tests-suite-hooks', text: 'Suite Hooks' },
         { to: '/writing-tests/#tests-each-hooks', text: 'beforeEach/afterEach' },
         { to: '/writing-tests/#tests-magic-modules', text: 'Magic Modules' },
+        { to: '/writing-tests/#tests-browser', text: 'Browser Tests' },
         { to: '/writing-tests/#test-suites', text: 'Test Suites' },
       ],
     },

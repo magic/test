@@ -254,6 +254,19 @@ export default [
     ),
     li('MAGIC_TEST_WORKER_REUSE — 0 = one fresh worker per test'),
     li(
+      'MAGIC_TEST_BROWSER — path to a Chrome/Chromium/Edge binary for browser: true tests (same as --browser; default: auto-discover)',
+    ),
+    li(
+      'MAGIC_TEST_BROWSER_MISSING — what to do when no browser is found: fail (default) or skip (same as --browser-missing)',
+    ),
+    li('MAGIC_TEST_BROWSER_TIMEOUT — browser page timeout in ms (default 120000)'),
+    li(
+      'MAGIC_TEST_BROWSER_DOWNLOAD — 1/true = auto-download a cached Chromium via @puppeteer/browsers when no browser is found (same as --browser-download; browser-less CI)',
+    ),
+    li(
+      'MAGIC_TEST_BROWSER_CACHE — cache dir for downloaded browsers (default ~/.cache/magic-test-browsers); browsers already in this dir or the puppeteer cache (~/.cache/puppeteer / PUPPETEER_CACHE_DIR) are auto-detected — e.g. after npx puppeteer browsers install chromium',
+    ),
+    li(
       'MAGIC_TEST_LAZY_BARREL — 1 = point imports at node_modules svelte barrels at a minimal on-demand barrel containing only the imported components, instead of the whole eager graph (pure named imports only; anything uncertain falls back to eager)',
     ),
     li('MAGIC_TEST_COMPILE_CACHE — 0 = disable the persistent svelte/ts compile cache'),

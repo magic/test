@@ -67,6 +67,15 @@ t
     li('--nice N - CPU nice value for the test process (default 10, 0 disables)'),
     li('--native - Use the native node --test runner (with coverage)'),
     li('--cache - Report the compile cache after the run (size, entries, stamps, cap)'),
+    li(
+      '--browser <path> - Path to a Chrome/Chromium/Edge binary for browser: true tests (default: auto-discover; env: MAGIC_TEST_BROWSER)',
+    ),
+    li(
+      '--browser-missing <fail|skip> - What to do when no browser is found for browser: true tests: fail (default) or skip (env: MAGIC_TEST_BROWSER_MISSING)',
+    ),
+    li(
+      '--browser-download - Auto-download a cached Chromium via @puppeteer/browsers when no browser is found (env: MAGIC_TEST_BROWSER_DOWNLOAD=1)',
+    ),
     li('--help - Show help text'),
   ]),
 

@@ -78,6 +78,7 @@ agents how to write and debug tests for your project with this runner
 - [Test Isolation](#test-isolation)
   - [\_\_isolate](#test-isolate)
   - [worker reuse](#worker-reuse)
+- [Browser Tests](#browser-tests)
 
 #### <a name="install"></a>getting started
 
@@ -154,7 +155,7 @@ example output, from this repository, lots of worker tests:
 ```
 ### Testing package: @magic/test@0.3.73
 
-Ran 3772 tests in 6.7s. Passed 3772/3772 100.00%
+Ran 3861 tests in 8.1s. Passed 3861/3861 100.00%
 ```
 
 fastest run, from a private project
@@ -748,6 +749,11 @@ environment variables read by @magic/test:
 | `MAGIC_TEST_HTTP_REJECT_UNAUTHORIZED` | set to `false`/`0` to accept self-signed certificates                                                                                                                                                                                                                                                                                        |
 | `MAGIC_TEST_VERBOSE_ERRORS`           | set to `1` for verbose error output (detailed import/runtime error details)                                                                                                                                                                                                                                                                  |
 | `MAGIC_TEST_WORKER_REUSE`             | set to `0` to force one fresh worker per test (default: run a file's isolated tests in one shared worker — faster, but tests share module-level state)                                                                                                                                                                                       |
+| `MAGIC_TEST_BROWSER`                  | path to a Chrome/Chromium/Edge binary for `browser: true` tests (same as `--browser`; default: auto-discover Chromium → Chrome → Edge)                                                                                                                                                                                                       |
+| `MAGIC_TEST_BROWSER_MISSING`          | what to do when no browser is found: `fail` (default) or `skip` (same as `--browser-missing`)                                                                                                                                                                                                                                                |
+| `MAGIC_TEST_BROWSER_TIMEOUT`          | browser page timeout in ms (default 120000)                                                                                                                                                                                                                                                                                                  |
+| `MAGIC_TEST_BROWSER_DOWNLOAD`         | set to `1`/`true` to auto-download a cached Chromium via `@puppeteer/browsers` when no browser is found (same as `--browser-download`; browser-less CI). Downloads are cached and reused                                                                                                                                                     |
+| `MAGIC_TEST_BROWSER_CACHE`            | cache dir for downloaded browsers (default `~/.cache/magic-test-browsers`). Browsers already in this dir or in the puppeteer cache (`~/.cache/puppeteer` / `PUPPETEER_CACHE_DIR`) are auto-detected — e.g. after `npx puppeteer browsers install chromium`                                                                                   |
 | `MAGIC_TEST_PREWARM`                  | set to `0` to skip the pre-run component-graph prewarm (on by default)                                                                                                                                                                                                                                                                       |
 | `MAGIC_TEST_PREWARM_WORKERS`          | prewarm thread count (default: half the effective CPU count, capped at `4`)                                                                                                                                                                                                                                                                  |
 | `MAGIC_TEST_PREWARM_TIMEOUT_MS`       | prewarm budget in ms (default 120000)                                                                                                                                                                                                                                                                                                        |
@@ -1717,6 +1723,85 @@ Set `MAGIC_TEST_WORKER_REUSE=0` to force one fresh worker per test (full per-tes
 "test": "MAGIC_TEST_WORKER_REUSE=0 t -p -w 4 --timeout 60000"
 ```
 
+## <a name="browser-tests"></a>Browser Tests
+
+Mark a test (or a whole suite) with `browser: true` and it runs in a **real
+browser** — Chrome, Chromium or Edge over CDP — instead of node. Everything
+else about the test stays identical: same `fn`/`expect` semantics,
+`evaluateTestResult`, keys and messages, so results print and count exactly
+like node results.
+
+```javascript
+export default [
+  // runs on node (default)
+  { fn: () => 1 + 1, expect: 2 },
+
+  // runs in real Chromium
+  {
+    fn: () => document.createElement('div').tagName,
+    expect: 'DIV',
+    browser: true,
+    info: 'DOM available in a real browser',
+  },
+
+  // suite-level: every test inside inherits browser: true
+  {
+    tests: [
+      { fn: () => window.location.protocol, expect: 'http:' },
+      { fn: () => 'file://' in window, expect: false },
+    ],
+    browser: true,
+  },
+]
+```
+
+Resolution rule: a node's own `browser` value wins, otherwise it inherits the
+nearest ancestor suite's value (default `false`). A test file with browser
+leaves is split: node leaves run on node, browser leaves run in the browser —
+both halves always agree (same resolution rule on both sides).
+
+**How it works:** the runner builds the test file's import graph (static
+imports, `#` aliases and dynamic `import()` with string literals), serves it
+on an ephemeral loopback file server (TypeScript transpiled on the fly, with
+inline source maps), opens a page in ONE headless Chromium and polls for the
+results. Files with browser leaves run in parallel pages (bounded pool,
+default 8). V8 coverage collected in the browser flows through the same
+coverage pipeline as node coverage (when `NODE_V8_COVERAGE` is set).
+
+Supported in the browser runtime: nested suites, `beforeAll`/`afterAll`/
+`beforeEach`/`afterEach`, per-test `before`/`after`, `runs`, per-test
+`timeout`. Not supported (by design): `component` (Svelte component tests are
+node-only — an explicit error) and `__isolate` (warns once, then runs —
+isolation is a node-worker concern; browser tests already run in a real
+browser).
+
+**Browser resolution:** Chromium → Chrome → Edge, discovered via PATH, common
+install locations, (Windows) the registry, and the download caches
+(`~/.cache/puppeteer` / `$PUPPETEER_CACHE_DIR` and
+`~/.cache/magic-test-browsers` / `$MAGIC_TEST_BROWSER_CACHE` — so a browser
+installed with `npx puppeteer browsers install chromium` is picked up
+automatically), each candidate validated (`<bin> --version`) before use.
+When no browser is found the run fails loudly with the concrete fixes; set
+`--browser-missing skip` (`MAGIC_TEST_BROWSER_MISSING=skip`) to skip browser
+tests instead (node results still stand). For browser-less CI, opt in to an
+auto-downloaded cached Chromium via `--browser-download`
+(`MAGIC_TEST_BROWSER_DOWNLOAD=1`; requires `@puppeteer/browsers` as an
+optional dev dependency; cache dir: `MAGIC_TEST_BROWSER_CACHE`, default
+`~/.cache/magic-test-browsers`).
+
+```bash
+t -p                                  # browser tests run in the discovered browser
+t --browser /usr/bin/chromium -p      # explicit binary
+t --browser-missing skip              # skip instead of fail when no browser exists
+t --browser-download -p               # download a cached Chromium if none is found
+npx puppeteer browsers install chromium  # auto-detected on later runs
+MAGIC_TEST_BROWSER_TIMEOUT=60000 t    # page timeout in ms (default 120000)
+```
+
+The `--native` runner (`t --native`) runs `browser: true` tests in Chromium
+too: browser files execute once in the browser, and each result becomes a
+`node:test` case asserting its already-known outcome.
+
 #### <a name="usage"></a>Usage
 
 #### <a name="usage-js"></a>js api:
@@ -1796,24 +1881,27 @@ everyone sees the dependency, and your shell stays free of clutter
 
 **CLI Flags:**
 
-| Flag             | Aliases                                 | Description                                                                                                                                                                                                                                                                                                                              |
-| ---------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-p`             | `--production`, `--prod`                | Run tests without coverage (faster)                                                                                                                                                                                                                                                                                                      |
-| `-l`             | `--verbose`, `--loud`                   | Show detailed output including passing tests                                                                                                                                                                                                                                                                                             |
-| `-i`             | `--include`                             | Files to include in coverage                                                                                                                                                                                                                                                                                                             |
-| `-e`             | `--exclude`                             | Files to exclude from coverage and .d.ts type tests                                                                                                                                                                                                                                                                                      |
-| `-f`             | `--filter`, `--files`                   | Run only tests under the given `test/` file(s) and/or dir(s), repeatable                                                                                                                                                                                                                                                                 |
-| `--shards`       | `--shard-count`                         | Total number of shards (use with `--shard-id`)                                                                                                                                                                                                                                                                                           |
-| `--shard-id`     |                                         | Shard ID (0-indexed, use with `--shards`)                                                                                                                                                                                                                                                                                                |
-| `--error-length` |                                         | Max length for error strings (default 70, 0 = no limit)                                                                                                                                                                                                                                                                                  |
-| `--timeout`      | `-t`, `--to`                            | Test timeout in ms (default: 30000)                                                                                                                                                                                                                                                                                                      |
-| `--workers`      | `-w`                                    | Max parallel workers (default: auto, env: MAGIC_TEST_WORKERS)                                                                                                                                                                                                                                                                            |
-| `--slow`         | `-s`, `--timing`                        | Show the slowest tests                                                                                                                                                                                                                                                                                                                   |
-| `--failed-only`  | `--failures-only`, `--failed`, `--fail` | Silent except failures: no banner/progress/pass lines/coverage table, passing tests' own console output is dropped (failing tests print theirs above the fail detail), the final `Ran N tests` summary always prints — built for feeding test output to an LLM; pair with `--error-length 0` for untruncated error strings (unit runner) |
-| `--nice`         |                                         | CPU nice value 0-19 for the test process (default 10, env: MAGIC_TEST_NICE)                                                                                                                                                                                                                                                              |
-| `--native`       |                                         | Run with the native node --test runner (with coverage)                                                                                                                                                                                                                                                                                   |
-| `--cache`        |                                         | Report the compile cache after the run (size, entries, stamps, cap)                                                                                                                                                                                                                                                                      |
-| `--help`         |                                         | Show help text                                                                                                                                                                                                                                                                                                                           |
+| Flag                 | Aliases                                 | Description                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-p`                 | `--production`, `--prod`                | Run tests without coverage (faster)                                                                                                                                                                                                                                                                                                      |
+| `-l`                 | `--verbose`, `--loud`                   | Show detailed output including passing tests                                                                                                                                                                                                                                                                                             |
+| `-i`                 | `--include`                             | Files to include in coverage                                                                                                                                                                                                                                                                                                             |
+| `-e`                 | `--exclude`                             | Files to exclude from coverage and .d.ts type tests                                                                                                                                                                                                                                                                                      |
+| `-f`                 | `--filter`, `--files`                   | Run only tests under the given `test/` file(s) and/or dir(s), repeatable                                                                                                                                                                                                                                                                 |
+| `--shards`           | `--shard-count`                         | Total number of shards (use with `--shard-id`)                                                                                                                                                                                                                                                                                           |
+| `--shard-id`         |                                         | Shard ID (0-indexed, use with `--shards`)                                                                                                                                                                                                                                                                                                |
+| `--error-length`     |                                         | Max length for error strings (default 70, 0 = no limit)                                                                                                                                                                                                                                                                                  |
+| `--timeout`          | `-t`, `--to`                            | Test timeout in ms (default: 30000)                                                                                                                                                                                                                                                                                                      |
+| `--workers`          | `-w`                                    | Max parallel workers (default: auto, env: MAGIC_TEST_WORKERS)                                                                                                                                                                                                                                                                            |
+| `--slow`             | `-s`, `--timing`                        | Show the slowest tests                                                                                                                                                                                                                                                                                                                   |
+| `--failed-only`      | `--failures-only`, `--failed`, `--fail` | Silent except failures: no banner/progress/pass lines/coverage table, passing tests' own console output is dropped (failing tests print theirs above the fail detail), the final `Ran N tests` summary always prints — built for feeding test output to an LLM; pair with `--error-length 0` for untruncated error strings (unit runner) |
+| `--nice`             |                                         | CPU nice value 0-19 for the test process (default 10, env: MAGIC_TEST_NICE)                                                                                                                                                                                                                                                              |
+| `--native`           |                                         | Run with the native node --test runner (with coverage)                                                                                                                                                                                                                                                                                   |
+| `--cache`            |                                         | Report the compile cache after the run (size, entries, stamps, cap)                                                                                                                                                                                                                                                                      |
+| `--browser`          |                                         | Path to a Chrome/Chromium/Edge binary for `browser: true` tests (default: auto-discover; env: MAGIC_TEST_BROWSER)                                                                                                                                                                                                                        |
+| `--browser-missing`  |                                         | What to do when no browser is found for `browser: true` tests: `fail` (default) or `skip`                                                                                                                                                                                                                                                |
+| `--browser-download` |                                         | Auto-download a cached Chromium via `@puppeteer/browsers` when no browser is found (env: MAGIC_TEST_BROWSER_DOWNLOAD=1)                                                                                                                                                                                                                  |
+| `--help`             |                                         | Show help text                                                                                                                                                                                                                                                                                                                           |
 
 **Note:** `--shards` and `--shard-id` must be used together. `--shard-id` is 0-indexed (0 to N-1).
 

@@ -409,6 +409,49 @@ export default [
 ]
 `),
 
+  h2({ id: 'tests-browser' }, 'Browser Tests'),
+
+  p([
+    'Mark a test (or a whole suite) with ',
+    'browser: true',
+    ' and it runs in a real browser (Chrome/Chromium/Edge over CDP) instead of node — same fn/expect semantics, keys and messages, so results print and count exactly like node results. A node’s own value wins, otherwise it inherits the nearest ancestor suite’s value (default false).',
+  ]),
+
+  Pre(`
+export default [
+  // runs on node (default)
+  { fn: () => 1 + 1, expect: 2 },
+
+  // runs in real Chromium
+  {
+    fn: () => document.createElement('div').tagName,
+    expect: 'DIV',
+    browser: true,
+    info: 'DOM available in a real browser',
+  },
+
+  // suite-level: every test inside inherits browser: true
+  {
+    tests: [
+      { fn: () => window.location.protocol, expect: 'http:' },
+    ],
+    browser: true,
+  },
+]
+`),
+
+  p([
+    'The runner splits each file: node leaves run on node, browser leaves run in ONE headless Chromium (parallel pages, bounded pool) over an ephemeral loopback file server (TypeScript transpiled on the fly, inline source maps; static imports, # aliases and dynamic import() with string literals are resolved). V8 coverage collected in the browser flows through the same coverage pipeline as node coverage.',
+  ]),
+
+  p([
+    'Supported: nested suites, beforeAll/afterAll/beforeEach/afterEach, per-test before/after, runs, per-test timeout. Not supported (by design): component (Svelte component tests are node-only — explicit error) and __isolate (warns once, then runs).',
+  ]),
+
+  p([
+    'Browser resolution: Chromium → Chrome → Edge (PATH, common install locations, Windows registry — each candidate validated with --version), plus already-downloaded caches (~/.cache/puppeteer / PUPPETEER_CACHE_DIR and ~/.cache/magic-test-browsers / MAGIC_TEST_BROWSER_CACHE — a browser installed with npx puppeteer browsers install chromium is picked up automatically). No browser found: the run fails loudly with the concrete fixes, or set --browser-missing skip (MAGIC_TEST_BROWSER_MISSING=skip). Browser-less CI: --browser-download (MAGIC_TEST_BROWSER_DOWNLOAD=1) auto-downloads a cached Chromium via @puppeteer/browsers (optional dependency; cache dir MAGIC_TEST_BROWSER_CACHE). Explicit binary: --browser <path> / MAGIC_TEST_BROWSER; page timeout: MAGIC_TEST_BROWSER_TIMEOUT (default 120000 ms). The --native runner runs browser: true tests in Chromium too.',
+  ]),
+
   h2({ id: 'test-suites' }, 'Test Suites'),
 
   p('What good tests look like:'),
