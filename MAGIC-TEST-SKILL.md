@@ -131,6 +131,54 @@ const lock = <T>(fn: () => Promise<T>): Promise<T> => {
 // usage: fn: ({ target }) => lock(async () => { ... })
 ```
 
+## Browser Tests
+
+Mark a test or suite with `browser: true` to run it in a REAL headless browser
+(Chromium → Chrome → Edge over CDP) instead of node — for things the fake env
+can't do: real WebGPU/WGSL validation (Dawn), real codecs, real layout.
+
+```ts
+import type { Test } from '@magic/test'
+
+export default [
+  {
+    tests: [
+      {
+        fn: async () => {
+          const adapter = await navigator.gpu.requestAdapter()
+          return adapter !== null
+        },
+        expect: true,
+        info: 'WebGPU adapter available',
+      },
+    ],
+    browser: true,
+  },
+] satisfies Test[]
+```
+
+Rules:
+
+- Resolution: a node's own `browser` wins, else the nearest ancestor suite's value; a file with browser leaves is SPLIT — node leaves run on node, browser leaves in the browser
+- Browser phase runs concurrently with node suites (dedicated worker thread), results merge after node output; files run in parallel pages (bounded pool, default 8)
+- Supported: nested suites, `beforeAll`/`afterAll`/`beforeEach`/`afterEach`, per-test `before`/`after`, `runs`, per-test `timeout`. NOT supported: `component` (explicit error — Svelte component tests are node-only), `__isolate` (warns once, then runs)
+- Tests within a file run SEQUENTIALLY; share state via a lazily-memoized promise at module level (e.g. one `WebGPURenderer` for the whole file)
+- Browser discovery: PATH, common install locations, puppeteer/magic-test download caches; each candidate validated with `--version`. No browser: run fails loudly — `MAGIC_TEST_BROWSER_MISSING=skip` to skip instead, `--browser-download` / `MAGIC_TEST_BROWSER_DOWNLOAD=1` to auto-download a cached Chromium
+- `MAGIC_TEST_BROWSER=<path>` (or `--browser`) pins the binary; `MAGIC_TEST_BROWSER_TIMEOUT` sets the page timeout (default 120000 ms)
+- Extra Chromium launch flags: `MAGIC_TEST_BROWSER_ARGS="--enable-unsafe-webgpu --use-angle=swiftshader"` (whitespace-separated) — REQUIRED for headless WebGPU
+- Virtual modules with no file on disk (SvelteKit's `$app/state`, build defines): `MAGIC_TEST_BROWSER_ALIAS='$app/state=./build/stubs/app-state.js'` — `;`-separated `from=to` pairs, `*` prefix patterns, target = path (cwd-relative) or bare specifier; checked before every other rule
+- The runner builds the file's import graph itself (static imports, `#` aliases, dynamic `import()` with string literals), transpiles TS on the fly, serves it on an ephemeral loopback server, opens a page and polls for results; node builtins and non-JS assets in the graph fail loudly before the browser loads
+- Headless canvas swap-chain submission can drop the WebGPU instance — render to a `WebGLRenderTarget` + `readRenderTargetPixelsAsync` instead of the canvas
+- V8 coverage from the browser flows through the same coverage pipeline as node
+
+Example: engine TSL validation (`arm/engine` `test/three/materials/webgpuValidation.ts`) — every TSL material compiled + rendered on real Dawn, failing on `device.onuncapturederror`; script wiring:
+
+```json
+"test": "cross-env MAGIC_TEST_BROWSER_ARGS='--enable-unsafe-webgpu --use-angle=swiftshader' MAGIC_TEST_BROWSER_ALIAS='\\$app/state=build/stubs/app-state.js' t -e src/static -e dev-bundle"
+```
+
+(Note the `\\$` — cross-env resolves `$VAR` inside values; `\$` escapes it.)
+
 ## Execution model
 
 - Plain tests in a file run parallel on main thread; share module state
