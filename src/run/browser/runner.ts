@@ -46,6 +46,7 @@ import { startFileServer, type FileServer, type ServedTranspilation } from './se
 
 /** Env: what to do when no browser is found (`fail` default | `skip`). */
 export const BROWSER_MISSING_ENV = 'MAGIC_TEST_BROWSER_MISSING'
+export const BROWSER_ARGS_ENV = 'MAGIC_TEST_BROWSER_ARGS'
 /** Env: page timeout in ms (default 120000). */
 export const BROWSER_TIMEOUT_ENV = 'MAGIC_TEST_BROWSER_TIMEOUT'
 
@@ -84,7 +85,9 @@ export interface BrowserRunOptions {
   headed?: boolean
   /** Explicit browser binary (overrides discovery; still validated). */
   browserPath?: string
-  /** Extra Chromium flags (appended to the defaults). */
+  /** Extra Chromium flags (appended to the defaults; env:
+   *  MAGIC_TEST_BROWSER_ARGS, whitespace-separated — e.g. WebGPU in
+   *  headless: "--enable-unsafe-webgpu --use-angle=swiftshader"). */
   args?: string[]
   /** Max files in flight at once (default 8). Each page is a renderer
    *  process; unbounded parallelism on a large browser suite would balloon
@@ -469,12 +472,14 @@ export const runBrowserFiles = async (
 
   // 3. Launch the browser ONCE for the whole run.
   // Chromium refuses to sandbox as root (containers/CI); add --no-sandbox
-  // there, nowhere else.
+  // there, nowhere else. MAGIC_TEST_BROWSER_ARGS lets CLI runs pass extra
+  // flags (programmatic options.args win, env is the fallback).
   const defaultArgs = is.fn(process.getuid) && process.getuid() === 0 ? ['--no-sandbox'] : []
+  const envArgs = (process.env[BROWSER_ARGS_ENV] || '').trim().split(/\s+/).filter(Boolean)
   const driver = createCdpDriver({
     executable: resolved.executable,
     headed: options.headed,
-    args: [...defaultArgs, ...(options.args || [])],
+    args: [...defaultArgs, ...(options.args || envArgs)],
   })
 
   try {

@@ -26,6 +26,7 @@ import { type ServedTranspilation } from './server.js';
  */
 /** Env: what to do when no browser is found (`fail` default | `skip`). */
 export declare const BROWSER_MISSING_ENV = "MAGIC_TEST_BROWSER_MISSING";
+export declare const BROWSER_ARGS_ENV = "MAGIC_TEST_BROWSER_ARGS";
 /** Env: page timeout in ms (default 120000). */
 export declare const BROWSER_TIMEOUT_ENV = "MAGIC_TEST_BROWSER_TIMEOUT";
 /**
@@ -42,7 +43,9 @@ export interface BrowserRunOptions {
     headed?: boolean;
     /** Explicit browser binary (overrides discovery; still validated). */
     browserPath?: string;
-    /** Extra Chromium flags (appended to the defaults). */
+    /** Extra Chromium flags (appended to the defaults; env:
+     *  MAGIC_TEST_BROWSER_ARGS, whitespace-separated — e.g. WebGPU in
+     *  headless: "--enable-unsafe-webgpu --use-angle=swiftshader"). */
     args?: string[];
     /** Max files in flight at once (default 8). Each page is a renderer
      *  process; unbounded parallelism on a large browser suite would balloon

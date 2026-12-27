@@ -35,6 +35,7 @@ import { startFileServer } from './server.js';
  */
 /** Env: what to do when no browser is found (`fail` default | `skip`). */
 export const BROWSER_MISSING_ENV = 'MAGIC_TEST_BROWSER_MISSING';
+export const BROWSER_ARGS_ENV = 'MAGIC_TEST_BROWSER_ARGS';
 /** Env: page timeout in ms (default 120000). */
 export const BROWSER_TIMEOUT_ENV = 'MAGIC_TEST_BROWSER_TIMEOUT';
 const DEFAULT_PAGE_TIMEOUT = 120_000;
@@ -368,12 +369,14 @@ export const runBrowserFiles = async (fileKeys, options = {}) => {
     }
     // 3. Launch the browser ONCE for the whole run.
     // Chromium refuses to sandbox as root (containers/CI); add --no-sandbox
-    // there, nowhere else.
+    // there, nowhere else. MAGIC_TEST_BROWSER_ARGS lets CLI runs pass extra
+    // flags (programmatic options.args win, env is the fallback).
     const defaultArgs = is.fn(process.getuid) && process.getuid() === 0 ? ['--no-sandbox'] : [];
+    const envArgs = (process.env[BROWSER_ARGS_ENV] || '').trim().split(/\s+/).filter(Boolean);
     const driver = createCdpDriver({
         executable: resolved.executable,
         headed: options.headed,
-        args: [...defaultArgs, ...(options.args || [])],
+        args: [...defaultArgs, ...(options.args || envArgs)],
     });
     try {
         await driver.launch();
