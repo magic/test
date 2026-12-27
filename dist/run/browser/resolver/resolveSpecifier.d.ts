@@ -5,13 +5,22 @@
  * file path the module server can serve. This is the core primitive of the
  * GraphResolver: the graph walk calls it per import edge.
  *
- * Resolution rules (mirroring the plan's Option B):
+ * Resolution rules:
  *   - `node:` builtins      → rejected (cannot run in a browser)
  *   - non-JS assets (.css…) → rejected
  *   - relative (`./`, `../`) → resolved against the importer, trying the
  *                              source extensions + `index.*`
- *   - bare / scoped / `#alias` → Node resolution via `createRequire`, which
- *                              honours package.json `exports` / `imports`
+ *   - `#` aliases            → matched against the IMPORTER's nearest
+ *                              package.json `imports` field (pattern +
+ *                              exact, like Node)
+ *   - bare / scoped          → node_modules walk UP FROM THE IMPORTER,
+ *                              exports/imports conditions honoured
+ *
+ * Everything is importer-relative ON PURPOSE: `import.meta.resolve` ignores
+ * its parent argument in synchronous Node (the package context is always the
+ * CALLING module's), so a consumer's own `#imports` aliases and dependency
+ * versions would misresolve through it. The walk below mirrors Node's
+ * algorithm for the subset a browser test graph needs.
  *
  * Returns `{ file }` on success or `{ error }` with an actionable message. The
  * graph walk fails loudly on any `{ error }` before the browser loads, so a

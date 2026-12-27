@@ -90,6 +90,56 @@ export default [
     info: 'static + nested dynamic imports collected; template-literal/non-literal/type-only skipped',
   },
 
+  {
+    fn: () => {
+      // Importer OUTSIDE this repo's package: bare + `#` resolution must
+      // walk from the importer (import.meta.resolve ignores its parent arg
+      // in sync Node, so the resolver implements the walk itself)
+      const dir = fs.mkdtempSync(path.join(process.cwd(), '.resolve-fixture-'))
+      try {
+        fs.writeFileSync(
+          path.join(dir, 'package.json'),
+          JSON.stringify({ name: 'fixture', imports: { '#lib/*': './lib/*' } }),
+        )
+        fs.mkdirSync(path.join(dir, 'node_modules', 'fake-pkg'), { recursive: true })
+        fs.writeFileSync(
+          path.join(dir, 'node_modules', 'fake-pkg', 'package.json'),
+          JSON.stringify({
+            name: 'fake-pkg',
+            exports: { '.': { import: './main.js' }, './sub': './sub.js' },
+          }),
+        )
+        fs.writeFileSync(
+          path.join(dir, 'node_modules', 'fake-pkg', 'main.js'),
+          'export const main = 1\n',
+        )
+        fs.writeFileSync(
+          path.join(dir, 'node_modules', 'fake-pkg', 'sub.js'),
+          'export const sub = 1\n',
+        )
+        fs.mkdirSync(path.join(dir, 'lib'))
+        fs.writeFileSync(path.join(dir, 'lib', 'thing.ts'), 'export const thing = 1\n')
+        const importer = path.join(dir, 'entry.ts')
+        fs.writeFileSync(importer, '')
+        const a = resolveSpecifier('#lib/thing.js', importer)
+        const b = resolveSpecifier('fake-pkg', importer)
+        const c = resolveSpecifier('fake-pkg/sub', importer)
+        const ok =
+          'file' in a &&
+          a.file === path.join(dir, 'lib', 'thing.ts') &&
+          'file' in b &&
+          b.file === path.join(dir, 'node_modules', 'fake-pkg', 'main.js') &&
+          'file' in c &&
+          c.file === path.join(dir, 'node_modules', 'fake-pkg', 'sub.js')
+        return ok
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'importer-relative bare + # resolution from outside the resolver package',
+  },
+
   // --- buildGraph ------------------------------------------------------------
   {
     fn: () => {

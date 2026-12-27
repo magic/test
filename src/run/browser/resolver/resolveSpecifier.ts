@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /**
  * Specifier resolution for the browser module graph.
@@ -9,13 +8,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
  * file path the module server can serve. This is the core primitive of the
  * GraphResolver: the graph walk calls it per import edge.
  *
- * Resolution rules (mirroring the plan's Option B):
+ * Resolution rules:
  *   - `node:` builtins      → rejected (cannot run in a browser)
  *   - non-JS assets (.css…) → rejected
  *   - relative (`./`, `../`) → resolved against the importer, trying the
  *                              source extensions + `index.*`
- *   - bare / scoped / `#alias` → Node resolution via `createRequire`, which
- *                              honours package.json `exports` / `imports`
+ *   - `#` aliases            → matched against the IMPORTER's nearest
+ *                              package.json `imports` field (pattern +
+ *                              exact, like Node)
+ *   - bare / scoped          → node_modules walk UP FROM THE IMPORTER,
+ *                              exports/imports conditions honoured
+ *
+ * Everything is importer-relative ON PURPOSE: `import.meta.resolve` ignores
+ * its parent argument in synchronous Node (the package context is always the
+ * CALLING module's), so a consumer's own `#imports` aliases and dependency
+ * versions would misresolve through it. The walk below mirrors Node's
+ * algorithm for the subset a browser test graph needs.
  *
  * Returns `{ file }` on success or `{ error }` with an actionable message. The
  * graph walk fails loudly on any `{ error }` before the browser loads, so a
@@ -30,6 +38,13 @@ const ASSET_RE =
 const RELATIVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs']
 const JS_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs']
 
+/**
+ * Resolution conditions for the browser graph, in priority order. `browser`
+ * first (the graph is served to Chromium), then the ESM conditions; `node`,
+ * `require` and `development` are deliberately absent.
+ */
+const CONDITIONS = ['browser', 'import', 'module', 'default']
+
 const tryFile = (candidate: string): string | null => {
   try {
     if (fs.statSync(candidate).isFile()) {
@@ -41,11 +56,22 @@ const tryFile = (candidate: string): string | null => {
   return null
 }
 
+const readJson = (file: string): Record<string, unknown> | null => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
 /**
- * Candidate paths for a resolved relative base. Handles the TS-ESM convention
- * where source writes `./x.js` but the file on disk is `x.ts`.
+ * Candidate paths for a resolved base. Handles the TS-ESM convention where
+ * source writes `./x.js` but the file on disk is `x.ts`.
  */
-const relativeCandidates = (base: string): string[] => {
+const candidates = (base: string): string[] => {
   const out: string[] = [base]
   const ext = path.extname(base)
   const stem = ext ? base.slice(0, base.length - ext.length) : base
@@ -62,51 +88,205 @@ const relativeCandidates = (base: string): string[] => {
   return out
 }
 
-const resolveRelative = (specifier: string, importerFile: string): ResolveResult => {
-  const base = path.resolve(path.dirname(importerFile), specifier)
-  for (const candidate of relativeCandidates(base)) {
+const firstExisting = (base: string): string | null => {
+  for (const candidate of candidates(base)) {
     const found = tryFile(candidate)
     if (found) {
-      return { file: found }
+      return found
     }
   }
-  return { error: `cannot resolve relative import "${specifier}" from ${importerFile}` }
+  return null
 }
 
-const resolveBare = (specifier: string, importerFile: string): ResolveResult => {
-  try {
-    // ESM resolution honours "import" conditions that createRequire/require
-    // cannot — e.g. @magic/types exports only an "import" condition, so
-    // require.resolve throws ERR_PACKAGE_PATH_NOT_EXPORTED.
-    //
-    // Resolved with the IMPORTER as parent: bare specifiers then walk
-    // node_modules from the importer's location, and `#` aliases resolve
-    // against the importer's package "imports" field — not this package's.
-    // The zero-arg form resolves relative to THIS module, which misresolves
-    // a consumer's own `#imports` aliases (they would be looked up in
-    // @magic/test's package.json).
-    const parent = pathToFileURL(importerFile).href
-    const file = fileURLToPath(import.meta.resolve(specifier, parent))
-    if (tryFile(file)) {
-      return { file }
+const resolveRelative = (specifier: string, importerFile: string): ResolveResult => {
+  const base = path.resolve(path.dirname(importerFile), specifier)
+  const found = firstExisting(base)
+  return found
+    ? { file: found }
+    : { error: `cannot resolve relative import "${specifier}" from ${importerFile}` }
+}
+
+/** Nearest package.json directory walking up from `startDir`. */
+const findPackageRoot = (startDir: string): string | null => {
+  let dir = startDir
+  for (;;) {
+    if (tryFile(path.join(dir, 'package.json'))) {
+      return dir
     }
-    // TS-ESM convention through package "imports"/"exports" maps: the map
-    // points at `x.js`, the disk has `x.ts` (same fallback the server applies
-    // to relative specifiers — those bypass the import map entirely).
-    const ext = path.extname(file)
-    if (JS_EXTENSIONS.includes(ext)) {
-      const stem = file.slice(0, file.length - ext.length)
-      for (const candidate of [`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`]) {
-        const found = tryFile(candidate)
+    const parent = path.dirname(dir)
+    if (parent === dir) {
+      return null
+    }
+    dir = parent
+  }
+}
+
+/**
+ * Match a subpath ('.' or './x' / '#x') against an exports/imports value,
+ * returning the first matching target string (relative to the package root).
+ * Mirrors Node's algorithm for the shapes test graphs actually use: string,
+ * condition objects, subpath maps with `*` patterns, and arrays.
+ */
+const matchExports = (value: unknown, subpath: string): string | null => {
+  if (typeof value === 'string') {
+    return value
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const hit = matchExports(entry, subpath)
+      if (hit) {
+        return hit
+      }
+    }
+    return null
+  }
+  if (value === null || typeof value !== 'object') {
+    return null
+  }
+  const obj = value as Record<string, unknown>
+  const keys = Object.keys(obj)
+  const isSubpathMap = keys.length > 0 && keys.every(k => k.startsWith('.') || k.startsWith('#'))
+  if (isSubpathMap) {
+    // exact match first
+    if (subpath in obj) {
+      return matchExports(obj[subpath], subpath)
+    }
+    // then the longest matching `*` pattern
+    let best: { prefix: string; suffix: string; target: unknown } | null = null
+    for (const key of keys) {
+      const star = key.indexOf('*')
+      if (star === -1) {
+        continue
+      }
+      const prefix = key.slice(0, star)
+      const suffix = key.slice(star + 1)
+      if (
+        subpath.startsWith(prefix) &&
+        subpath.endsWith(suffix) &&
+        subpath.length >= prefix.length + suffix.length &&
+        (best === null || prefix.length >= best.prefix.length)
+      ) {
+        best = { prefix, suffix, target: obj[key] }
+      }
+    }
+    if (best) {
+      const matched = subpath.slice(best.prefix.length)
+      const pattern = best.suffix ? matched.slice(0, matched.length - best.suffix.length) : matched
+      // string targets substitute the matched `*` segment (Node semantics);
+      // nested maps/conditions recurse with the pattern as the new subpath
+      if (typeof best.target === 'string' && best.target.includes('*')) {
+        return best.target.split('*').join(pattern)
+      }
+      return matchExports(best.target, pattern)
+    }
+    return null
+  }
+  // condition object
+  for (const condition of CONDITIONS) {
+    if (condition in obj) {
+      const hit = matchExports(obj[condition], subpath)
+      if (hit) {
+        return hit
+      }
+    }
+  }
+  return null
+}
+
+/** Split a bare specifier into package name + subpath ('.' or './x'). */
+const splitBare = (specifier: string): { name: string; subpath: string } => {
+  const segments = specifier.split('/')
+  const name = specifier.startsWith('@') ? segments.slice(0, 2).join('/') : (segments[0] ?? '')
+  const rest = specifier.slice(name.length)
+  const subpath = rest === '' || rest === '/' ? '.' : `.${rest}`
+  return { name, subpath }
+}
+
+/**
+ * Bare / scoped specifier: walk node_modules up from the IMPORTER (so the
+ * consumer's own dependency versions win), honour `exports` (browser/import/
+ * module conditions) or `main`, then apply the TS-ESM candidates.
+ */
+const resolveBarePackage = (specifier: string, importerFile: string): ResolveResult => {
+  const { name, subpath } = splitBare(specifier)
+  const fail = (): ResolveResult => ({
+    error: `cannot resolve import "${specifier}" from ${importerFile}`,
+  })
+
+  // self-reference: the importer's own package may resolve its name
+  const importerRoot = findPackageRoot(path.dirname(importerFile))
+  if (importerRoot) {
+    const own = readJson(path.join(importerRoot, 'package.json'))
+    if (own && own.name === name) {
+      const rel =
+        own.exports !== undefined
+          ? matchExports(own.exports, subpath)
+          : subpath === '.'
+            ? ((typeof own.main === 'string' ? own.main : null) ?? 'index.js')
+            : null
+      if (rel) {
+        const found = firstExisting(path.resolve(importerRoot, rel))
         if (found) {
           return { file: found }
         }
       }
+      return fail()
     }
-    return { file }
-  } catch {
-    return { error: `cannot resolve import "${specifier}" from ${importerFile}` }
   }
+
+  let dir = path.dirname(importerFile)
+  for (;;) {
+    const pkgDir = path.join(dir, 'node_modules', name)
+    const pkgJsonFile = path.join(pkgDir, 'package.json')
+    if (tryFile(pkgJsonFile)) {
+      const json = readJson(pkgJsonFile)
+      if (!json) {
+        return fail()
+      }
+      const rel =
+        json.exports !== undefined
+          ? matchExports(json.exports, subpath)
+          : subpath === '.'
+            ? ((typeof json.main === 'string' ? json.main : null) ?? 'index.js')
+            : null
+      if (rel) {
+        const found = firstExisting(path.resolve(pkgDir, rel))
+        if (found) {
+          return { file: found }
+        }
+      }
+      return fail()
+    }
+    const parent = path.dirname(dir)
+    if (parent === dir) {
+      return fail()
+    }
+    dir = parent
+  }
+}
+
+/**
+ * `#` alias: match against the IMPORTER's nearest package.json `imports`.
+ */
+const resolveHashAlias = (specifier: string, importerFile: string): ResolveResult => {
+  const root = findPackageRoot(path.dirname(importerFile))
+  if (!root) {
+    return {
+      error: `cannot resolve import "${specifier}" from ${importerFile} (no package.json above the importer)`,
+    }
+  }
+  const json = readJson(path.join(root, 'package.json'))
+  const imports = json?.imports
+  const rel = imports !== undefined ? matchExports(imports, specifier) : null
+  if (!rel || !rel.startsWith('./')) {
+    return {
+      error: `cannot resolve import "${specifier}" from ${importerFile} (not defined in ${path.join(root, 'package.json')})`,
+    }
+  }
+  const found = firstExisting(path.resolve(root, rel))
+  return found
+    ? { file: found }
+    : { error: `cannot resolve import "${specifier}" from ${importerFile}` }
 }
 
 /**
@@ -122,5 +302,8 @@ export const resolveSpecifier = (specifier: string, importerFile: string): Resol
   if (specifier.startsWith('./') || specifier.startsWith('../')) {
     return resolveRelative(specifier, importerFile)
   }
-  return resolveBare(specifier, importerFile)
+  if (specifier.startsWith('#')) {
+    return resolveHashAlias(specifier, importerFile)
+  }
+  return resolveBarePackage(specifier, importerFile)
 }
