@@ -44,6 +44,17 @@ const MODULE_SOURCE_TYPES = new Set([
 ])
 
 /**
+ * `importKind` / `exportKind` of a declaration (`'value' | 'type' | …`).
+ * Type-only declarations are erased at transpile time and must not enter the
+ * browser graph — following them would pull node-only module trees (and the
+ * whole type universe) into a page that can never run them.
+ */
+const kindOf = (node: object): string | undefined => {
+  const { importKind, exportKind } = node as { importKind?: string; exportKind?: string }
+  return importKind ?? exportKind
+}
+
+/**
  * Extract module specifiers (static import/export sources + dynamic
  * `import()` arguments) from source code.
  *
@@ -71,6 +82,7 @@ export const getImportSpecifiers = (code: string, filename: string): string[] =>
     if (
       is.str(node.type) &&
       MODULE_SOURCE_TYPES.has(node.type) &&
+      kindOf(node) !== 'type' &&
       isObj(source) &&
       source.type === 'Literal' &&
       is.str(source.value)

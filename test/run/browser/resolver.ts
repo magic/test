@@ -71,6 +71,8 @@ export default [
         "function f() { if (x) { return import('./cond.js') } }",
         'import(`./template.js`)',
         'import(maybeVar)',
+        "import type { Thing } from './types-only.js'",
+        "export type { Other } from './types-only-2.js'",
       ].join('\n')
       const specs = getImportSpecifiers(code, 'f.ts')
       return (
@@ -80,11 +82,12 @@ export default [
         specs.includes('./dyn.js') &&
         specs.includes('./cond.js') &&
         !specs.some(s => s.includes('template')) &&
-        !specs.includes('maybeVar')
+        !specs.includes('maybeVar') &&
+        !specs.some(s => s.includes('types-only'))
       )
     },
     expect: true,
-    info: 'static + nested dynamic imports collected; template-literal/non-literal skipped',
+    info: 'static + nested dynamic imports collected; template-literal/non-literal/type-only skipped',
   },
 
   // --- buildGraph ------------------------------------------------------------
