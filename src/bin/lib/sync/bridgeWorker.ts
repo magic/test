@@ -1,6 +1,9 @@
 import type { MessagePort } from 'node:worker_threads'
+import type { BridgeRequest } from './bridge.js'
 
 import { workerData } from 'node:worker_threads'
+
+import is from '@magic/types'
 
 import { materializeRemoteModule, fetchRemoteModule } from '../../../lib/remote/remoteModules.js'
 import { compileSvelteJs } from '../../../lib/svelte/compile/compileSvelteJs.js'
@@ -32,8 +35,11 @@ import { serializeAliasEntries } from './aliasSerial.js'
 const { port, sab } = workerData as { port: MessagePort; sab: SharedArrayBuffer }
 const signal = new Int32Array(sab)
 
-port.on('message', async (msg: { id: number; type: string; [key: string]: unknown }) => {
+port.on('message', async (msg: BridgeRequest) => {
   let response: Record<string, unknown>
+  // The wire can carry any tag; capture it before the switch (exhaustive at
+  // the type level) so the default arm can still report an unknown task.
+  const taskType: string = msg.type
   try {
     switch (msg.type) {
       case 'aliases': {
@@ -41,8 +47,8 @@ port.on('message', async (msg: { id: number; type: string; [key: string]: unknow
         // the default export, normalize resolve.alias against the config dir.
         // A broken config resolves to [] on the async side (caught there);
         // here the error travels back and the caller decides to retry.
-        const configUrl = msg.configUrl as string
-        const configDir = msg.configDir as string
+        const configUrl = msg.configUrl
+        const configDir = msg.configDir
         const mod = (await import(configUrl)) as { default?: unknown }
         const config = (mod.default ?? mod) as { resolve?: { alias?: unknown } }
         response = {
@@ -51,35 +57,32 @@ port.on('message', async (msg: { id: number; type: string; [key: string]: unknow
         break
       }
       case 'remote': {
-        response = { localUrl: await materializeRemoteModule(msg.url as string) }
+        response = { localUrl: await materializeRemoteModule(msg.url) }
         break
       }
       case 'remoteSource': {
-        response = { source: await fetchRemoteModule(msg.url as string) }
+        response = { source: await fetchRemoteModule(msg.url) }
         break
       }
       case 'compileSvelte': {
         // The full pipeline: persistent-cache hit (hash-validated, island
         // checked) or fresh compile + atomic artifact write + manifest
         // record + css sidecar — exactly compileSvelteWithWrite.
-        const result = await compileSvelteWithWrite(msg.filePath as string)
+        const result = await compileSvelteWithWrite(msg.filePath)
         response = { importUrl: result.importUrl }
         break
       }
       case 'compileSvelteJs': {
         response = {
-          importUrl: await compileSvelteJs(
-            msg.filePath as string,
-            msg.source as string | undefined,
-          ),
+          importUrl: await compileSvelteJs(msg.filePath, msg.source),
         }
         break
       }
       default:
-        throw new Error(`unknown bridge task: ${msg.type}`)
+        throw new Error(`unknown bridge task: ${taskType}`)
     }
   } catch (e) {
-    response = { error: e instanceof Error ? e.message : String(e) }
+    response = { error: is.error(e) ? e.message : String(e) }
   }
   port.postMessage({ id: msg.id, ...response })
   Atomics.store(signal, 0, msg.id)

@@ -5,6 +5,9 @@ import path from 'node:path'
 import fs from '@magic/fs'
 
 import { CACHE_DIR, getCwd } from '../../../constants.js'
+import { isObj } from '../../../lib/guards.js'
+
+import is from '@magic/types'
 import { traceStart, traceEnd } from '../../../lib/trace/timing.js'
 import { mkdirpSync, writeTextAtomic } from './syncFs.js'
 
@@ -83,7 +86,7 @@ const loadTranspilerSync = (): ((code: string) => string) => {
     try {
       mod = req('../tsTranspile.js') as { transpileWithTypescript: (code: string) => string }
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') {
+      if (!(isObj(e) && e.code === 'MODULE_NOT_FOUND')) {
         throw e
       }
       mod = req('../tsTranspile.ts') as { transpileWithTypescript: (code: string) => string }
@@ -154,7 +157,7 @@ export const cachedTranspileSync = (code: string): string => {
     traceEnd(id, 'miss')
     return js
   } catch (e) {
-    traceEnd(id, `ERROR: ${e instanceof Error ? e.message : String(e)}`)
+    traceEnd(id, `ERROR: ${is.error(e) ? e.message : String(e)}`)
     throw e
   }
 }

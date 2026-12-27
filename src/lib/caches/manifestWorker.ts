@@ -1,5 +1,7 @@
 import { workerData, type MessagePort } from 'node:worker_threads'
 
+import is from '@magic/types'
+
 import {
   applyManifestMutationOnDisk,
   type ManifestMutationResult,
@@ -37,7 +39,7 @@ port.on('message', (req: ManifestWorkerRequest) => {
       const result: ManifestMutationResult = await applyManifestMutationOnDisk(req.mutation)
       response = { id: req.id, result }
     } catch (e) {
-      response = { id: req.id, error: e instanceof Error ? e.message : String(e) }
+      response = { id: req.id, error: is.error(e) ? e.message : String(e) }
     }
     port.postMessage(response)
   })

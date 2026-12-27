@@ -44,20 +44,14 @@ const isImportResult = (obj: unknown): obj is ImportResult => {
 }
 
 /**
- * Type guard for WalkEntry (limitedPromiseAllSettled types value as the item
- * type, so the real result type needs a runtime guard).
+ * Type guard for WalkEntry (the cached/persisted shape is `unknown` on the
+ * way in, so the real entry type needs a runtime guard).
  */
-const isWalkEntry = (v: unknown): v is WalkEntry => {
-  if (!is.objectNative(v)) {
-    return false
-  }
-  const e = v as { name?: unknown; type?: unknown; realPath?: unknown }
-  return (
-    is.string(e.name) &&
-    is.string(e.realPath) &&
-    (e.type === 'file' || e.type === 'dir' || e.type === 'other')
-  )
-}
+const isWalkEntry = (v: unknown): v is WalkEntry =>
+  is.objectNative(v) &&
+  is.string(v.name) &&
+  is.string(v.realPath) &&
+  (v.type === 'file' || v.type === 'dir' || v.type === 'other')
 
 /**
  * Test-file import concurrency for the collection walk.
@@ -280,6 +274,8 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
       await applyTestDefines(indexFilePath, testDefines)
 
       const imported = await importFile(importPath)
+      // Dynamic-import boundary: a test module's default export is only known
+      // to be a collection by convention; the runner validates it downstream.
       tests[fileP] = imported as TestCollection
       processedCount = 1
 
@@ -299,13 +295,13 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
     const results = await limitedPromiseAllSettled(
       entries,
       getConcurrencyLimit(),
-      async entry => {
+      async (entry): Promise<ImportResult> => {
         const file = entry.name
         const filePath = path.join(targetDir, file)
 
         // Check if we've already visited this real path (circular symlink protection)
         if (visitedDirs.has(entry.realPath)) {
-          return { type: 'skip', file } as ImportResult
+          return { type: 'skip', file }
         }
 
         if (entry.type === 'dir') {
@@ -317,18 +313,18 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
             if (onProgress) {
               onProgress(processedCount)
             }
-            return { type: 'directory', file, tests: deepResult.tests } as ImportResult
+            return { type: 'directory', file, tests: deepResult.tests }
           } catch (err) {
             const relPath = path.join(dir || '', file)
             const error = is.error(err) ? err : new Error(String(err))
-            return { type: 'error', file: relPath, error } as ImportResult
+            return { type: 'error', file: relPath, error }
           }
         } else if (entry.type === 'file') {
           if (!file.endsWith('js') && !file.endsWith('mjs') && !file.endsWith('ts')) {
-            return { type: 'skip', file } as ImportResult
+            return { type: 'skip', file }
           }
           if (file.endsWith('.d.ts')) {
-            return { type: 'skip', file } as ImportResult
+            return { type: 'skip', file }
           }
 
           const fileP = filePath.replace(testDir, '')
@@ -341,14 +337,17 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
             if (onProgress) {
               onProgress(processedCount)
             }
-            return { type: 'file', file: fileP, test } as ImportResult
+            // Dynamic-import boundary: a test module's default export is a
+            // TestCollection by convention only; the runner validates the
+            // shape downstream (E_EMPTY_SUITE etc).
+            return { type: 'file', file: fileP, test: test as TestCollection }
           } catch (err) {
             const error = is.error(err) ? err : new Error(String(err))
-            return { type: 'error', file: fileP, error } as ImportResult
+            return { type: 'error', file: fileP, error }
           }
         }
 
-        return { type: 'skip', file } as ImportResult
+        return { type: 'skip', file }
       },
       // Label every item so a timeout/stall names the file instead of printing
       // `[object Object]` (the walk entry) under the pseudo-path `unknown`.
@@ -362,7 +361,9 @@ const readRecursiveImpl = async (dir = '', onProgress?: ProgressCallback): Promi
       }
 
       if (result.status === 'fulfilled') {
-        const value = result.value as unknown
+        // Defensive: `value` is typed ImportResult, but a settled-without-
+        // value hole must not slip through as a valid result.
+        const value = result.value
         if (!isImportResult(value)) {
           // Unexpected result type, treat as skip
           continue

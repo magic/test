@@ -12,6 +12,8 @@
 
 import { parentPort } from 'node:worker_threads'
 
+import is from '@magic/types'
+
 import { checkDtsFileImpl } from './typeCheckDts.js'
 
 parentPort?.on('message', async (msg: { id: number; file: string; root: string }) => {
@@ -19,7 +21,7 @@ parentPort?.on('message', async (msg: { id: number; file: string; root: string }
     const result = await checkDtsFileImpl(msg.file, msg.root)
     parentPort?.postMessage({ id: msg.id, ok: true, result })
   } catch (error) {
-    const e = error instanceof Error ? error : new Error(String(error))
+    const e = is.error(error) ? error : new Error(String(error))
     parentPort?.postMessage({
       id: msg.id,
       ok: false,

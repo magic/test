@@ -62,10 +62,9 @@ export const resolveSvelteBrowserTargetSync = (specifier) => {
     if (svelteExportsCache === undefined) {
         try {
             const pkgPath = path.join(process.cwd(), 'node_modules', 'svelte', 'package.json');
-            const pkg = JSON.parse(readText(pkgPath));
-            svelteExportsCache = is.objectNative(pkg.exports)
-                ? pkg.exports
-                : null;
+            const parsed = JSON.parse(readText(pkgPath));
+            const parsedExports = is.objectNative(parsed) ? parsed.exports : undefined;
+            svelteExportsCache = is.objectNative(parsedExports) ? parsedExports : null;
         }
         catch {
             svelteExportsCache = null;
@@ -106,13 +105,7 @@ export const resolveSvelteBrowserTargetSync = (specifier) => {
  * re-export analysis, not a resolution verdict. See the comment there.
  */
 export const SERVER_SIDE_CONDITIONS = ['import', 'node', 'require', 'default'];
-export const isSvelteOnlyConditions = (root) => {
-    if (!is.objectNative(root)) {
-        return false;
-    }
-    const obj = root;
-    return is.str(obj.svelte) && !SERVER_SIDE_CONDITIONS.some(cond => cond in obj);
-};
+export const isSvelteOnlyConditions = (root) => is.objectNative(root) && is.str(root.svelte) && !SERVER_SIDE_CONDITIONS.some(cond => cond in root);
 // ---------------------------------------------------------------------------
 // Real package entry resolution
 // ---------------------------------------------------------------------------
@@ -137,7 +130,11 @@ export const resolveRealPackageEntrySync = (specifier) => {
     }
     let pkg;
     try {
-        pkg = JSON.parse(readText(pkgJsonPath));
+        const parsed = JSON.parse(readText(pkgJsonPath));
+        if (!is.objectNative(parsed)) {
+            return null;
+        }
+        pkg = parsed;
     }
     catch {
         return null;
@@ -147,10 +144,9 @@ export const resolveRealPackageEntrySync = (specifier) => {
             return value;
         }
         if (is.objectNative(value)) {
-            const obj = value;
             for (const cond of ['import', 'module', 'browser', 'default']) {
-                if (cond in obj) {
-                    const picked = pick(obj[cond]);
+                if (cond in value) {
+                    const picked = pick(value[cond]);
                     if (picked) {
                         return picked;
                     }
@@ -168,13 +164,12 @@ export const resolveRealPackageEntrySync = (specifier) => {
     let rel = null;
     const exportsMap = pkg.exports;
     if (is.objectNative(exportsMap)) {
-        const obj = exportsMap;
         const key = subpath ? `./${subpath}` : '.';
-        if (key in obj) {
-            if (!subpath && isSvelteOnlyConditions(obj[key])) {
+        if (key in exportsMap) {
+            if (!subpath && isSvelteOnlyConditions(exportsMap[key])) {
                 return null;
             }
-            rel = pick(obj[key]);
+            rel = pick(exportsMap[key]);
         }
     }
     if (!rel && !subpath) {
@@ -275,9 +270,10 @@ export const resolveSvelteOnlyUnscopedPackageSync = (specifier) => {
         const nodeModulesPath = path.join(process.cwd(), 'node_modules', specifier);
         const pkgPath = path.join(nodeModulesPath, 'package.json');
         if (fileExists(pkgPath)) {
-            const pkg = JSON.parse(readText(pkgPath));
-            const root = pkg.exports?.['.'];
-            if (isSvelteOnlyConditions(root)) {
+            const parsed = JSON.parse(readText(pkgPath));
+            const exportsMap = is.objectNative(parsed) ? parsed.exports : undefined;
+            const root = is.objectNative(exportsMap) ? exportsMap['.'] : undefined;
+            if (isSvelteOnlyConditions(root) && is.str(root.svelte)) {
                 const sveltePath = path.join(nodeModulesPath, root.svelte);
                 if (fileExists(sveltePath)) {
                     entry = sveltePath;

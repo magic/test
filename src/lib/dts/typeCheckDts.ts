@@ -8,6 +8,7 @@ import fs from '@magic/fs'
 import is from '@magic/types'
 
 import { createFileSystemLayer } from 'typescript/fs'
+import { isObj } from '../guards.js'
 import {
   ModuleKind,
   ModuleResolutionKind,
@@ -57,6 +58,16 @@ export interface DtsCheckResult {
   symbols: SymbolResult[]
   analysis: DtsAnalysis
 }
+
+/** Shallow shape validation for a check result crossing the worker boundary. */
+const isCheckResult = (v: unknown): v is DtsCheckResult =>
+  isObj(v) &&
+  is.str(v.file) &&
+  is.str(v.relFile) &&
+  is.boolean(v.filePass) &&
+  Array.isArray(v.fileErrors) &&
+  Array.isArray(v.symbols) &&
+  isObj(v.analysis)
 
 const compilerOptions: RawCompilerOptions = {
   noEmit: true,
@@ -473,8 +484,10 @@ const getDtsWorker = (): Worker => {
         return
       }
       pendingChecks.delete(msg.id)
-      if (msg.ok) {
-        entry.resolve(msg.result as DtsCheckResult)
+      if (msg.ok && isCheckResult(msg.result)) {
+        entry.resolve(msg.result)
+      } else if (msg.ok) {
+        entry.reject(new Error('dts worker returned a malformed check result'))
       } else {
         // Rebuild a real Error (the clone loses the class): callers branch
         // on instance/error.message.
@@ -537,10 +550,13 @@ export const checkDtsFile = (file: string, root: string): Promise<DtsCheckResult
 const dtsWorkerRegistryKey = '__magicTestDtsWorkers'
 const getDtsWorkerRegistry = (): Set<Worker> => {
   const g = globalThis as Record<string, unknown>
-  if (!(g[dtsWorkerRegistryKey] instanceof Set)) {
-    g[dtsWorkerRegistryKey] = new Set<Worker>()
+  const existing = g[dtsWorkerRegistryKey]
+  if (existing instanceof Set) {
+    return existing
   }
-  return g[dtsWorkerRegistryKey] as Set<Worker>
+  const registry = new Set<Worker>()
+  g[dtsWorkerRegistryKey] = registry
+  return registry
 }
 
 /**

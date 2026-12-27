@@ -1,4 +1,8 @@
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
+import { isObj } from '../../../lib/guards.js';
+import is from '@magic/types';
+/** Shallow shape validation for a response crossing the worker boundary. */
+const isBridgeResponse = (v) => isObj(v) && is.number(v.id) && (v.error === undefined || is.str(v.error));
 let worker = null;
 let port = null;
 let signal = null;
@@ -45,6 +49,7 @@ const spawnBridgeWorker = (channel, sab, execArgv) => {
     }
     catch (error) {
         if (execArgv.length > 0 &&
+            isObj(error) &&
             error.code === 'ERR_WORKER_INVALID_EXEC_ARGV') {
             // A fresh channel per attempt: the failed spawn may have consumed the
             // transferred port2.
@@ -94,7 +99,7 @@ const ensureBridge = () => {
     port = spawned.port;
     worker.unref();
     worker.on('error', error => {
-        workerError = error instanceof Error ? error.message : String(error);
+        workerError = is.error(error) ? error.message : String(error);
     });
     worker.on('exit', () => {
         workerDead = true;
@@ -122,10 +127,13 @@ const ensureBridge = () => {
 const bridgeWorkerRegistryKey = '__magicTestBridgeWorkers';
 const getBridgeWorkerRegistry = () => {
     const g = globalThis;
-    if (!(g[bridgeWorkerRegistryKey] instanceof Set)) {
-        g[bridgeWorkerRegistryKey] = new Set();
+    const existing = g[bridgeWorkerRegistryKey];
+    if (existing instanceof Set) {
+        return existing;
     }
-    return g[bridgeWorkerRegistryKey];
+    const registry = new Set();
+    g[bridgeWorkerRegistryKey] = registry;
+    return registry;
 };
 const closeBridgeEntry = (entry) => {
     try {
@@ -182,6 +190,11 @@ export const callBridge = (task) => {
     ensureBridge();
     const portRef = port;
     const signalRef = signal;
+    if (!portRef || !signalRef) {
+        // ensureBridge() sets both or throws; the re-check keeps the nulls out
+        // of the synchronous protocol instead of casting them away.
+        throw new Error('magic-test bridge: worker port unavailable');
+    }
     const id = nextId++;
     const request = { ...task, id };
     const timeoutMs = taskTimeout(task.type);
@@ -202,6 +215,12 @@ export const callBridge = (task) => {
             continue;
         }
         const response = message.message;
+        if (!isBridgeResponse(response)) {
+            // Garbage from the worker — treat like a stale wakeup and keep waiting
+            // (the task timeout is the bound).
+            waitResult = Atomics.wait(signalRef, 0, Atomics.load(signalRef, 0), timeoutMs);
+            continue;
+        }
         if (response.id !== id) {
             // Stale response from an earlier task that outlived its timeout —
             // skip it and wait for ours.
@@ -212,6 +231,8 @@ export const callBridge = (task) => {
             throw new Error(response.error);
         }
         const { id: _id, error: _error, ...result } = response;
+        // The task's own result fields ride along on the response; T is the
+        // caller-declared shape of ITS task type — the generic boundary.
         return result;
     }
 };

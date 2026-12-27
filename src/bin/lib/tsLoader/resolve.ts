@@ -31,6 +31,7 @@ import log from '@magic/log'
 import is from '@magic/types'
 
 import { CACHE_DIR } from '../../../constants.js'
+import { isObj } from '../../../lib/guards.js'
 import { hasSvelteRunes } from '../../../lib/svelte/compile/astParse.js'
 import { traceStart, traceEnd } from '../../../lib/trace/timing.js'
 import { callBridge } from '../sync/bridge.js'
@@ -411,19 +412,18 @@ export const resolveSync = (
       const pkgPath = path.join(nodeModulesPath, 'package.json')
 
       if (fileExists(pkgPath)) {
-        const pkg = JSON.parse(readText(pkgPath)) as Record<string, unknown>
+        const parsed: unknown = JSON.parse(readText(pkgPath))
+        const pkg = isObj(parsed) ? parsed : {}
+        const pkgExports = isObj(pkg.exports) ? pkg.exports : undefined
 
-        const exportsRoot = (pkg.exports as Record<string, unknown> | undefined)?.['.']
+        const exportsRoot = pkgExports?.['.']
         if (
           isSvelteAvailable() &&
           is.objectNative(exportsRoot) &&
-          is.str((exportsRoot as Record<string, unknown>).svelte) &&
-          !('import' in (exportsRoot as Record<string, unknown>))
+          is.str(exportsRoot.svelte) &&
+          !('import' in exportsRoot)
         ) {
-          const sveltePath = path.join(
-            nodeModulesPath,
-            (exportsRoot as Record<string, unknown>).svelte as string,
-          )
+          const sveltePath = path.join(nodeModulesPath, exportsRoot.svelte)
           if (fileExists(sveltePath)) {
             const importUrl = svelteTargetToImportUrlSync(sveltePath)
             if (importUrl) {
@@ -432,9 +432,9 @@ export const resolveSync = (
           }
         }
 
-        if (pkg.exports) {
+        if (pkgExports) {
           const subpath = parts.slice(2).join('/')
-          for (const [key, val] of Object.entries(pkg.exports as Record<string, unknown>)) {
+          for (const [key, val] of Object.entries(pkgExports)) {
             if (key !== '.' && is.str(val)) {
               const keyWithoutExt = key.replace(/\.js$/, '').replace(/\.mjs$/, '')
               const subpathWithoutExt = subpath.replace(/\.js$/, '').replace(/\.mjs$/, '')

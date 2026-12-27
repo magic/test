@@ -2,6 +2,10 @@ import type { MessagePort } from 'node:worker_threads'
 
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads'
 
+import { isObj } from '../../../lib/guards.js'
+
+import is from '@magic/types'
+
 /**
  * The bridge: synchronous hooks calling into the async pipeline.
  *
@@ -28,20 +32,28 @@ import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_thread
  * never pay for it, and it never keeps the process alive.
  */
 
-export interface BridgeTask {
-  type: 'aliases' | 'remote' | 'remoteSource' | 'compileSvelte' | 'compileSvelteJs'
-  [key: string]: unknown
-}
+/**
+ * The sync-bridge task protocol. A discriminated union so the worker side
+ * narrows each task's fields from `msg.type` — no per-field casts.
+ */
+export type BridgeTask =
+  | { type: 'aliases'; configUrl: string; configDir: string }
+  | { type: 'remote'; url: string }
+  | { type: 'remoteSource'; url: string }
+  | { type: 'compileSvelte'; filePath: string }
+  | { type: 'compileSvelteJs'; filePath: string; source?: string }
 
-interface BridgeRequest extends BridgeTask {
-  id: number
-}
+export type BridgeRequest = BridgeTask & { id: number }
 
 interface BridgeResponse {
   id: number
   error?: string
   [key: string]: unknown
 }
+
+/** Shallow shape validation for a response crossing the worker boundary. */
+const isBridgeResponse = (v: unknown): v is BridgeResponse =>
+  isObj(v) && is.number(v.id) && (v.error === undefined || is.str(v.error))
 
 let worker: Worker | null = null
 let port: MessagePort | null = null
@@ -98,7 +110,8 @@ const spawnBridgeWorker = (
   } catch (error) {
     if (
       execArgv.length > 0 &&
-      (error as NodeJS.ErrnoException).code === 'ERR_WORKER_INVALID_EXEC_ARGV'
+      isObj(error) &&
+      error.code === 'ERR_WORKER_INVALID_EXEC_ARGV'
     ) {
       // A fresh channel per attempt: the failed spawn may have consumed the
       // transferred port2.
@@ -149,7 +162,7 @@ const ensureBridge = (): void => {
   port = spawned.port
   worker.unref()
   worker.on('error', error => {
-    workerError = error instanceof Error ? error.message : String(error)
+    workerError = is.error(error) ? error.message : String(error)
   })
   worker.on('exit', () => {
     workerDead = true
@@ -182,10 +195,13 @@ interface BridgeRegistryEntry {
 }
 const getBridgeWorkerRegistry = (): Set<BridgeRegistryEntry> => {
   const g = globalThis as Record<string, unknown>
-  if (!(g[bridgeWorkerRegistryKey] instanceof Set)) {
-    g[bridgeWorkerRegistryKey] = new Set<BridgeRegistryEntry>()
+  const existing = g[bridgeWorkerRegistryKey]
+  if (existing instanceof Set) {
+    return existing
   }
-  return g[bridgeWorkerRegistryKey] as Set<BridgeRegistryEntry>
+  const registry = new Set<BridgeRegistryEntry>()
+  g[bridgeWorkerRegistryKey] = registry
+  return registry
 }
 
 const closeBridgeEntry = (entry: BridgeRegistryEntry): void => {
@@ -239,8 +255,13 @@ export const teardownBridgeWorkers = (): void => {
  */
 export const callBridge = <T extends Record<string, unknown>>(task: BridgeTask): T => {
   ensureBridge()
-  const portRef = port as MessagePort
-  const signalRef = signal as Int32Array
+  const portRef = port
+  const signalRef = signal
+  if (!portRef || !signalRef) {
+    // ensureBridge() sets both or throws; the re-check keeps the nulls out
+    // of the synchronous protocol instead of casting them away.
+    throw new Error('magic-test bridge: worker port unavailable')
+  }
 
   const id = nextId++
   const request: BridgeRequest = { ...task, id }
@@ -265,7 +286,13 @@ export const callBridge = <T extends Record<string, unknown>>(task: BridgeTask):
       waitResult = Atomics.wait(signalRef, 0, Atomics.load(signalRef, 0), timeoutMs)
       continue
     }
-    const response = message.message as BridgeResponse
+    const response = message.message
+    if (!isBridgeResponse(response)) {
+      // Garbage from the worker — treat like a stale wakeup and keep waiting
+      // (the task timeout is the bound).
+      waitResult = Atomics.wait(signalRef, 0, Atomics.load(signalRef, 0), timeoutMs)
+      continue
+    }
     if (response.id !== id) {
       // Stale response from an earlier task that outlived its timeout —
       // skip it and wait for ours.
@@ -276,6 +303,8 @@ export const callBridge = <T extends Record<string, unknown>>(task: BridgeTask):
       throw new Error(response.error)
     }
     const { id: _id, error: _error, ...result } = response
+    // The task's own result fields ride along on the response; T is the
+    // caller-declared shape of ITS task type — the generic boundary.
     return result as T
   }
 }

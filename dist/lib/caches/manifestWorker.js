@@ -1,4 +1,5 @@
 import { workerData } from 'node:worker_threads';
+import is from '@magic/types';
 import { applyManifestMutationOnDisk, } from './persistentCache.js';
 /**
  * Dedicated manifest writer.
@@ -29,7 +30,7 @@ port.on('message', (req) => {
             response = { id: req.id, result };
         }
         catch (e) {
-            response = { id: req.id, error: e instanceof Error ? e.message : String(e) };
+            response = { id: req.id, error: is.error(e) ? e.message : String(e) };
         }
         port.postMessage(response);
     });

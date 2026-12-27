@@ -30,13 +30,13 @@ export const writeRunSummary = async (file: string, summary: RunSummary): Promis
 export const readRunSummary = async (file: string): Promise<RunSummary | null> => {
   try {
     const data: unknown = JSON.parse(await fs.readFile(file, 'utf8'))
-    const d = is.objectNative(data) ? (data as Record<string, unknown>) : null
+    const d = is.objectNative(data) ? data : null
     if (d && is.int(d.all) && is.int(d.pass) && is.string(d.duration)) {
       return {
-        all: d.all as number,
-        pass: d.pass as number,
-        duration: d.duration as string,
-        totalDuration: is.string(d.totalDuration) ? (d.totalDuration as string) : '',
+        all: d.all,
+        pass: d.pass,
+        duration: d.duration,
+        totalDuration: is.string(d.totalDuration) ? d.totalDuration : '',
       }
     }
     return null

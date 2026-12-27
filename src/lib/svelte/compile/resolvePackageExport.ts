@@ -13,6 +13,7 @@ import {
 } from '../../caches/cache.js'
 import { LRUCache } from '../../caches/LRUCache.js'
 import { existsCached } from '../../caches/pathCache.js'
+import { isObj } from '../../guards.js'
 import { traceStart, traceEnd } from '../../trace/timing.js'
 import { ddlHold, ddlRelease } from './ddl.js'
 
@@ -230,6 +231,23 @@ const hasOnlySvelteCondition = (conditions: Record<string, unknown>): boolean =>
   return nonSvelteKeys.length === 0 && 'svelte' in conditions
 }
 
+/**
+ * The first STRING value among `keys` of a conditions object (a parsed
+ * package.json exports entry). Non-string values are skipped, never fatal.
+ */
+const conditionString = (v: unknown, ...keys: string[]): string | undefined => {
+  if (!isObj(v)) {
+    return undefined
+  }
+  for (const key of keys) {
+    const value = v[key]
+    if (is.string(value)) {
+      return value
+    }
+  }
+  return undefined
+}
+
 export const resolvePackageExport = async (
   pkgSpec: string,
   sourceDir: string,
@@ -248,7 +266,7 @@ export const resolvePackageExport = async (
   const cacheKey = `pkg:${pkgSpec}:${sourceDir}`
 
   // Check cache first
-  const cached = packageExportCache.get(cacheKey) as PackageExportResolve | undefined
+  const cached = packageExportCache.get(cacheKey)
   if (cached) {
     traceEnd(id, 'cache hit')
     return cached
@@ -329,7 +347,7 @@ const resolvePackageExportImpl = async (
   try {
     pkg = JSON.parse(await fs.readFile(pkgPath, 'utf-8'))
   } catch (e) {
-    log.warn('Failed to parse package.json:', pkgPath, (e as Error).message)
+    log.warn('Failed to parse package.json:', pkgPath, is.error(e) ? e.message : String(e))
     return { resolvedPath: null, isSvelteOnly: false }
   }
 
@@ -343,16 +361,14 @@ const resolvePackageExportImpl = async (
   } else if (is.string(exports)) {
     const resolved = await tryResolvePath(nodeModulesPath, exports)
     result = { resolvedPath: resolved, isSvelteOnly: false }
-  } else if (subpath && is.object(exports) && !is.array(exports)) {
-    const subExport =
-      exports[`./${subpath}` as keyof typeof exports] ??
-      exports[`./${subpath}.js` as keyof typeof exports]
+  } else if (subpath && isObj(exports)) {
+    const subExport = exports[`./${subpath}`] ?? exports[`./${subpath}.js`]
     if (subExport) {
       if (is.string(subExport)) {
         const resolved = await tryResolvePath(nodeModulesPath, subExport)
         result = { resolvedPath: resolved, isSvelteOnly: resolved?.endsWith('.svelte') ?? false }
-      } else if (is.object(subExport) && subExport !== null) {
-        const conditions: Record<string, string> = subExport
+      } else if (isObj(subExport)) {
+        const conditions = subExport
         const hasImport = 'import' in conditions || 'node' in conditions || 'module' in conditions
         if (hasImport) {
           result = { resolvedPath: null, isSvelteOnly: false }
@@ -380,8 +396,8 @@ const resolvePackageExportImpl = async (
       const resolved = await tryResolvePath(nodeModulesPath, ...fallbackCandidates)
       result = { resolvedPath: resolved, isSvelteOnly: resolved?.endsWith('.svelte') ?? false }
     }
-  } else if (is.objectNative(exports)) {
-    const rootExport = (exports as Record<string, unknown>)['.']
+  } else if (isObj(exports)) {
+    const rootExport = exports['.']
     if (!rootExport) {
       return { resolvedPath: null, isSvelteOnly: false }
     }
@@ -397,9 +413,8 @@ const resolvePackageExportImpl = async (
       const packageHasOnlySvelteCondition = hasOnlySvelteCondition(conditions)
 
       if (hasNonSvelteCondition) {
-        const importPath = (conditions.import || conditions.module || conditions.default) as
-          | string
-          | undefined
+        // First TRUTHY condition wins (the || chain), then it must be a string.
+        const importPath = conditions.import || conditions.module || conditions.default
         if (importPath && is.string(importPath)) {
           const resolved = await tryResolvePath(nodeModulesPath, importPath)
           if (resolved) {
@@ -407,7 +422,7 @@ const resolvePackageExportImpl = async (
             if (svelteReExports || (await hasExportStarToSvelte(resolved))) {
               result = { resolvedPath: resolved, isSvelteOnly: true, hasSvelteReExports: true }
             } else {
-              const sveltePath = conditions.svelte as string | undefined
+              const sveltePath = conditions.svelte
               if (sveltePath && is.string(sveltePath)) {
                 const resolved2 = await tryResolvePath(nodeModulesPath, sveltePath)
                 if (resolved2) {
@@ -435,7 +450,7 @@ const resolvePackageExportImpl = async (
           result = { resolvedPath: null, isSvelteOnly: false }
         }
       } else {
-        const sveltePath = conditions.svelte as string | undefined
+        const sveltePath = conditions.svelte
         if (sveltePath && is.string(sveltePath)) {
           const resolved = await tryResolvePath(nodeModulesPath, sveltePath)
           if (resolved) {
@@ -465,30 +480,22 @@ const resolvePackageExportImpl = async (
                   isSvelteOnlyPackage: packageHasOnlySvelteCondition,
                 }
               } else {
-                // Check subpath exports
-                const pkgExports = pkg.exports as Record<string, unknown> | undefined
-                const subpathKeys = pkgExports
-                  ? Object.keys(pkgExports).filter(
-                      k =>
-                        k !== '.' &&
-                        (k.includes('component') || k.includes('svelte') || k.endsWith('.svelte')),
-                    )
-                  : []
+                // Check subpath exports. We're inside the isObj(exports)
+                // branch, so `exports` IS the parsed exports object.
+                const subpathKeys = Object.keys(exports).filter(
+                  k =>
+                    k !== '.' &&
+                    (k.includes('component') || k.includes('svelte') || k.endsWith('.svelte')),
+                )
                 let found = false
                 for (const subpathKey of subpathKeys) {
-                  const subpathExport = pkgExports?.[subpathKey]
+                  const subpathExport = exports[subpathKey]
+                  // The string subpath itself, else the first STRING among the
+                  // condition keys (non-strings are skipped, not fatal).
                   const subpathStr = is.string(subpathExport)
                     ? subpathExport
-                    : ((is.string((subpathExport as Record<string, unknown>)?.svelte)
-                        ? (subpathExport as Record<string, unknown>)?.svelte
-                        : undefined) as string | undefined) ||
-                      ((is.string((subpathExport as Record<string, unknown>)?.import)
-                        ? (subpathExport as Record<string, unknown>)?.import
-                        : undefined) as string | undefined) ||
-                      ((is.string((subpathExport as Record<string, unknown>)?.default)
-                        ? (subpathExport as Record<string, unknown>)?.default
-                        : undefined) as string | undefined)
-                  if (subpathStr && is.string(subpathStr)) {
+                    : conditionString(subpathExport, 'svelte', 'import', 'default')
+                  if (subpathStr) {
                     const subpathResolved = await tryResolvePath(nodeModulesPath, subpathStr)
                     if (subpathResolved) {
                       const svelteReExports = await hasSvelteReExports(subpathResolved)

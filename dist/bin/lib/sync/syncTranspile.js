@@ -3,6 +3,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from '@magic/fs';
 import { CACHE_DIR, getCwd } from '../../../constants.js';
+import { isObj } from '../../../lib/guards.js';
+import is from '@magic/types';
 import { traceStart, traceEnd } from '../../../lib/trace/timing.js';
 import { mkdirpSync, writeTextAtomic } from './syncFs.js';
 /**
@@ -78,7 +80,7 @@ const loadTranspilerSync = () => {
             mod = req('../tsTranspile.js');
         }
         catch (e) {
-            if (e.code !== 'MODULE_NOT_FOUND') {
+            if (!(isObj(e) && e.code === 'MODULE_NOT_FOUND')) {
                 throw e;
             }
             mod = req('../tsTranspile.ts');
@@ -145,7 +147,7 @@ export const cachedTranspileSync = (code) => {
         return js;
     }
     catch (e) {
-        traceEnd(id, `ERROR: ${e instanceof Error ? e.message : String(e)}`);
+        traceEnd(id, `ERROR: ${is.error(e) ? e.message : String(e)}`);
         throw e;
     }
 };

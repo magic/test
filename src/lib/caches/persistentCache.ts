@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { MessageChannel, Worker, type MessagePort } from 'node:worker_threads'
 
 import fs from '@magic/fs'
+import is from '@magic/types'
 
 import { CACHE_DIR } from '../../constants.js'
+import { isObj } from '../guards.js'
 import { clearResolveTransformCache } from './resolveTransformCache.js'
 
 const MANIFEST_FILE = path.join(CACHE_DIR, 'manifest.json')
@@ -22,8 +24,12 @@ const LOCK_FILE = path.join(CACHE_DIR, 'manifest.lock')
  * and phantom misses that look like cache bugs. Report a miss instead and
  * leave the on-disk state alone.
  */
+/** The errno `code` of a caught error, if any (any error-like object). */
+const errCode = (e: unknown): string | undefined =>
+  isObj(e) && is.str(e.code) ? e.code : undefined
+
 const isMissing = (e: unknown): boolean => {
-  const code = (e as NodeJS.ErrnoException | undefined)?.code
+  const code = errCode(e)
   return code === 'ENOENT' || code === 'ENOTDIR'
 }
 
@@ -87,6 +93,19 @@ interface CacheManifest {
   pipeline?: string
   sources: Record<string, SourceEntry>
 }
+
+/** Shape-validate a parsed source entry: a corrupt cache file must never masquerade as one. */
+const isSourceEntry = (v: unknown): v is SourceEntry =>
+  isObj(v) && is.number(v.mtime) && is.str(v.hash)
+
+/** Shape-validate a parsed manifest (see isSourceEntry). */
+const isCacheManifest = (v: unknown): v is CacheManifest =>
+  isObj(v) &&
+  is.number(v.version) &&
+  is.str(v.svelteVersion) &&
+  (v.pipeline === undefined || is.str(v.pipeline)) &&
+  isObj(v.sources) &&
+  Object.values(v.sources).every(isSourceEntry)
 
 // Shared relative-path mapping for the compile cache location of a source
 // file. Used by BOTH getCachePath here and getTempFilePath (svelte/compile)
@@ -340,7 +359,13 @@ export const loadManifest = async (): Promise<CacheManifest | null> => {
       return manifestCache
     }
     const data = await fs.readFile(MANIFEST_FILE, 'utf-8')
-    const m = JSON.parse(data) as CacheManifest
+    const parsed: unknown = JSON.parse(data)
+    if (!isCacheManifest(parsed)) {
+      // Corrupt or foreign manifest — handled exactly like unparseable JSON
+      // below (fall back to the last good in-memory copy).
+      throw new Error('manifest failed shape validation')
+    }
+    const m = parsed
     // Compiler changed since the cache was recorded → the compiled output is
     // stale even though every source hash still matches. Invalidate once;
     // the next recordCompile rewrites the manifest with the new version.
@@ -390,9 +415,12 @@ export const saveManifest = async (manifest?: CacheManifest): Promise<void> => {
   try {
     let latest: CacheManifest | null = null
     try {
-      latest = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8')) as CacheManifest
+      const parsed: unknown = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8'))
+      if (isCacheManifest(parsed)) {
+        latest = parsed
+      }
     } catch {
-      // no manifest on disk yet
+      // no manifest on disk yet (or one we cannot trust — same handling)
     }
     let m: CacheManifest | null | undefined = manifest
     if (!m) {
@@ -442,10 +470,14 @@ interface ManifestLockRecord {
   time: number
 }
 
+const isLockRecord = (v: unknown): v is ManifestLockRecord =>
+  isObj(v) && is.number(v.pid) && is.str(v.token) && is.number(v.time)
+
 const readLockRecord = async (): Promise<ManifestLockRecord | null> => {
   try {
     const raw = await fs.readFile(LOCK_FILE, 'utf-8')
-    return JSON.parse(raw) as ManifestLockRecord
+    const parsed: unknown = JSON.parse(raw)
+    return isLockRecord(parsed) ? parsed : null
   } catch {
     return null
   }
@@ -457,7 +489,7 @@ const pidAlive = (pid: number): boolean => {
     return true
   } catch (e) {
     // EPERM means the pid exists (different user); ESRCH means dead
-    return (e as NodeJS.ErrnoException).code === 'EPERM'
+    return errCode(e) === 'EPERM'
   }
 }
 
@@ -494,7 +526,7 @@ const takeManifestLock = async (token: string): Promise<boolean> => {
       await fs.link(tmp, LOCK_FILE)
       return true
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+      if (errCode(e) === 'EEXIST') {
         return false
       }
       // link() unavailable here (exotic filesystem): fall back to the
@@ -662,7 +694,13 @@ export const mutateManifestLocked = async (
         }
 
         try {
-          m = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8')) as CacheManifest
+          const parsed: unknown = JSON.parse(await fs.readFile(MANIFEST_FILE, 'utf-8'))
+          if (!isCacheManifest(parsed)) {
+            // A file we cannot trust — classify it like unparseable JSON so
+            // the rebuild branch below applies (not the transient-error bail).
+            throw new SyntaxError('manifest failed shape validation')
+          }
+          m = parsed
         } catch (e) {
           if (!isMissing(e) && !(e instanceof SyntaxError)) {
             // Transient read error: rebuilding from an UNREADABLE manifest
@@ -778,6 +816,10 @@ export interface ManifestWorkerResponse {
   error?: string
 }
 
+/** Shape-validate a worker's mutation result before it crosses back over. */
+const isMutationResult = (v: unknown): v is ManifestMutationResult =>
+  isObj(v) && is.number(v.deleted) && is.boolean(v.written)
+
 const applyManifestMutation = (m: CacheManifest, mutation: ManifestMutation): number => {
   if (mutation.kind === 'set-source') {
     m.sources[mutation.path] = mutation.entry
@@ -852,10 +894,13 @@ interface ManifestWorkerEntry {
 const manifestWorkerRegistryKey = '__magicTestManifestWorkers'
 const getManifestWorkerRegistry = (): Set<ManifestWorkerEntry> => {
   const g = globalThis as Record<string, unknown>
-  if (!(g[manifestWorkerRegistryKey] instanceof Set)) {
-    g[manifestWorkerRegistryKey] = new Set<ManifestWorkerEntry>()
+  const existing = g[manifestWorkerRegistryKey]
+  if (existing instanceof Set) {
+    return existing
   }
-  return g[manifestWorkerRegistryKey] as Set<ManifestWorkerEntry>
+  const registry = new Set<ManifestWorkerEntry>()
+  g[manifestWorkerRegistryKey] = registry
+  return registry
 }
 const registerManifestWorker = (worker: Worker, port: MessagePort): void => {
   const reg = getManifestWorkerRegistry()
@@ -970,8 +1015,10 @@ const ensureManifestWorker = (): boolean => {
       pendingManifestMutations.delete(msg.id)
       if (msg.error) {
         pending.reject(new Error(msg.error))
+      } else if (isMutationResult(msg.result)) {
+        pending.resolve(msg.result)
       } else {
-        pending.resolve(msg.result as ManifestMutationResult)
+        pending.reject(new Error('manifest writer worker returned a malformed result'))
       }
     })
     const breakWorker = (err: Error): void => {
@@ -991,7 +1038,7 @@ const ensureManifestWorker = (): boolean => {
     // worker counts as ONE break regardless of which fires first.
     worker.on('error', err => {
       if (manifestWorker === worker) {
-        breakWorker(err instanceof Error ? err : new Error(String(err)))
+        breakWorker(is.error(err) ? err : new Error(String(err)))
       }
     })
     worker.on('exit', () => {
@@ -1003,7 +1050,7 @@ const ensureManifestWorker = (): boolean => {
     manifestWorkerPort = channel.port1
     return true
   } catch (e) {
-    recordManifestWorkerBreak(e instanceof Error ? e : new Error(String(e)))
+    recordManifestWorkerBreak(is.error(e) ? e : new Error(String(e)))
     return false
   }
 }
@@ -1019,8 +1066,13 @@ const routeManifestMutation = (
   if (!ensureManifestWorker()) {
     return Promise.resolve(null)
   }
+  const port = manifestWorkerPort
+  if (!port) {
+    // ensureManifestWorker() just set it; the re-check keeps the null out of
+    // the promise instead of casting it away.
+    return Promise.resolve(null)
+  }
   const id = manifestMutationId++
-  const port = manifestWorkerPort as MessagePort
   return new Promise<ManifestMutationResult | null>(resolve => {
     let settled = false
     const settle = (value: ManifestMutationResult | null): void => {

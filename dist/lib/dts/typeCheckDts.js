@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads';
 import fs from '@magic/fs';
 import is from '@magic/types';
 import { createFileSystemLayer } from 'typescript/fs';
+import { isObj } from '../guards.js';
 import { ModuleKind, ModuleResolutionKind, ScriptTarget, flattenDiagnosticMessage, } from 'typescript/sync';
 import { getTsApi } from '../tsApi.js';
 import { analyzeDts } from './analyzeDts.js';
@@ -12,6 +13,14 @@ import { analyzeDts } from './analyzeDts.js';
  * layer (see checkDtsFileImpl).
  */
 export const PROBE_FILE_NAME = '__dts_probe__.ts';
+/** Shallow shape validation for a check result crossing the worker boundary. */
+const isCheckResult = (v) => isObj(v) &&
+    is.str(v.file) &&
+    is.str(v.relFile) &&
+    is.boolean(v.filePass) &&
+    Array.isArray(v.fileErrors) &&
+    Array.isArray(v.symbols) &&
+    isObj(v.analysis);
 const compilerOptions = {
     noEmit: true,
     strict: true,
@@ -362,8 +371,11 @@ const getDtsWorker = () => {
             return;
         }
         pendingChecks.delete(msg.id);
-        if (msg.ok) {
+        if (msg.ok && isCheckResult(msg.result)) {
             entry.resolve(msg.result);
+        }
+        else if (msg.ok) {
+            entry.reject(new Error('dts worker returned a malformed check result'));
         }
         else {
             // Rebuild a real Error (the clone loses the class): callers branch
@@ -422,10 +434,13 @@ export const checkDtsFile = (file, root) => {
 const dtsWorkerRegistryKey = '__magicTestDtsWorkers';
 const getDtsWorkerRegistry = () => {
     const g = globalThis;
-    if (!(g[dtsWorkerRegistryKey] instanceof Set)) {
-        g[dtsWorkerRegistryKey] = new Set();
+    const existing = g[dtsWorkerRegistryKey];
+    if (existing instanceof Set) {
+        return existing;
     }
-    return g[dtsWorkerRegistryKey];
+    const registry = new Set();
+    g[dtsWorkerRegistryKey] = registry;
+    return registry;
 };
 /**
  * Terminate every dts worker on this thread, regardless of which module copy

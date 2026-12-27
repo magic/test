@@ -35,18 +35,13 @@ const isImportResult = (obj) => {
         (obj.type === 'file' || obj.type === 'directory' || obj.type === 'error' || obj.type === 'skip'));
 };
 /**
- * Type guard for WalkEntry (limitedPromiseAllSettled types value as the item
- * type, so the real result type needs a runtime guard).
+ * Type guard for WalkEntry (the cached/persisted shape is `unknown` on the
+ * way in, so the real entry type needs a runtime guard).
  */
-const isWalkEntry = (v) => {
-    if (!is.objectNative(v)) {
-        return false;
-    }
-    const e = v;
-    return (is.string(e.name) &&
-        is.string(e.realPath) &&
-        (e.type === 'file' || e.type === 'dir' || e.type === 'other'));
-};
+const isWalkEntry = (v) => is.objectNative(v) &&
+    is.string(v.name) &&
+    is.string(v.realPath) &&
+    (v.type === 'file' || v.type === 'dir' || v.type === 'other');
 /**
  * Test-file import concurrency for the collection walk.
  *
@@ -226,6 +221,8 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
         try {
             await applyTestDefines(indexFilePath, testDefines);
             const imported = await importFile(importPath);
+            // Dynamic-import boundary: a test module's default export is only known
+            // to be a collection by convention; the runner validates it downstream.
             tests[fileP] = imported;
             processedCount = 1;
             // Report progress
@@ -281,7 +278,10 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
                     if (onProgress) {
                         onProgress(processedCount);
                     }
-                    return { type: 'file', file: fileP, test };
+                    // Dynamic-import boundary: a test module's default export is a
+                    // TestCollection by convention only; the runner validates the
+                    // shape downstream (E_EMPTY_SUITE etc).
+                    return { type: 'file', file: fileP, test: test };
                 }
                 catch (err) {
                     const error = is.error(err) ? err : new Error(String(err));
@@ -299,6 +299,8 @@ const readRecursiveImpl = async (dir = '', onProgress) => {
                 continue;
             }
             if (result.status === 'fulfilled') {
+                // Defensive: `value` is typed ImportResult, but a settled-without-
+                // value hole must not slip through as a valid result.
                 const value = result.value;
                 if (!isImportResult(value)) {
                     // Unexpected result type, treat as skip

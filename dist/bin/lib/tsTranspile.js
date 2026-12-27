@@ -1,4 +1,5 @@
 import { ModuleKind, ScriptTarget } from 'typescript/sync';
+import is from '@magic/types';
 import { getTsApi } from '../../lib/tsApi.js';
 /**
  * Transpile TypeScript source to ES modules.
@@ -40,7 +41,7 @@ export const transpileWithSourceMap = (code, fileName) => {
     if (match?.[1]) {
         try {
             const parsed = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'));
-            if (parsed && typeof parsed.mappings === 'string') {
+            if (parsed && is.str(parsed.mappings)) {
                 map = parsed;
             }
         }

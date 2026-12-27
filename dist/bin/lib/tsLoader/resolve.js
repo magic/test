@@ -26,6 +26,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import log from '@magic/log';
 import is from '@magic/types';
 import { CACHE_DIR } from '../../../constants.js';
+import { isObj } from '../../../lib/guards.js';
 import { hasSvelteRunes } from '../../../lib/svelte/compile/astParse.js';
 import { traceStart, traceEnd } from '../../../lib/trace/timing.js';
 import { callBridge } from '../sync/bridge.js';
@@ -364,8 +365,10 @@ export const resolveSync = (specifier, context, nextResolve) => {
             const nodeModulesPath = path.join(process.cwd(), 'node_modules', packageName);
             const pkgPath = path.join(nodeModulesPath, 'package.json');
             if (fileExists(pkgPath)) {
-                const pkg = JSON.parse(readText(pkgPath));
-                const exportsRoot = pkg.exports?.['.'];
+                const parsed = JSON.parse(readText(pkgPath));
+                const pkg = isObj(parsed) ? parsed : {};
+                const pkgExports = isObj(pkg.exports) ? pkg.exports : undefined;
+                const exportsRoot = pkgExports?.['.'];
                 if (isSvelteAvailable() &&
                     is.objectNative(exportsRoot) &&
                     is.str(exportsRoot.svelte) &&
@@ -378,9 +381,9 @@ export const resolveSync = (specifier, context, nextResolve) => {
                         }
                     }
                 }
-                if (pkg.exports) {
+                if (pkgExports) {
                     const subpath = parts.slice(2).join('/');
-                    for (const [key, val] of Object.entries(pkg.exports)) {
+                    for (const [key, val] of Object.entries(pkgExports)) {
                         if (key !== '.' && is.str(val)) {
                             const keyWithoutExt = key.replace(/\.js$/, '').replace(/\.mjs$/, '');
                             const subpathWithoutExt = subpath.replace(/\.js$/, '').replace(/\.mjs$/, '');

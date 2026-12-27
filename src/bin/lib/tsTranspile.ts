@@ -1,6 +1,9 @@
 import type { RawSourceMap } from '../../lib/coverage/types.js'
 
 import { ModuleKind, ScriptTarget } from 'typescript/sync'
+
+import is from '@magic/types'
+
 import { getTsApi } from '../../lib/tsApi.js'
 
 /**
@@ -54,7 +57,7 @@ export const transpileWithSourceMap = (code: string, fileName: string): Transpil
   if (match?.[1]) {
     try {
       const parsed: unknown = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'))
-      if (parsed && typeof (parsed as { mappings?: unknown }).mappings === 'string') {
+      if (parsed && is.str((parsed as { mappings?: unknown }).mappings)) {
         map = parsed as RawSourceMap
       }
     } catch {

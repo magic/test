@@ -23,10 +23,31 @@
  * never need an async task (warm cache, no vite config, no remote modules)
  * never pay for it, and it never keeps the process alive.
  */
-export interface BridgeTask {
-    type: 'aliases' | 'remote' | 'remoteSource' | 'compileSvelte' | 'compileSvelteJs';
-    [key: string]: unknown;
-}
+/**
+ * The sync-bridge task protocol. A discriminated union so the worker side
+ * narrows each task's fields from `msg.type` — no per-field casts.
+ */
+export type BridgeTask = {
+    type: 'aliases';
+    configUrl: string;
+    configDir: string;
+} | {
+    type: 'remote';
+    url: string;
+} | {
+    type: 'remoteSource';
+    url: string;
+} | {
+    type: 'compileSvelte';
+    filePath: string;
+} | {
+    type: 'compileSvelteJs';
+    filePath: string;
+    source?: string;
+};
+export type BridgeRequest = BridgeTask & {
+    id: number;
+};
 /**
  * Terminate every bridge worker on this thread and close their channels.
  * Called by the CLI once the run is over: no loader task can arrive after

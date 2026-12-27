@@ -16,6 +16,7 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     return path;
 };
 import { workerData } from 'node:worker_threads';
+import is from '@magic/types';
 import { materializeRemoteModule, fetchRemoteModule } from '../../../lib/remote/remoteModules.js';
 import { compileSvelteJs } from '../../../lib/svelte/compile/compileSvelteJs.js';
 import { compileSvelteWithWrite } from '../../../lib/svelte/compile/compileSvelteWithWrite.js';
@@ -45,6 +46,9 @@ const { port, sab } = workerData;
 const signal = new Int32Array(sab);
 port.on('message', async (msg) => {
     let response;
+    // The wire can carry any tag; capture it before the switch (exhaustive at
+    // the type level) so the default arm can still report an unknown task.
+    const taskType = msg.type;
     try {
         switch (msg.type) {
             case 'aliases': {
@@ -84,11 +88,11 @@ port.on('message', async (msg) => {
                 break;
             }
             default:
-                throw new Error(`unknown bridge task: ${msg.type}`);
+                throw new Error(`unknown bridge task: ${taskType}`);
         }
     }
     catch (e) {
-        response = { error: e instanceof Error ? e.message : String(e) };
+        response = { error: is.error(e) ? e.message : String(e) };
     }
     port.postMessage({ id: msg.id, ...response });
     Atomics.store(signal, 0, msg.id);
