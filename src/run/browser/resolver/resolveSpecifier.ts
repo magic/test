@@ -245,7 +245,7 @@ const getAliases = (): [from: string, to: string][] => {
   return aliasCache.pairs
 }
 
-const resolveAlias = (specifier: string, importerFile: string): ResolveResult | null => {
+const resolveAlias = (specifier: string): ResolveResult | null => {
   const pairs = getAliases()
   if (pairs.length === 0) {
     return null
@@ -375,7 +375,7 @@ const resolveHashAlias = (specifier: string, importerFile: string): ResolveResul
  * Resolve one specifier relative to `importerFile`.
  */
 export const resolveSpecifier = (specifier: string, importerFile: string): ResolveResult => {
-  const aliased = resolveAlias(specifier, importerFile)
+  const aliased = resolveAlias(specifier)
   if (aliased) {
     return aliased
   }
