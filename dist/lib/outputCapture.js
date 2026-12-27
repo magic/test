@@ -23,6 +23,7 @@
  * -------------------------------------------------------------------------- */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import util from 'node:util';
+import is from '@magic/types';
 import { env } from './env.js';
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir'];
 /** Per-session cap so a chatty passing test cannot grow the buffer without bound. */
@@ -76,13 +77,11 @@ const patch = () => {
             else {
                 passthrough(text);
             }
-            if (typeof encoding === 'function') {
-                ;
+            if (is.fn(encoding)) {
                 encoding();
                 return true;
             }
-            if (typeof cb === 'function') {
-                ;
+            if (is.fn(cb)) {
                 cb();
             }
             return true;

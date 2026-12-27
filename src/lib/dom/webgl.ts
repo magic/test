@@ -229,6 +229,6 @@ export const initWebGL = (): void => {
       }
       return this.__fakeGL
     }
-    return orig ? orig.call(this, (type ?? '2d') as string, attrs) : null
+    return orig ? orig.call(this, type ?? '2d', attrs) : null
   }
 }

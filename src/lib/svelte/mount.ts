@@ -1,4 +1,4 @@
-import type { CssObject, ComponentProps, ContextOption, ContextInfo } from '../../types.js'
+import type { CssObject, ComponentProps, ContextOption } from '../../types.js'
 import type { ShimContext } from './shims/$app/state.js'
 
 import { createRequire } from 'node:module'
@@ -338,11 +338,20 @@ const mountWithMutex = async (
   const ctx = createContext()
 
   const setupPageContext = () => {
-    const urlStr = (options.props?.url as string) || 'http://localhost/'
+    const props = options.props
+    const urlProp = props?.url
+    const urlStr = (is.string(urlProp) ? urlProp : undefined) || 'http://localhost/'
     const urlObj = new URL(urlStr)
-    const routeId = (options.props?.routeId as string) || ''
-    const params = (options.props?.params as Record<string, string>) || {}
-    const data = (options.props?.data as Record<string, unknown>) || {}
+    const routeIdProp = props?.routeId
+    const routeId = (is.string(routeIdProp) ? routeIdProp : undefined) || ''
+    const paramsProp = props?.params
+    // $app/state's Page types params as Record<string, string> — a usage
+    // contract on user props; the object-ness IS validated, the value claim
+    // is the contract.
+    const params = (is.objectNative(paramsProp) ? paramsProp : {}) as Record<string, string>
+    // Page.data is unknown — anything (or nothing) is fine, no claim needed.
+    const dataProp = props?.data
+    const data = dataProp || {}
 
     ctx.page.set({
       url: urlObj,
@@ -436,12 +445,12 @@ const mountWithMutex = async (
     // a reference to the DOM the component renders into).
     let contextEntries: [PropertyKey, unknown][] | null = null
     if (rawContext) {
-      const contextObj = isContextFn
-        ? (rawContext as (info: ContextInfo) => Record<PropertyKey, unknown>)({
+      const contextObj = is.fn(rawContext)
+        ? rawContext({
             target,
             props: processedProps,
           })
-        : (rawContext as Record<PropertyKey, unknown>)
+        : rawContext
 
       if (is.null(contextObj) || is.array(contextObj) || !is.object(contextObj)) {
         throw new Error(`Context must resolve to an object, got ${typeof contextObj}`)
@@ -451,7 +460,7 @@ const mountWithMutex = async (
       // symbol-keyed contexts like svelte-maplibre's work as expected.
       contextEntries = Reflect.ownKeys(contextObj)
         .filter(key => Object.prototype.propertyIsEnumerable.call(contextObj, key))
-        .map(key => [key, (contextObj as Record<PropertyKey, unknown>)[key]])
+        .map(key => [key, contextObj[key]])
     }
 
     for (const key of Reflect.ownKeys(props)) {

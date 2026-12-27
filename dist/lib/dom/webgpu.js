@@ -18,6 +18,17 @@
  * on output.
  */
 import is from '@magic/types';
+import { isArr, isObj } from '../guards.js';
+/** Read an optional string field from a loose descriptor (type-checked). */
+const strField = (o, key) => {
+    const v = o[key];
+    return is.string(v) ? v : undefined;
+};
+/** Read an optional number field from a loose descriptor (type-checked). */
+const numField = (o, key) => {
+    const v = o[key];
+    return is.number(v) ? v : undefined;
+};
 const ADAPTER_INFO = {
     vendor: 'FakeGPU',
     architecture: '',
@@ -93,7 +104,7 @@ export const FAKE_WEBGPU_LIMITS = {
  */
 const withFallback = (target) => new Proxy(target, {
     get(t, prop) {
-        if (prop in t) {
+        if (!is.symbol(prop) && prop in t) {
             return t[prop];
         }
         if (is.string(prop) && prop !== 'then') {
@@ -109,15 +120,13 @@ const withFallback = (target) => new Proxy(target, {
  * A fake GPUTextureView.
  */
 const createFakeGPUTextureView = (descriptor = {}, texture = {}) => withFallback({
-    dimension: descriptor.dimension ?? '2d',
-    baseMipLevel: descriptor.baseMipLevel ?? 0,
-    mipLevelCount: descriptor.mipLevelCount ??
-        texture.mipLevelCount ??
-        1,
-    baseArrayLayer: descriptor.baseArrayLayer ?? 0,
-    arrayLayerCount: descriptor.arrayLayerCount ?? 1,
-    format: texture.format ?? 'rgba8unorm',
-    label: descriptor.label ?? '',
+    dimension: strField(descriptor, 'dimension') ?? '2d',
+    baseMipLevel: numField(descriptor, 'baseMipLevel') ?? 0,
+    mipLevelCount: numField(descriptor, 'mipLevelCount') ?? numField(texture, 'mipLevelCount') ?? 1,
+    baseArrayLayer: numField(descriptor, 'baseArrayLayer') ?? 0,
+    arrayLayerCount: numField(descriptor, 'arrayLayerCount') ?? 1,
+    format: strField(texture, 'format') ?? 'rgba8unorm',
+    label: strField(descriptor, 'label') ?? '',
     destroy() { },
 });
 /**
@@ -126,12 +135,12 @@ const createFakeGPUTextureView = (descriptor = {}, texture = {}) => withFallback
  * end.
  */
 const createFakeGPUBuffer = (descriptor = {}) => {
-    const size = descriptor.size ?? 0;
+    const size = numField(descriptor, 'size') ?? 0;
     // let mapped = false
     const buffer = {
         size,
-        usage: descriptor.usage ?? 0,
-        label: descriptor.label ?? '',
+        usage: numField(descriptor, 'usage') ?? 0,
+        label: strField(descriptor, 'label') ?? '',
         mapAsync() {
             // mapped = true
             return Promise.resolve();
@@ -154,20 +163,17 @@ const createFakeGPUBuffer = (descriptor = {}) => {
  * views.
  */
 const createFakeGPUTexture = (descriptor = {}) => {
-    const size = descriptor.size ?? {
-        width: 1,
-        height: 1,
-    };
+    const size = isObj(descriptor.size) ? descriptor.size : { width: 1, height: 1 };
     const texture = {
         width: size.width,
         height: size.height,
         depthOrArrayLayers: size.depthOrArrayLayers ?? size.depth ?? 1,
-        mipLevelCount: descriptor.mipLevelCount ?? 1,
-        sampleCount: descriptor.sampleCount ?? 1,
-        format: descriptor.format ?? 'rgba8unorm',
-        dimension: descriptor.dimension ?? '2d',
-        usage: descriptor.usage ?? 0,
-        label: descriptor.label ?? '',
+        mipLevelCount: numField(descriptor, 'mipLevelCount') ?? 1,
+        sampleCount: numField(descriptor, 'sampleCount') ?? 1,
+        format: strField(descriptor, 'format') ?? 'rgba8unorm',
+        dimension: strField(descriptor, 'dimension') ?? '2d',
+        usage: numField(descriptor, 'usage') ?? 0,
+        label: strField(descriptor, 'label') ?? '',
         createView(viewDescriptor = {}) {
             return createFakeGPUTextureView(viewDescriptor, texture);
         },
@@ -180,7 +186,7 @@ const createFakeGPUTexture = (descriptor = {}) => {
  */
 const createFakeGPUExternalTexture = (descriptor = {}) => withFallback({
     source: descriptor.source ?? null,
-    label: descriptor.label ?? '',
+    label: strField(descriptor, 'label') ?? '',
     createView(viewDescriptor = {}) {
         return createFakeGPUTextureView(viewDescriptor, {});
     },
@@ -190,8 +196,8 @@ const createFakeGPUExternalTexture = (descriptor = {}) => withFallback({
  * A fake GPUShaderModule whose compilation "succeeds" with no messages.
  */
 const createFakeGPUShaderModule = (descriptor = {}) => withFallback({
-    code: descriptor.code ?? '',
-    label: descriptor.label ?? '',
+    code: strField(descriptor, 'code') ?? '',
+    label: strField(descriptor, 'label') ?? '',
     getCompilationInfo() {
         return Promise.resolve({ messages: [], isSuccess: true });
     },
@@ -201,10 +207,10 @@ const createFakeGPUShaderModule = (descriptor = {}) => withFallback({
  * A fake GPURenderPipeline / GPUComputePipeline.
  */
 const createFakeGPUPipeline = (descriptor = {}) => {
-    const layout = descriptor.layout;
-    const layouts = layout?.bindGroupLayouts ?? [];
+    const layout = isObj(descriptor.layout) ? descriptor.layout : undefined;
+    const layouts = isArr(layout?.bindGroupLayouts) ? layout.bindGroupLayouts : [];
     return withFallback({
-        label: descriptor.label ?? '',
+        label: strField(descriptor, 'label') ?? '',
         layout: layout ?? null,
         getBindGroupLayout(index) {
             return layouts[index] ?? layouts[0] ?? null;
@@ -266,7 +272,7 @@ const createFakeGPURenderBundleEncoder = () => withFallback({
  * A fake GPUCommandEncoder; finish() returns a fake GPUCommandBuffer.
  */
 const createFakeGPUCommandEncoder = (descriptor = {}) => withFallback({
-    label: descriptor.label ?? '',
+    label: strField(descriptor, 'label') ?? '',
     beginRenderPass(_renderPassDescriptor = {}) {
         return createFakeGPURenderPassEncoder();
     },
@@ -340,30 +346,30 @@ export const createFakeWebGPUDevice = (features = FAKE_WEBGPU_FEATURES, limits =
             return createFakeGPUTexture(descriptor);
         },
         createSampler(descriptor = {}) {
-            return withFallback({ label: descriptor.label ?? '' });
+            return withFallback({ label: strField(descriptor, 'label') ?? '' });
         },
         createShaderModule(descriptor = {}) {
             return createFakeGPUShaderModule(descriptor);
         },
         createBindGroupLayout(descriptor = {}) {
             return withFallback({
-                label: descriptor.label ?? '',
-                entries: descriptor.entries ?? [],
+                label: strField(descriptor, 'label') ?? '',
+                entries: isArr(descriptor.entries) ? descriptor.entries : [],
                 destroy() { },
             });
         },
         createPipelineLayout(descriptor = {}) {
             return withFallback({
-                label: descriptor.label ?? '',
-                bindGroupLayouts: descriptor.bindGroupLayouts ?? [],
+                label: strField(descriptor, 'label') ?? '',
+                bindGroupLayouts: isArr(descriptor.bindGroupLayouts) ? descriptor.bindGroupLayouts : [],
                 destroy() { },
             });
         },
         createBindGroup(descriptor = {}) {
             return withFallback({
-                label: descriptor.label ?? '',
+                label: strField(descriptor, 'label') ?? '',
                 layout: descriptor.layout ?? null,
-                entries: descriptor.entries ?? [],
+                entries: isArr(descriptor.entries) ? descriptor.entries : [],
                 destroy() { },
             });
         },
@@ -384,9 +390,9 @@ export const createFakeWebGPUDevice = (features = FAKE_WEBGPU_FEATURES, limits =
         },
         createQuerySet(descriptor = {}) {
             return withFallback({
-                type: descriptor.type ?? 'occlusion',
-                count: descriptor.count ?? 0,
-                label: descriptor.label ?? '',
+                type: strField(descriptor, 'type') ?? 'occlusion',
+                count: numField(descriptor, 'count') ?? 0,
+                label: strField(descriptor, 'label') ?? '',
                 destroy() { },
             });
         },
@@ -442,12 +448,12 @@ export const createFakeGPUCanvasContext = (canvas) => {
         baseArrayLayer: 0,
         compatibilityMode: false,
         configure(config = {}) {
-            if (config.format) {
+            if (is.string(config.format)) {
                 format = config.format;
                 context.format = format;
             }
-            context.alphaMode = config.alphaMode ?? context.alphaMode;
-            context.baseArrayLayer = config.baseArrayLayer ?? 0;
+            context.alphaMode = strField(config, 'alphaMode') ?? context.alphaMode;
+            context.baseArrayLayer = numField(config, 'baseArrayLayer') ?? 0;
             context._config = config;
         },
         getCurrentTexture() {
@@ -472,20 +478,17 @@ let installed = false;
  * every later gpu()/device() user.
  */
 export const FAKE_WEBGPU_KEY = Symbol.for('@magic/test.fake-webgpu');
-/**
- * The single shared fake GPU world installed by initWebGPU — one device,
- * one adapter, one navigator.gpu, so repeated requestAdapter() calls are
- * consistent.
- */
+const isSharedWorld = (v) => isObj(v) && 'gpu' in v && 'adapter' in v && 'device' in v;
 export const getSharedFakeWebGPU = () => {
-    const shared = globalThis[FAKE_WEBGPU_KEY];
-    if (shared) {
+    const g = globalThis;
+    const shared = g[FAKE_WEBGPU_KEY];
+    if (isSharedWorld(shared)) {
         return shared;
     }
     const device = createFakeWebGPUDevice();
     const adapter = createFakeWebGPUAdapter(device);
     const value = { gpu: createFakeWebGPU(adapter), adapter, device };
-    globalThis[FAKE_WEBGPU_KEY] = value;
+    g[FAKE_WEBGPU_KEY] = value;
     return value;
 };
 /**
@@ -536,7 +539,7 @@ export const initWebGPU = () => {
             }
             return this.__fakeWebGPU;
         }
-        return orig ? orig.call(this, (type ?? '2d'), attrs) : null;
+        return orig ? orig.call(this, type ?? '2d', attrs) : null;
     };
 };
 //# sourceMappingURL=webgpu.js.map

@@ -9,7 +9,6 @@ import {
   getContext,
   getDefaultContext,
   type Navigation,
-  type Page,
   type BeforeNavigate,
 } from './state.js'
 
@@ -33,7 +32,7 @@ export const goto = async (
   } = {},
 ): Promise<void> => {
   const ctx = getCtx()
-  const currentPage = get(ctx.page) as Page
+  const currentPage = get(ctx.page)
   const from: URL = currentPage.url
   const targetUrl = is.string(url) ? new URL(url, from.origin) : url
 
@@ -45,7 +44,7 @@ export const goto = async (
     delta: 0,
     complete: () => {},
     cancel: (_msg?: string) => {},
-  } as BeforeNavigate
+  }
 
   const beforeList = [...ctx.callbacks.before]
   for (const cb of beforeList) {
@@ -80,7 +79,7 @@ export const goto = async (
         delta: 0,
         complete: () => {},
         cancel: () => {},
-      } as BeforeNavigate)
+      })
     } catch (_e) {
       // ignore nav errors
     }
@@ -97,7 +96,7 @@ export const goto = async (
         willUnload: false,
         delta: 0,
         complete: () => {},
-      } as Navigation)
+      })
       if (is.function(result)) {
         onCleanups.push(result)
       }
@@ -119,14 +118,14 @@ export const goto = async (
 
 export const pushState = (url: string | URL, state: Record<string, unknown> = {}): void => {
   const ctx = getCtx()
-  const currentPage = get(ctx.page) as Page
+  const currentPage = get(ctx.page)
   const targetUrl = is.string(url) ? new URL(url, currentPage.url.origin) : url
   ctx.page.set({ ...currentPage, url: targetUrl, ...state })
 }
 
 export const replaceState = (url: string | URL, state: Record<string, unknown> = {}): void => {
   const ctx = getCtx()
-  const currentPage = get(ctx.page) as Page
+  const currentPage = get(ctx.page)
   const targetUrl = is.string(url) ? new URL(url, currentPage.url.origin) : url
   ctx.page.set({ ...currentPage, url: targetUrl, ...state })
 }
@@ -148,9 +147,9 @@ export const preloadCode = (_pathname: string): Promise<void> => Promise.resolve
 
 export const beforeNavigate = (cb: (nav: BeforeNavigate) => void): (() => void) => {
   const ctx = getCtx()
-  ctx.callbacks.before.push(cb as (nav: Navigation) => void)
+  ctx.callbacks.before.push(cb)
   return () => {
-    const idx = ctx.callbacks.before.indexOf(cb as (nav: Navigation) => void)
+    const idx = ctx.callbacks.before.indexOf(cb)
     if (idx !== -1) {
       ctx.callbacks.before.splice(idx, 1)
     }

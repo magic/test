@@ -12,19 +12,24 @@
  * installed automatically by initGlobals.
  */
 import { initGlobals } from './globals.js';
+import { isObj } from '../guards.js';
+import is from '@magic/types';
 // State lives on globalThis under a Symbol.for key — same convention as the
 // timer registry in globals.ts: two copies of this module (src + dist) can
 // coexist in one process and must see the same installed state.
 const FAKE_AUDIO_KEY = Symbol.for('@magic/test.fake-audio');
-const getState = () => globalThis[FAKE_AUDIO_KEY] ??
-    undefined;
+const isFakeAudioState = (v) => isObj(v) && v.installed === true;
+const getState = () => {
+    const v = globalThis[FAKE_AUDIO_KEY];
+    return isFakeAudioState(v) ? v : undefined;
+};
 const setState = (state) => {
     ;
     globalThis[FAKE_AUDIO_KEY] = state;
 };
 const fillOf = (pick) => {
     const v = pick(getState() ?? {});
-    return typeof v === 'number' ? v : 128;
+    return is.number(v) ? v : 128;
 };
 class FakeGainNode {
     gain;
@@ -34,10 +39,10 @@ class FakeGainNode {
         this.gain = {
             value: 1,
             setTargetAtTime: (v) => {
-                this.gain.value = typeof v === 'number' ? v : Number(v);
+                this.gain.value = is.number(v) ? v : Number(v);
             },
             linearRampToValueAtTime: (v) => {
-                this.gain.value = typeof v === 'number' ? v : Number(v);
+                this.gain.value = is.number(v) ? v : Number(v);
             },
         };
         this.connect = (dest) => dest;
@@ -138,10 +143,11 @@ export const initFakeAudio = (opts = {}) => {
     }
     setState({ installed: true, ...opts });
     const { window: win } = initGlobals();
-    const FakeAudioContextCtor = FakeAudioContext;
+    // Both slots are dynamic-key views, so the fake class assigns directly —
+    // no `as typeof AudioContext` pretend needed.
     const w = win;
-    w.AudioContext = FakeAudioContextCtor;
-    w.webkitAudioContext = FakeAudioContextCtor;
-    globalThis.AudioContext = FakeAudioContextCtor;
+    w.AudioContext = FakeAudioContext;
+    w.webkitAudioContext = FakeAudioContext;
+    globalThis.AudioContext = FakeAudioContext;
 };
 //# sourceMappingURL=audio.js.map

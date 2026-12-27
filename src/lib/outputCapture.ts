@@ -25,6 +25,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import util from 'node:util'
 
+import is from '@magic/types'
+
 import { env } from './env.js'
 
 export type OutputCaptureSession = {
@@ -101,12 +103,12 @@ const patch = (): void => {
       } else {
         passthrough(text)
       }
-      if (typeof encoding === 'function') {
-        ;(encoding as () => void)()
+      if (is.fn(encoding)) {
+        encoding()
         return true
       }
-      if (typeof cb === 'function') {
-        ;(cb as () => void)()
+      if (is.fn(cb)) {
+        cb()
       }
       return true
     }

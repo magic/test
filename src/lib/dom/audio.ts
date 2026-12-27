@@ -13,6 +13,9 @@
  */
 
 import { initGlobals } from './globals.js'
+import { isObj } from '../guards.js'
+
+import is from '@magic/types'
 
 export type FakeAudioOptions = {
   /**
@@ -36,17 +39,20 @@ const FAKE_AUDIO_KEY = Symbol.for('@magic/test.fake-audio')
 
 type FakeAudioState = FakeAudioOptions & { installed: true }
 
-const getState = (): FakeAudioState | undefined =>
-  ((globalThis as Record<PropertyKey, unknown>)[FAKE_AUDIO_KEY] as FakeAudioState | undefined) ??
-  undefined
+const isFakeAudioState = (v: unknown): v is FakeAudioState => isObj(v) && v.installed === true
+
+const getState = (): FakeAudioState | undefined => {
+  const v = (globalThis as Record<PropertyKey, unknown>)[FAKE_AUDIO_KEY]
+  return isFakeAudioState(v) ? v : undefined
+}
 
 const setState = (state: FakeAudioState): void => {
   ;(globalThis as Record<PropertyKey, unknown>)[FAKE_AUDIO_KEY] = state
 }
 
 const fillOf = (pick: (s: FakeAudioOptions) => number | undefined): number => {
-  const v = pick(getState() ?? ({} as FakeAudioOptions))
-  return typeof v === 'number' ? v : 128
+  const v = pick(getState() ?? {})
+  return is.number(v) ? v : 128
 }
 
 class FakeGainNode {
@@ -61,10 +67,10 @@ class FakeGainNode {
     this.gain = {
       value: 1,
       setTargetAtTime: (v: number) => {
-        this.gain.value = typeof v === 'number' ? v : Number(v)
+        this.gain.value = is.number(v) ? v : Number(v)
       },
       linearRampToValueAtTime: (v: number) => {
-        this.gain.value = typeof v === 'number' ? v : Number(v)
+        this.gain.value = is.number(v) ? v : Number(v)
       },
     }
     this.connect = <T>(dest: T): T => dest
@@ -196,9 +202,10 @@ export const initFakeAudio = (opts: FakeAudioOptions = {}): void => {
   setState({ installed: true, ...opts })
 
   const { window: win } = initGlobals()
-  const FakeAudioContextCtor = FakeAudioContext as unknown as typeof AudioContext
+  // Both slots are dynamic-key views, so the fake class assigns directly —
+  // no `as typeof AudioContext` pretend needed.
   const w = win as unknown as Record<PropertyKey, unknown>
-  w.AudioContext = FakeAudioContextCtor
-  w.webkitAudioContext = FakeAudioContextCtor
-  ;(globalThis as Record<PropertyKey, unknown>).AudioContext = FakeAudioContextCtor
+  w.AudioContext = FakeAudioContext
+  w.webkitAudioContext = FakeAudioContext
+  ;(globalThis as Record<PropertyKey, unknown>).AudioContext = FakeAudioContext
 }

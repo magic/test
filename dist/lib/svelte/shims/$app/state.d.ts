@@ -29,8 +29,8 @@ export interface ShimContext {
     page: Writable<Page>;
     navigating: Writable<Navigation | null>;
     callbacks: {
-        before: Array<(nav: Navigation) => void>;
-        after: Array<(nav: Navigation) => void>;
+        before: Array<(nav: BeforeNavigate) => void>;
+        after: Array<(nav: BeforeNavigate) => void>;
         on: Array<(nav: Navigation) => (() => void) | void>;
     };
 }

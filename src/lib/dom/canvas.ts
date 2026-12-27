@@ -6,6 +6,8 @@ import { createRequire } from 'node:module'
 
 import is from '@magic/types'
 
+import { isObj } from '../guards.js'
+
 type CanvasModule = typeof import('@napi-rs/canvas/node-canvas.js')
 
 let canvasModule: CanvasModule | null = null
@@ -39,31 +41,38 @@ const getCanvasModule = (): CanvasModule => {
 
 let origGetContext: ((type: string, ...args: unknown[]) => unknown) | null = null
 
+/** The slice of the window the polyfill touches (happy-dom's types don't
+ *  expose these element methods, hence the structural view). */
+interface CanvasProtoWorld {
+  HTMLCanvasElement: {
+    prototype: {
+      getContext: (type: string, ...args: unknown[]) => unknown
+      toDataURL: (mimeType?: string, quality?: number) => string
+      toBlob: (callback: (blob: unknown) => void, mimeType?: string, quality?: number) => void
+      width: number
+      height: number
+    }
+  }
+  Blob?: new (parts: unknown[], options?: { type?: string }) => unknown
+}
+
 export const createCanvasPolyfill = (win?: Window): void => {
   // The window is optional for backward compatibility with direct callers
   // (e.g. the canvas tests call createCanvasPolyfill() bare). When omitted,
   // the global window is used — reading it triggers the lazy DOM build if
   // it has not happened yet, exactly like the original implementation,
   // which read globalThis.HTMLCanvasElement directly.
-  const w = (win ?? (globalThis.window as unknown as Window)) as unknown as {
-    HTMLCanvasElement: {
-      prototype: {
-        getContext: (type: string, ...args: unknown[]) => unknown
-        toDataURL: (mimeType?: string, quality?: number) => string
-        toBlob: (callback: (blob: unknown) => void, mimeType?: string, quality?: number) => void
-        width: number
-        height: number
-      }
-    }
-    Blob?: new (parts: unknown[], options?: { type?: string }) => unknown
-  }
+  const w = (win ?? (globalThis.window as unknown as Window)) as unknown as CanvasProtoWorld
   const HTMLCanvasElement = w.HTMLCanvasElement
 
   if (origGetContext) {
     return
   }
 
-  origGetContext = HTMLCanvasElement.prototype.getContext
+  // Captured in a local so the patched method below can delegate without a
+  // non-null assertion (the module-level slot is only a re-install guard).
+  const origGetContextFn = HTMLCanvasElement.prototype.getContext
+  origGetContext = origGetContextFn
 
   // The native canvas backing an element — created on first real use, which
   // is also where the native module loads (getCanvasModule).
@@ -85,7 +94,7 @@ export const createCanvasPolyfill = (win?: Window): void => {
     ...args: unknown[]
   ): unknown {
     if (type !== '2d') {
-      return origGetContext!.call(this, type, ...args)
+      return origGetContextFn.call(this, type, ...args)
     }
 
     // First real canvas use: load the native module here. A broken native
@@ -113,14 +122,13 @@ export const createCanvasPolyfill = (win?: Window): void => {
     ) => string
 
     const drawImageFn = (img: unknown, ...drawArgs: unknown[]): void => {
-      if (!is.object(img)) {
+      if (!isObj(img)) {
         originalDrawImage(img, ...drawArgs)
         return
       }
-      const imgLike = img as { _nodeCanvasImage?: unknown; src?: string }
 
-      if (is.instance(img, NativeImage) || (imgLike && imgLike._nodeCanvasImage)) {
-        const nodeImg = is.instance(img, NativeImage) ? img : imgLike._nodeCanvasImage
+      if (is.instance(img, NativeImage) || img._nodeCanvasImage) {
+        const nodeImg = is.instance(img, NativeImage) ? img : img._nodeCanvasImage
         originalDrawImage(nodeImg, ...drawArgs)
         return
       }
@@ -130,7 +138,7 @@ export const createCanvasPolyfill = (win?: Window): void => {
         return
       }
 
-      const imgSrc = imgLike?.src
+      const imgSrc = img.src
       if (is.string(imgSrc) && imgSrc.startsWith('data:image')) {
         loadImage(imgSrc)
           .then(loadedImg => {

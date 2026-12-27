@@ -68,11 +68,12 @@ export declare const FAKE_WEBGPU_KEY: unique symbol;
  * one adapter, one navigator.gpu, so repeated requestAdapter() calls are
  * consistent.
  */
-export declare const getSharedFakeWebGPU: () => {
+type SharedFakeWebGPU = {
     gpu: FakeGPUObject;
     adapter: FakeGPUObject;
     device: FakeGPUObject;
 };
+export declare const getSharedFakeWebGPU: () => SharedFakeWebGPU;
 /**
  * Patch navigator.gpu and HTMLCanvasElement.prototype.getContext so
  * 'webgpu' returns a fake GPUCanvasContext (the same object on repeated
@@ -85,3 +86,4 @@ export declare const getSharedFakeWebGPU: () => {
  * No-op if already installed.
  */
 export declare const initWebGPU: () => void;
+export {};

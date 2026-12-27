@@ -288,11 +288,20 @@ const mountWithMutex = async (filePath, options, releaseMutex, isAbandoned) => {
     // ignored for every component).
     const ctx = createContext();
     const setupPageContext = () => {
-        const urlStr = options.props?.url || 'http://localhost/';
+        const props = options.props;
+        const urlProp = props?.url;
+        const urlStr = (is.string(urlProp) ? urlProp : undefined) || 'http://localhost/';
         const urlObj = new URL(urlStr);
-        const routeId = options.props?.routeId || '';
-        const params = options.props?.params || {};
-        const data = options.props?.data || {};
+        const routeIdProp = props?.routeId;
+        const routeId = (is.string(routeIdProp) ? routeIdProp : undefined) || '';
+        const paramsProp = props?.params;
+        // $app/state's Page types params as Record<string, string> — a usage
+        // contract on user props; the object-ness IS validated, the value claim
+        // is the contract.
+        const params = (is.objectNative(paramsProp) ? paramsProp : {});
+        // Page.data is unknown — anything (or nothing) is fine, no claim needed.
+        const dataProp = props?.data;
+        const data = dataProp || {};
         ctx.page.set({
             url: urlObj,
             routeId,
@@ -367,7 +376,7 @@ const mountWithMutex = async (filePath, options, releaseMutex, isAbandoned) => {
         // a reference to the DOM the component renders into).
         let contextEntries = null;
         if (rawContext) {
-            const contextObj = isContextFn
+            const contextObj = is.fn(rawContext)
                 ? rawContext({
                     target,
                     props: processedProps,

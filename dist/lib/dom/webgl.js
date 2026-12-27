@@ -213,7 +213,7 @@ export const initWebGL = () => {
             }
             return this.__fakeGL;
         }
-        return orig ? orig.call(this, (type ?? '2d'), attrs) : null;
+        return orig ? orig.call(this, type ?? '2d', attrs) : null;
     };
 };
 //# sourceMappingURL=webgl.js.map

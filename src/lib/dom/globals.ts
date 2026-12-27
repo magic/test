@@ -10,6 +10,8 @@ import { createRequire } from 'node:module'
 
 import is from '@magic/types'
 
+import { isObj } from '../guards.js'
+
 import { createCanvasPolyfill } from './canvas.js'
 import { createImagePolyfill } from './image.js'
 
@@ -133,16 +135,20 @@ export const hasTrackedTimerGlobals = (): boolean => {
 
 export const TIMER_STATE_KEY = Symbol.for('@magic/test.dom-timers')
 
+const isTimerState = (v: unknown): v is TimerState =>
+  isObj(v) && v.registry instanceof Set && v.als instanceof AsyncLocalStorage
+
 const getTimerState = (): TimerState => {
   const g = globalThis as Record<PropertyKey, unknown>
-  let st = g[TIMER_STATE_KEY] as TimerState | undefined
-  if (!st) {
-    st = {
-      registry: new Set<unknown>(),
-      als: new AsyncLocalStorage<TimerBucket | undefined>(),
-    }
-    g[TIMER_STATE_KEY] = st
+  const stored = g[TIMER_STATE_KEY]
+  if (isTimerState(stored)) {
+    return stored
   }
+  const st: TimerState = {
+    registry: new Set<unknown>(),
+    als: new AsyncLocalStorage<TimerBucket | undefined>(),
+  }
+  g[TIMER_STATE_KEY] = st
   return st
 }
 
@@ -194,7 +200,7 @@ export const beginTimerScope = (): TimerScope => {
     let cleared = 0
     for (const id of bucket.timeouts) {
       try {
-        clearTimeout(id as never)
+        clearTimeout(id as string | number | NodeJS.Timeout)
         cleared++
       } catch {
         // never let a weird ID break teardown
@@ -202,7 +208,7 @@ export const beginTimerScope = (): TimerScope => {
     }
     for (const id of bucket.intervals) {
       try {
-        clearInterval(id as never)
+        clearInterval(id as string | number | NodeJS.Timeout)
         cleared++
       } catch {
         // never let a weird ID break teardown
@@ -271,7 +277,7 @@ export const probeDomTimerHealth = async (budgetMs = 150): Promise<'ok' | 'starv
       }
     }, budgetMs)
     try {
-      ;(win.setTimeout as unknown as (cb: () => void, ms: number) => unknown)(() => {
+      win.setTimeout(() => {
         if (done) {
           return
         }
@@ -714,8 +720,8 @@ const installTimerWrappers = (): void => {
     ...args: unknown[]
   ) => {
     const id = window
-      ? window.setTimeout(cb as never, ms as number, ...(args as never[]))
-      : nativeTimers!.setTimeout(cb as never, ms as number, ...(args as never[]))
+      ? window.setTimeout(cb, ms ?? undefined, ...args)
+      : nativeTimers!.setTimeout(cb, ms, ...args)
     recordDomTimer(id, 'timeout')
     return id
   }
@@ -726,13 +732,15 @@ const installTimerWrappers = (): void => {
     }
     try {
       if (window) {
-        window.clearTimeout(id as never)
+        // happy-dom forwards to Node's timers, so real IDs ARE NodeJS.Timeout
+        // objects; the try/catch below (not this claim) is the safety net.
+        window.clearTimeout(id as NodeJS.Timeout)
       }
     } catch {
       // ID unknown to the window — the native clear below handles it
     }
     try {
-      nativeTimers!.clearTimeout(id as never)
+      nativeTimers!.clearTimeout(id)
     } catch {
       // foreign ID — no-op
     }
@@ -743,8 +751,8 @@ const installTimerWrappers = (): void => {
     ...args: unknown[]
   ) => {
     const id = window
-      ? window.setInterval(cb as never, ms as number, ...(args as never[]))
-      : nativeTimers!.setInterval(cb as never, ms as number, ...(args as never[]))
+      ? window.setInterval(cb, ms ?? undefined, ...args)
+      : nativeTimers!.setInterval(cb, ms, ...args)
     recordDomTimer(id, 'interval')
     return id
   }
@@ -755,13 +763,13 @@ const installTimerWrappers = (): void => {
     }
     try {
       if (window) {
-        window.clearInterval(id as never)
+        window.clearInterval(id as NodeJS.Timeout)
       }
     } catch {
       // ID unknown to the window — the native clear below handles it
     }
     try {
-      nativeTimers!.clearInterval(id as never)
+      nativeTimers!.clearInterval(id)
     } catch {
       // foreign ID — no-op
     }

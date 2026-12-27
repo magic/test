@@ -1,4 +1,5 @@
 import { parentPort } from 'node:worker_threads';
+import is from '@magic/types';
 // Worker-side setup that emulates just enough of the Web Worker global
 // scope for a browser worker bundle (e.g. maplibre-gl's worker script) to
 // run inside a node worker_thread. This file is the first import of the
@@ -61,7 +62,7 @@ class ImageDataPoly {
         this.data = new Uint8ClampedArray(width * height * 4);
     }
 }
-if (typeof g.ImageData === 'undefined') {
+if (is.undef(g.ImageData)) {
     g.ImageData = ImageDataPoly;
 }
 class WorkerGlobalScope {

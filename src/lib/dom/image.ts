@@ -5,6 +5,8 @@ import { createRequire } from 'node:module'
 
 import is from '@magic/types'
 
+import { isArr, isObj } from '../guards.js'
+
 // The @napi-rs/canvas native binding is loaded lazily on first data-URL use
 // (same pattern as ./canvas.ts): it is a ~85ms native-module load that every
 // process paying for it (main, every worker, every loader thread) does not
@@ -89,14 +91,18 @@ const PENDING_DECODES_KEY = Symbol.for('@magic/test.image-pending-decodes')
 
 type PendingDecode = { start: number; label: string }
 
+const isPendingDecode = (v: unknown): v is PendingDecode =>
+  isObj(v) && is.number(v.start) && is.str(v.label)
+
 /** @internal testable accessor — the live pending-decode list (shared slot) */
 export const getPendingImageDecodes = (): PendingDecode[] => {
   const g = globalThis as Record<PropertyKey, unknown>
-  let list = g[PENDING_DECODES_KEY] as PendingDecode[] | undefined
-  if (!list) {
-    list = []
-    g[PENDING_DECODES_KEY] = list
+  const stored = g[PENDING_DECODES_KEY]
+  if (isArr(stored) && stored.every(isPendingDecode)) {
+    return stored
   }
+  const list: PendingDecode[] = []
+  g[PENDING_DECODES_KEY] = list
   return list
 }
 
@@ -134,8 +140,11 @@ const POLYFILL_KEY = Symbol.for('@magic/test.image-polyfill')
 // dispatch must not double-fire.
 const SUPPRESS_NATIVE_KEY = Symbol.for('@magic/test.image-suppress-native')
 
-const getListenerMap = (img: object): ListenerMap | undefined =>
-  (img as Record<PropertyKey, unknown>)[LISTENERS_KEY] as ListenerMap | undefined
+const getListenerMap = (img: object): ListenerMap | undefined => {
+  const map = (img as Record<PropertyKey, unknown>)[LISTENERS_KEY]
+  // instanceof narrows to Map<any, any>, which IS a ListenerMap — no cast.
+  return map instanceof Map ? map : undefined
+}
 
 const imagePolyfillCache = new WeakMap<Window, new () => ImageInstance>()
 export const createImagePolyfill = (win: Window): new () => ImageInstance => {
@@ -211,18 +220,17 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
     listener: ImageListener,
     options?: boolean | { once?: boolean } | null,
   ): void {
-    const img = this as unknown as Record<PropertyKey, unknown>
     let map = getListenerMap(this)
     if (!map) {
       map = new Map()
-      Object.defineProperty(img, LISTENERS_KEY, {
+      Object.defineProperty(this, LISTENERS_KEY, {
         value: map,
         enumerable: false,
         configurable: true,
         writable: true,
       })
     }
-    const once = is.object(options) ? Boolean((options as { once?: boolean }).once) : false
+    const once = isObj(options) ? Boolean(options.once) : false
     const list = map.get(type) ?? []
     list.push({ listener, once })
     map.set(type, list)
@@ -252,12 +260,18 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
 
   const invokeListener = (entry: ListenerEntry, img: ImageInstance, event: unknown): void => {
     const listener = entry.listener
+    // Listeners are STORED with `never` event params (the contravariance
+    // trick that makes any listener shape assignable); erasing the param at
+    // the single invocation point is the boundary for that trick.
     if (is.fn(listener)) {
       ;(listener as (event: unknown) => void).call(img, event)
       return
     }
-    if (is.object(listener) && is.fn((listener as { handleEvent?: unknown }).handleEvent)) {
-      ;(listener as { handleEvent: (event: unknown) => void }).handleEvent.call(listener, event)
+    if (is.object(listener)) {
+      const handleEvent = listener.handleEvent
+      if (is.fn(handleEvent)) {
+        ;(handleEvent as (event: unknown) => void).call(listener, event)
+      }
     }
   }
 
@@ -286,7 +300,8 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
   // tracked listeners for the event type. A pass-through while the native
   // src setter is running (SUPPRESS_NATIVE_KEY), see above.
   polyProto.dispatchEvent = function (this: ImageInstance, event: { type?: string }): boolean {
-    if ((this as unknown as Record<PropertyKey, unknown>)[SUPPRESS_NATIVE_KEY]) {
+    const self = this as ImageInstance & Record<PropertyKey, unknown>
+    if (self[SUPPRESS_NATIVE_KEY]) {
       return true
     }
     const type = event?.type
@@ -301,9 +316,9 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
   // object for both, like a real dispatch.
   const notify = (img: ImageInstance, type: 'load' | 'error'): void => {
     const event = new win.Event(type)
-    const handler = (img as unknown as Record<string, unknown>)[`on${type}`]
+    const handler = (img as ImageInstance & Record<string, unknown>)[`on${type}`]
     if (is.fn(handler)) {
-      ;(handler as (event: unknown) => void).call(img, event)
+      handler.call(img, event)
     }
     fireListeners(img, type, event)
   }
@@ -311,7 +326,7 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
   Object.defineProperty(polyProto, 'src', {
     get(): string {
       if (srcDesc?.get) {
-        return srcDesc.get.call(this) as string
+        return srcDesc.get.call(this)
       }
       return ''
     },
@@ -323,7 +338,7 @@ export const createImagePolyfill = (win: Window): new () => ImageInstance => {
           // happy-dom dispatches its own synchronous 'load' (data URLs) /
           // 'error' (invalid URLs) from inside the native setter — suppress
           // it; the decode promise below fires the real notification.
-          const img = this as unknown as Record<PropertyKey, unknown>
+          const img = this as ImageInstance & Record<PropertyKey, unknown>
           img[SUPPRESS_NATIVE_KEY] = true
           try {
             srcDesc.set.call(this, value)

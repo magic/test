@@ -22,6 +22,7 @@
  * Returns the adjusted map as JSON — or the input unchanged when there is
  * nothing to adjust (no map, no edits, undecodable mappings).
  */
+import is from '@magic/types';
 import { decodeSourceMap } from '../../coverage/sourcemap.js';
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const encodeVLQ = (value) => {
@@ -76,7 +77,7 @@ export const adjustSourceMap = (mapJson, before, after, edits) => {
     catch {
         return mapJson;
     }
-    if (!raw || typeof raw.mappings !== 'string' || raw.mappings.length === 0) {
+    if (!raw || !is.str(raw.mappings) || raw.mappings.length === 0) {
         return mapJson;
     }
     // Only edits that actually change the code matter; a no-op "edit" would

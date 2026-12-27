@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import is from '@magic/types';
+import { isObj } from '../guards.js';
 import { createCanvasPolyfill } from './canvas.js';
 import { createImagePolyfill } from './image.js';
 let window = null;
@@ -71,16 +72,18 @@ export const hasTrackedTimerGlobals = () => {
     return !!st && st[TRACKED_TIMER_KEY] === true;
 };
 export const TIMER_STATE_KEY = Symbol.for('@magic/test.dom-timers');
+const isTimerState = (v) => isObj(v) && v.registry instanceof Set && v.als instanceof AsyncLocalStorage;
 const getTimerState = () => {
     const g = globalThis;
-    let st = g[TIMER_STATE_KEY];
-    if (!st) {
-        st = {
-            registry: new Set(),
-            als: new AsyncLocalStorage(),
-        };
-        g[TIMER_STATE_KEY] = st;
+    const stored = g[TIMER_STATE_KEY];
+    if (isTimerState(stored)) {
+        return stored;
     }
+    const st = {
+        registry: new Set(),
+        als: new AsyncLocalStorage(),
+    };
+    g[TIMER_STATE_KEY] = st;
     return st;
 };
 const DOM_TIMER_TRACKING_CAP = 10_000;
@@ -190,7 +193,6 @@ export const probeDomTimerHealth = async (budgetMs = 150) => {
             }
         }, budgetMs);
         try {
-            ;
             win.setTimeout(() => {
                 if (done) {
                     return;
@@ -615,7 +617,7 @@ const installTimerWrappers = () => {
     }
     const trackedSetTimeout = (cb, ms, ...args) => {
         const id = window
-            ? window.setTimeout(cb, ms, ...args)
+            ? window.setTimeout(cb, ms ?? undefined, ...args)
             : nativeTimers.setTimeout(cb, ms, ...args);
         recordDomTimer(id, 'timeout');
         return id;
@@ -627,6 +629,8 @@ const installTimerWrappers = () => {
         }
         try {
             if (window) {
+                // happy-dom forwards to Node's timers, so real IDs ARE NodeJS.Timeout
+                // objects; the try/catch below (not this claim) is the safety net.
                 window.clearTimeout(id);
             }
         }
@@ -642,7 +646,7 @@ const installTimerWrappers = () => {
     };
     const trackedSetInterval = (cb, ms, ...args) => {
         const id = window
-            ? window.setInterval(cb, ms, ...args)
+            ? window.setInterval(cb, ms ?? undefined, ...args)
             : nativeTimers.setInterval(cb, ms, ...args);
         recordDomTimer(id, 'interval');
         return id;

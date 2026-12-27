@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import is from '@magic/types';
+import { isArr, isObj } from '../guards.js';
 // The @napi-rs/canvas native binding is loaded lazily on first data-URL use
 // (same pattern as ./canvas.ts): it is a ~85ms native-module load that every
 // process paying for it (main, every worker, every loader thread) does not
@@ -69,14 +70,16 @@ export const parsePngDimensions = (dataUrl) => {
  * listener registry below).
  * ------------------------------------------------------------------------ */
 const PENDING_DECODES_KEY = Symbol.for('@magic/test.image-pending-decodes');
+const isPendingDecode = (v) => isObj(v) && is.number(v.start) && is.str(v.label);
 /** @internal testable accessor — the live pending-decode list (shared slot) */
 export const getPendingImageDecodes = () => {
     const g = globalThis;
-    let list = g[PENDING_DECODES_KEY];
-    if (!list) {
-        list = [];
-        g[PENDING_DECODES_KEY] = list;
+    const stored = g[PENDING_DECODES_KEY];
+    if (isArr(stored) && stored.every(isPendingDecode)) {
+        return stored;
     }
+    const list = [];
+    g[PENDING_DECODES_KEY] = list;
     return list;
 };
 /**
@@ -107,7 +110,11 @@ const POLYFILL_KEY = Symbol.for('@magic/test.image-polyfill');
 // width/height/complete and _nodeCanvasImage are in place), so the native
 // dispatch must not double-fire.
 const SUPPRESS_NATIVE_KEY = Symbol.for('@magic/test.image-suppress-native');
-const getListenerMap = (img) => img[LISTENERS_KEY];
+const getListenerMap = (img) => {
+    const map = img[LISTENERS_KEY];
+    // instanceof narrows to Map<any, any>, which IS a ListenerMap — no cast.
+    return map instanceof Map ? map : undefined;
+};
 const imagePolyfillCache = new WeakMap();
 export const createImagePolyfill = (win) => {
     const cached = imagePolyfillCache.get(win);
@@ -169,18 +176,17 @@ export const createImagePolyfill = (win) => {
         enumerable: false,
     });
     polyProto.addEventListener = function (type, listener, options) {
-        const img = this;
         let map = getListenerMap(this);
         if (!map) {
             map = new Map();
-            Object.defineProperty(img, LISTENERS_KEY, {
+            Object.defineProperty(this, LISTENERS_KEY, {
                 value: map,
                 enumerable: false,
                 configurable: true,
                 writable: true,
             });
         }
-        const once = is.object(options) ? Boolean(options.once) : false;
+        const once = isObj(options) ? Boolean(options.once) : false;
         const list = map.get(type) ?? [];
         list.push({ listener, once });
         map.set(type, list);
@@ -204,14 +210,20 @@ export const createImagePolyfill = (win) => {
     };
     const invokeListener = (entry, img, event) => {
         const listener = entry.listener;
+        // Listeners are STORED with `never` event params (the contravariance
+        // trick that makes any listener shape assignable); erasing the param at
+        // the single invocation point is the boundary for that trick.
         if (is.fn(listener)) {
             ;
             listener.call(img, event);
             return;
         }
-        if (is.object(listener) && is.fn(listener.handleEvent)) {
-            ;
-            listener.handleEvent.call(listener, event);
+        if (is.object(listener)) {
+            const handleEvent = listener.handleEvent;
+            if (is.fn(handleEvent)) {
+                ;
+                handleEvent.call(listener, event);
+            }
         }
     };
     const fireListeners = (img, type, event) => {
@@ -238,7 +250,8 @@ export const createImagePolyfill = (win) => {
     // tracked listeners for the event type. A pass-through while the native
     // src setter is running (SUPPRESS_NATIVE_KEY), see above.
     polyProto.dispatchEvent = function (event) {
-        if (this[SUPPRESS_NATIVE_KEY]) {
+        const self = this;
+        if (self[SUPPRESS_NATIVE_KEY]) {
             return true;
         }
         const type = event?.type;
@@ -254,7 +267,6 @@ export const createImagePolyfill = (win) => {
         const event = new win.Event(type);
         const handler = img[`on${type}`];
         if (is.fn(handler)) {
-            ;
             handler.call(img, event);
         }
         fireListeners(img, type, event);

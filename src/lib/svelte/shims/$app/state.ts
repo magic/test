@@ -49,8 +49,10 @@ export interface ShimContext {
   page: Writable<Page>
   navigating: Writable<Navigation | null>
   callbacks: {
-    before: Array<(nav: Navigation) => void>
-    after: Array<(nav: Navigation) => void>
+    // before/after handlers receive the FULL navigation object (with
+    // `cancel`); `on` handlers get the plain Navigation shape.
+    before: Array<(nav: BeforeNavigate) => void>
+    after: Array<(nav: BeforeNavigate) => void>
     on: Array<(nav: Navigation) => (() => void) | void>
   }
 }

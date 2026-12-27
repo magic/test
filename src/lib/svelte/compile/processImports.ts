@@ -198,7 +198,7 @@ const processImportsImplWithEdits = async (
     // { default: url } form; named/mixed imports bind every local name to
     // the url (a harmless fallback for a pathological shape). `stub` from
     // astParse hardcodes `{}` as the value, so it is not reusable here.
-    if ('assetUrl' in result && typeof result.assetUrl === 'string') {
+    if ('assetUrl' in result && is.str(result.assetUrl)) {
       const assetUrl = result.assetUrl
       const decls = localNames
         .map(

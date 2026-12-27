@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import is from '@magic/types';
+import { isObj } from '../guards.js';
 let canvasModule = null;
 let canvasLoadError = null;
 // Load the canvas native module lazily on first use instead of at module
@@ -40,7 +41,10 @@ export const createCanvasPolyfill = (win) => {
     if (origGetContext) {
         return;
     }
-    origGetContext = HTMLCanvasElement.prototype.getContext;
+    // Captured in a local so the patched method below can delegate without a
+    // non-null assertion (the module-level slot is only a re-install guard).
+    const origGetContextFn = HTMLCanvasElement.prototype.getContext;
+    origGetContext = origGetContextFn;
     // The native canvas backing an element — created on first real use, which
     // is also where the native module loads (getCanvasModule).
     const ensureNodeCanvas = (el) => {
@@ -52,7 +56,7 @@ export const createCanvasPolyfill = (win) => {
     };
     HTMLCanvasElement.prototype.getContext = function (type, ...args) {
         if (type !== '2d') {
-            return origGetContext.call(this, type, ...args);
+            return origGetContextFn.call(this, type, ...args);
         }
         // First real canvas use: load the native module here. A broken native
         // module throws a catchable Error that fails this test (and the suite),
@@ -69,13 +73,12 @@ export const createCanvasPolyfill = (win) => {
         // napi-rs keeps encoding on the canvas object, not the 2d context
         const originalToDataURL = nodeCanvas.toDataURL.bind(nodeCanvas);
         const drawImageFn = (img, ...drawArgs) => {
-            if (!is.object(img)) {
+            if (!isObj(img)) {
                 originalDrawImage(img, ...drawArgs);
                 return;
             }
-            const imgLike = img;
-            if (is.instance(img, NativeImage) || (imgLike && imgLike._nodeCanvasImage)) {
-                const nodeImg = is.instance(img, NativeImage) ? img : imgLike._nodeCanvasImage;
+            if (is.instance(img, NativeImage) || img._nodeCanvasImage) {
+                const nodeImg = is.instance(img, NativeImage) ? img : img._nodeCanvasImage;
                 originalDrawImage(nodeImg, ...drawArgs);
                 return;
             }
@@ -83,7 +86,7 @@ export const createCanvasPolyfill = (win) => {
                 originalDrawImage(img, ...drawArgs);
                 return;
             }
-            const imgSrc = imgLike?.src;
+            const imgSrc = img.src;
             if (is.string(imgSrc) && imgSrc.startsWith('data:image')) {
                 loadImage(imgSrc)
                     .then(loadedImg => {

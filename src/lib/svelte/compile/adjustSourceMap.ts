@@ -23,6 +23,8 @@
  * nothing to adjust (no map, no edits, undecodable mappings).
  */
 
+import is from '@magic/types'
+
 import { decodeSourceMap } from '../../coverage/sourcemap.js'
 
 /** One rewrite of `code`: replace [start, end) with `text`. */
@@ -102,7 +104,7 @@ export const adjustSourceMap = (
   } catch {
     return mapJson
   }
-  if (!raw || typeof raw.mappings !== 'string' || raw.mappings.length === 0) {
+  if (!raw || !is.str(raw.mappings) || raw.mappings.length === 0) {
     return mapJson
   }
 
