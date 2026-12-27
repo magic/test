@@ -269,7 +269,7 @@ export interface Suite {
 export interface TestsWithHooks {
   beforeAll?: SuiteHook
   afterAll?: CleanupFunction
-  fn?: () => unknown | Promise<unknown>
+  fn?: () => unknown
 }
 
 /**
@@ -346,7 +346,7 @@ export type InputValue = JsonSafeArg | JsonSafeArg[]
 export interface TestObject {
   beforeAll?: SuiteHook
   afterAll?: CleanupFunction
-  fn?: () => unknown | Promise<unknown>
+  fn?: () => unknown
   tests?: TestCollection
   /** Run every test inside this suite in a real browser (see Test.browser). */
   browser?: boolean
@@ -359,7 +359,7 @@ export interface TestObject {
 export interface TestCollectionObject {
   beforeAll?: SuiteHook
   afterAll?: CleanupFunction
-  fn?: () => unknown | Promise<unknown>
+  fn?: () => unknown
   tests?: TestCollection
   nested?: TestCollection
   /** Run every test inside this suite in a real browser (see Test.browser). */
@@ -370,15 +370,16 @@ export interface TestCollectionObject {
 export type TestCollection = Test[] | TestCollectionObject
 
 /**
- * Simple cleanup function returned by before hooks.
+ * Simple cleanup function returned by before hooks. Returns `unknown` on
+ * purpose: it may return anything (including a promise, a value, or nothing).
  */
-export type CleanupFunction = () => unknown | Promise<unknown>
+export type CleanupFunction = () => unknown
 
 /**
  * Suite-level hook (beforeAll/afterAll/beforeEach/afterEach).
- * No params. beforeAll can return cleanup function.
+ * No params. beforeAll can return a cleanup function (hence `unknown`).
  */
-export type SuiteHook = () => unknown | Promise<unknown | CleanupFunction>
+export type SuiteHook = () => unknown
 
 /**
  * Suite-level hook that accepts optional test suites parameter.
