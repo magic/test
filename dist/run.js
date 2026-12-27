@@ -7,7 +7,7 @@ import { stats, createStore, ERRORS, Store } from './lib/index.js';
 import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompiles.js';
 import { printTraceSummary, isTraceEnabled } from './lib/trace/timing.js';
 import { partitionCollection } from './run/browser/partition.js';
-import { runBrowserFiles } from './run/browser/runner.js';
+import { runBrowserFilesInWorker } from './run/browser/workerRunner.js';
 import { isolation } from './run/isolation.js';
 import { printWorkerTraceSummary } from './run/lib/isolation/trace.js';
 import { drainIsolationWorkers } from './run/lib/isolation/worker.js';
@@ -193,6 +193,26 @@ export const run = async (tests, options = {}) => {
             runEntries.push([name, nodeTests]);
         }
     }
+    // Browser phase: STARTED NOW, concurrently with the node suites below, in
+    // a dedicated worker thread (browserWorker.ts). The worker keeps the CDP
+    // driver's pristine-global swap away from the node suites' happy-dom
+    // installs (and vice versa), and the two phases share no other state -
+    // only the browser phase's RESULTS, merged here afterwards. Merging +
+    // printing still happen after the node suites settle, so the output order
+    // stays deterministic (node first, browser second).
+    let browserPromise = null;
+    if (browserKeys.length > 0) {
+        // runBrowserFilesInWorker never rejects by contract (worker deaths come
+        // back as outcome.error); the catch is a guard against an unexpected
+        // throw becoming an unhandled rejection while nobody awaits the promise
+        // yet (node suites run in the meantime).
+        browserPromise = runBrowserFilesInWorker(browserKeys).catch(e => ({
+            suites: [],
+            results: [],
+            skipped: false,
+            error: is.error(e) ? e.message : String(e),
+        }));
+    }
     // Pre-compile Svelte components referenced by the tests so the one-time
     // compile cost (including the full dependency graph) is paid here, outside
     // any per-test timeout. No-op when no components are referenced.
@@ -224,16 +244,22 @@ export const run = async (tests, options = {}) => {
     // Filter out undefined (aborted) results
     const validSuites = suites.filter(s => !is.undef(s));
     if (aborted) {
+        // The browser phase may still be in flight (it started with the node
+        // suites): await it so its browser gets closed, then leave without
+        // merging anything.
+        if (browserPromise) {
+            await browserPromise;
+        }
         log.warn('Test run was aborted');
         return;
     }
-    // Browser phase: run every file with `browser: true` leaves in a real
-    // (headless Chromium-family) browser, then merge its results into the same
-    // store/summary as the node results. Runs AFTER the node suites so output
-    // order stays deterministic (node first, browser second).
+    // Browser phase: every file with `browser: true` leaves ran in a real
+    // (headless Chromium-family) browser CONCURRENTLY with the node suites
+    // above; merge its results into the same store/summary as the node results
+    // now, so output order stays deterministic (node first, browser second).
     let browserFailed = false;
-    if (browserKeys.length > 0) {
-        const outcome = await runBrowserFiles(browserKeys);
+    if (browserPromise) {
+        const outcome = await browserPromise;
         if (outcome.error) {
             log.error(ERRORS.E_BROWSER, outcome.error);
             browserFailed = true;

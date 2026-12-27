@@ -1764,7 +1764,12 @@ both halves always agree (same resolution rule on both sides).
 imports, `#` aliases and dynamic `import()` with string literals), serves it
 on an ephemeral loopback file server (TypeScript transpiled on the fly, with
 inline source maps), opens a page in ONE headless Chromium and polls for the
-results. Files with browser leaves run in parallel pages (bounded pool,
+results. The browser phase starts at the beginning of the run and runs
+**concurrently** with the node suites, in a dedicated worker thread (isolated
+`globalThis`: the node suites' happy-dom globals and the CDP driver's
+pristine-global swap can never collide with each other); its results merge
+into the same summary after the node suites print, so the output order stays
+deterministic. Files with browser leaves run in parallel pages (bounded pool,
 default 8). V8 coverage collected in the browser flows through the same
 coverage pipeline as node coverage (when `NODE_V8_COVERAGE` is set).
 

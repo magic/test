@@ -3,8 +3,9 @@ import is from '@magic/types'
 import { browserOnly } from '#src/run/browser/filter.js'
 
 // Live browser-mode check: these leaves run in real Chromium via the runner
-// wiring (run.ts -> runBrowserFiles). Kept as a permanent regression test for
-// the browser path (opt-in: `browser: true` — no browser, no launch).
+// wiring (run.ts -> runBrowserFilesInWorker -> browserWorker -> runBrowserFiles).
+// Kept as a permanent regression test for the
+// browser path (opt-in: `browser: true` — no browser, no launch).
 export default [
   {
     name: 'browser-live: string predicate passes in Chromium',

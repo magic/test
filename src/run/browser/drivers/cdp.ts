@@ -151,9 +151,10 @@ const realWebSocket = (): typeof WebSocket =>
  *    (happy-dom's queue never drains -> 'open'/'message' never fire) and
  *    constructs events with the GLOBAL `Event` (happy-dom's Event fails
  *    Node's internal brand check -> dispatch throws).
- *  - The swap window is exactly the browser phase: run() finishes all node
- *    suites BEFORE launching the browser, and worker threads have their own
- *    globals, so no node test observes the swapped values. close() restores.
+ *  - The swap window is the browser phase, which runs in its OWN worker
+ *    thread (browserWorker.ts) CONCURRENTLY with the node suites: that
+ *    thread's globalThis is never polluted by happy-dom, and the swap never
+ *    reaches the main thread's node tests. close() restores.
  *
  * One driver per run is the design (a single browser serves all files);
  * the guard makes a second install a no-op rather than corrupting the save.

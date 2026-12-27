@@ -441,7 +441,7 @@ export default [
 `),
 
   p([
-    'The runner splits each file: node leaves run on node, browser leaves run in ONE headless Chromium (parallel pages, bounded pool) over an ephemeral loopback file server (TypeScript transpiled on the fly, inline source maps; static imports, # aliases and dynamic import() with string literals are resolved). V8 coverage collected in the browser flows through the same coverage pipeline as node coverage.',
+    'The runner splits each file: node leaves run on node, browser leaves run in ONE headless Chromium (parallel pages, bounded pool) over an ephemeral loopback file server (TypeScript transpiled on the fly, inline source maps; static imports, # aliases and dynamic import() with string literals are resolved). The browser phase starts with the run and runs concurrently with the node suites in a dedicated worker thread (isolated globals: the node suites’ happy-dom globals and the driver’s pristine-global swap never collide; results merge into the same summary after the node suites print). V8 coverage collected in the browser flows through the same coverage pipeline as node coverage.',
   ]),
 
   p([
