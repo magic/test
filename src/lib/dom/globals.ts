@@ -11,7 +11,6 @@ import { createRequire } from 'node:module'
 import is from '@magic/types'
 
 import { isObj } from '../guards.js'
-
 import { createCanvasPolyfill } from './canvas.js'
 import { createImagePolyfill } from './image.js'
 

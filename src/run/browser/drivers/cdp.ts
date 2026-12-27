@@ -6,10 +6,10 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 
+import is from '@magic/types'
+
 import { getPristineGlobal } from '../../../lib/dom/globals.js'
 import { isArr, isObj } from '../../../lib/guards.js'
-
-import is from '@magic/types'
 
 /**
  * CDP driver — the only driver (Chrome/Chromium/Edge all speak CDP).

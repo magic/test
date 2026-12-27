@@ -12,10 +12,10 @@
  * installed automatically by initGlobals.
  */
 
-import { initGlobals } from './globals.js'
-import { isObj } from '../guards.js'
-
 import is from '@magic/types'
+
+import { isObj } from '../guards.js'
+import { initGlobals } from './globals.js'
 
 export type FakeAudioOptions = {
   /**

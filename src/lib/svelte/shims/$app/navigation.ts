@@ -5,12 +5,7 @@
 import is from '@magic/types'
 
 import { get } from 'svelte/store'
-import {
-  getContext,
-  getDefaultContext,
-  type Navigation,
-  type BeforeNavigate,
-} from './state.js'
+import { getContext, getDefaultContext, type Navigation, type BeforeNavigate } from './state.js'
 
 interface AfterNavigate {
   from: URL

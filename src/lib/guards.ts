@@ -15,5 +15,4 @@ export const isObj = (v: unknown): v is Record<string, unknown> =>
 export const isArr = (v: unknown): v is unknown[] => Array.isArray(v)
 
 /** A callable of any arity (the sound replacement for the `Function` type). */
-export const isFn = (v: unknown): v is (...args: unknown[]) => unknown =>
-  typeof v === 'function'
+export const isFn = (v: unknown): v is (...args: unknown[]) => unknown => typeof v === 'function'

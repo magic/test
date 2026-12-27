@@ -95,8 +95,7 @@ interface SuiteCtx {
 }
 
 /** A value worth recursing into as a named nested suite. */
-const isSuiteLike = (v: unknown): boolean =>
-  isArr(v) || (isObj(v) && ('tests' in v || 'fn' in v))
+const isSuiteLike = (v: unknown): boolean => isArr(v) || (isObj(v) && ('tests' in v || 'fn' in v))
 
 const errMessage = (e: unknown): string => (is.error(e) ? e.message : String(e))
 
@@ -299,10 +298,7 @@ const runLeaf = async (
 }
 
 /** Run one array item: a leaf (`fn`), a nested suite, or a nested array. */
-const runItem = async (
-  item: unknown,
-  ctx: SuiteCtx,
-): Promise<BrowserTestResult[]> => {
+const runItem = async (item: unknown, ctx: SuiteCtx): Promise<BrowserTestResult[]> => {
   if (isArr(item)) {
     return runArray(item, ctx)
   }

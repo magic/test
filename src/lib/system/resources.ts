@@ -185,9 +185,7 @@ export const detectResources = (read: Reader = readFileOrUndefined): SystemResou
   // The binding constraint wins. Keep the fractional value: worker counts floor
   // it (never over-subscribe a quota we cannot honour), import concurrency
   // ceils it (queueing an import is cheaper than stalling the suite).
-  const candidates = [affinity, quota, cpuset].filter(
-    (v): v is number => is.number(v) && v > 0,
-  )
+  const candidates = [affinity, quota, cpuset].filter((v): v is number => is.number(v) && v > 0)
   const raw = candidates.length > 0 ? Math.min(...candidates) : affinity
 
   return {

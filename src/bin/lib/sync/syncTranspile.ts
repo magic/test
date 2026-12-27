@@ -3,11 +3,10 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 
 import fs from '@magic/fs'
+import is from '@magic/types'
 
 import { CACHE_DIR, getCwd } from '../../../constants.js'
 import { isObj } from '../../../lib/guards.js'
-
-import is from '@magic/types'
 import { traceStart, traceEnd } from '../../../lib/trace/timing.js'
 import { mkdirpSync, writeTextAtomic } from './syncFs.js'
 

@@ -145,8 +145,7 @@ const createFakeGPUTextureView = (
   withFallback({
     dimension: strField(descriptor, 'dimension') ?? '2d',
     baseMipLevel: numField(descriptor, 'baseMipLevel') ?? 0,
-    mipLevelCount:
-      numField(descriptor, 'mipLevelCount') ?? numField(texture, 'mipLevelCount') ?? 1,
+    mipLevelCount: numField(descriptor, 'mipLevelCount') ?? numField(texture, 'mipLevelCount') ?? 1,
     baseArrayLayer: numField(descriptor, 'baseArrayLayer') ?? 0,
     arrayLayerCount: numField(descriptor, 'arrayLayerCount') ?? 1,
     format: strField(texture, 'format') ?? 'rgba8unorm',

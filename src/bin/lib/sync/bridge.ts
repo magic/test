@@ -2,9 +2,9 @@ import type { MessagePort } from 'node:worker_threads'
 
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads'
 
-import { isObj } from '../../../lib/guards.js'
-
 import is from '@magic/types'
+
+import { isObj } from '../../../lib/guards.js'
 
 /**
  * The bridge: synchronous hooks calling into the async pipeline.
@@ -108,11 +108,7 @@ const spawnBridgeWorker = (
       port: channel.port1,
     }
   } catch (error) {
-    if (
-      execArgv.length > 0 &&
-      isObj(error) &&
-      error.code === 'ERR_WORKER_INVALID_EXEC_ARGV'
-    ) {
+    if (execArgv.length > 0 && isObj(error) && error.code === 'ERR_WORKER_INVALID_EXEC_ARGV') {
       // A fresh channel per attempt: the failed spawn may have consumed the
       // transferred port2.
       const retryChannel = new MessageChannel()

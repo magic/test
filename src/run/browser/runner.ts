@@ -12,14 +12,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import log from '@magic/log'
 import is from '@magic/types'
 
-import { getTestTimeout } from '../lib/getTestTimeout.js'
 import { isArr, isObj } from '../../lib/guards.js'
-import {
-  createCdpDriver,
-  type CdpDriver,
-  type CdpPage,
-  type CdpPageEvent,
-} from './drivers/cdp.js'
+import { getTestTimeout } from '../lib/getTestTimeout.js'
+import { createCdpDriver, type CdpDriver, type CdpPage, type CdpPageEvent } from './drivers/cdp.js'
 import { createDefaultDeps, resolveBrowser } from './resolveBrowser.js'
 import { buildGraph, urlFor, type BrowserGraph } from './resolver/index.js'
 import { startFileServer, type FileServer, type ServedTranspilation } from './server.js'
@@ -453,8 +448,7 @@ export const runBrowserFiles = async (
   // 3. Launch the browser ONCE for the whole run.
   // Chromium refuses to sandbox as root (containers/CI); add --no-sandbox
   // there, nowhere else.
-  const defaultArgs =
-    is.fn(process.getuid) && process.getuid() === 0 ? ['--no-sandbox'] : []
+  const defaultArgs = is.fn(process.getuid) && process.getuid() === 0 ? ['--no-sandbox'] : []
   const driver = createCdpDriver({
     executable: resolved.executable,
     headed: options.headed,
