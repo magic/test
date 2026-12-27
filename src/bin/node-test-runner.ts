@@ -44,6 +44,9 @@ import type {
   ComponentProps,
   TestContext,
   TestObject,
+  TestResult,
+  Suite,
+  TestCollection,
 } from '../types.js'
 
 import { describe, before, after, beforeEach, afterEach, it } from 'node:test'
@@ -65,6 +68,7 @@ import {
   afterAllFileNames,
 } from '../lib/hookFiles.js'
 import { stats, warnLazySuite, lazySuiteWarning } from '../lib/index.js'
+import { partitionCollection } from '../run/browser/partition.js'
 import { evaluateTestResult, getTestTimeout } from '../run/lib/index.js'
 import { maybeInjectMagic } from './lib/index.js'
 import { getDtsExcludes } from './unit.js'
@@ -103,6 +107,15 @@ const EXCLUDED_DIRS = ['node_modules', '.tmp', '.git']
 const INCLUDED_EXTENSIONS = ['.js', '.ts', '.mjs']
 
 const discoveredFiles: string[] = []
+
+/**
+ * Record keys (path under test/) of files whose DEFAULT export has
+ * `browser: true` leaves, collected by processFile. registerTests runs these
+ * through the browser runner and registers the results as node:test suites.
+ * (Named-export browser tests are not routed here — like the unit runner,
+ * only the default export is collected as a suite.)
+ */
+export const browserFileKeys: string[] = []
 
 // Hook file names/order: canonical list lives in src/lib/hookFiles.ts
 
@@ -529,13 +542,23 @@ export const processFile = async (filePath: string): Promise<RunnerSuite[]> => {
     // single-test object exports — pass the same key.
     const recordKey = filePath.replace(testDir, '')
     const lazyWarnings: string[] = []
-    const tests = await convertSuite(mod.default, filePath, recordKey, lazyWarnings)
+    // Browser leaves run in a real browser (registerTests collects the file
+    // via browserFileKeys and runs it through the browser runner); only the
+    // node leaves are converted to node:test items here. Containment: a file
+    // with no browser leaves converts the ORIGINAL collection, so the
+    // non-browser path is untouched.
+    const { nodeTests, hasBrowser } = partitionCollection(mod.default as TestCollection)
+    if (hasBrowser) {
+      browserFileKeys.push(recordKey)
+    }
+    const nodeCollection = hasBrowser ? nodeTests : mod.default
+    const tests = await convertSuite(nodeCollection, filePath, recordKey, lazyWarnings)
     for (const label of lazyWarnings) {
       log.warn(lazySuiteWarning(label))
     }
 
     if (tests.length > 0) {
-      suites.push({ name: suiteName, tests, hooks: mod.default as Record<string, unknown> })
+      suites.push({ name: suiteName, tests, hooks: nodeCollection as Record<string, unknown> })
     }
   }
 
@@ -668,8 +691,77 @@ const wireSuiteHooks = (hooks: TestHooks | Record<string, unknown>, suiteArg: un
   }
 }
 
+/**
+ * A browser `TestResult` becomes a node:test item that asserts its ALREADY
+ * KNOWN outcome — the browser run happened during collection (registerTests),
+ * so the `it()` body only re-throws a failure. The name prefers the test's
+ * `info`, then the cleaned fn source (`msg`), then the suite/file name.
+ */
+const browserResultToTestItem = (r: TestResult): TestItem => ({
+  name: r.info || r.msg || r.name || 'browser test',
+  fn: async () => {
+    if (!r.pass) {
+      throw new Error(`Expected: ${JSON.stringify(r.expString)}\nGot: ${JSON.stringify(r.result)}`)
+    }
+  },
+})
+
+/**
+ * Run every `browser: true` file through a real browser (once for all files)
+ * and turn the results into node:test suites. The browser runs HERE — during
+ * registration — so by the time these suites are registered each browser
+ * test's outcome is known and becomes an `it()` asserting it.
+ *
+ * Mirrors the unit runner's browser phase: a harness-level failure (no browser
+ * and not skipping, launch failed) becomes one failing case so `node --test`
+ * exits non-zero with the reason; `skipped` (no browser + skip policy) registers
+ * nothing (node results stand, runBrowserFiles already warned).
+ */
+const collectBrowserSuites = async (fileKeys: string[]): Promise<RunnerSuite[]> => {
+  // Lazy import: the browser machinery (CDP driver, file server, resolver)
+  // is only loaded when a file actually has browser tests.
+  const { runBrowserFiles } = await import('../run/browser/runner.js')
+  const outcome = await runBrowserFiles(fileKeys)
+
+  if (outcome.error) {
+    return [
+      {
+        name: 'browser',
+        tests: [
+          {
+            name: `browser harness failed: ${outcome.error}`,
+            fn: async () => {
+              throw new Error(outcome.error)
+            },
+          },
+        ],
+        hooks: {},
+      },
+    ]
+  }
+
+  if (outcome.skipped) {
+    return []
+  }
+
+  return outcome.suites.map((suite: Suite) => ({
+    // suite.name is the file record key (e.g. `/run/browserLive.ts`); the
+    // describe name is the basename without extension, matching the node
+    // suites' naming.
+    name: path.basename(suite.name, path.extname(suite.name)),
+    // runBrowserFiles builds flat result suites (toSuite puts TestResult[]
+    // in `tests`), so the TestResult|Suite union narrows cleanly here.
+    tests: (suite.tests as TestResult[]).map(browserResultToTestItem),
+    hooks: {},
+  }))
+}
+
 const registerTests = async () => {
   const allSuites: RunnerSuite[] = []
+  // processFile collects browser file keys as it goes; start clean so a
+  // re-registration never double-runs (and direct processFile callers in the
+  // test suite cannot leak keys into a real run).
+  browserFileKeys.length = 0
 
   for (const filePath of discoveredFiles) {
     const suites = await processFile(filePath)
@@ -719,6 +811,15 @@ const registerTests = async () => {
         beforeAllCleanup.push(result as CleanupFunction)
       }
     }
+  }
+
+  // Browser tests: processFile recorded the files whose default export has
+  // `browser: true` leaves. Run them through a real browser now (once for all
+  // files) and register the results as node:test suites alongside the node
+  // ones — so `t --native` runs browser tests in Chromium, not on node.
+  if (browserFileKeys.length > 0) {
+    const browserSuites = await collectBrowserSuites(browserFileKeys)
+    allSuites.push(...browserSuites)
   }
 
   for (const suite of allSuites) {

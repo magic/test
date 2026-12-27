@@ -48,6 +48,14 @@ export interface RunnerSuite {
     hooks: TestHooks | Record<string, unknown>;
 }
 declare const discoveredFiles: string[];
+/**
+ * Record keys (path under test/) of files whose DEFAULT export has
+ * `browser: true` leaves, collected by processFile. registerTests runs these
+ * through the browser runner and registers the results as node:test suites.
+ * (Named-export browser tests are not routed here — like the unit runner,
+ * only the default export is collected as a suite.)
+ */
+export declare const browserFileKeys: string[];
 export declare const scanDir: (dir: string) => Promise<void>;
 export declare const extractExport: (filePath: string) => Promise<Record<string, unknown> | null>;
 /**
