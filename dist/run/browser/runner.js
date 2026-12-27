@@ -6,6 +6,7 @@ import is from '@magic/types';
 import { isArr, isObj } from '../../lib/guards.js';
 import { getTestTimeout } from '../lib/getTestTimeout.js';
 import { createCdpDriver } from './drivers/cdp.js';
+import { createDefaultInstallDeps, downloadEnabled, installChromium } from './install.js';
 import { createDefaultDeps, resolveBrowser } from './resolveBrowser.js';
 import { buildGraph, urlFor } from './resolver/index.js';
 import { startFileServer } from './server.js';
@@ -22,10 +23,12 @@ import { startFileServer } from './server.js';
  *   5. convert them to node-shaped `TestResult`s + a `Suite` so they merge,
  *      print, and count exactly like node results.
  *
- * The browser is resolved via resolveBrowser (Chromium → Chrome → Edge). When
- * none is found: `MAGIC_TEST_BROWSER_MISSING=skip` skips (node results still
- * stand), the default fails loudly — the summary always accounts for the
- * browser tests either way (a synthetic failure per file).
+ * The browser is resolved via resolveBrowser (Chromium → Chrome → Edge, then
+ * already-downloaded caches). When none is found: `MAGIC_TEST_BROWSER_MISSING=skip`
+ * skips (node results still stand), `MAGIC_TEST_BROWSER_DOWNLOAD=1` / `--browser-download`
+ * downloads a cached Chromium via @puppeteer/browsers, the default fails loudly
+ * — the summary always accounts for the browser tests either way (a synthetic
+ * failure per file).
  *
  * Never throws: harness-level problems come back as `outcome.error` (or
  * `outcome.skipped`) so run() can fold them into the exit code.
@@ -317,15 +320,32 @@ export const runBrowserFiles = async (fileKeys, options = {}) => {
         const mode = process.env[BROWSER_MISSING_ENV] || 'fail';
         if (mode === 'skip') {
             log.warn(`[browser] no Chrome/Chromium/Edge found — skipping ${fileKeys.length} browser test file(s) ` +
-                `(${BROWSER_MISSING_ENV}=skip). Install one, point --browser / MAGIC_TEST_BROWSER at a binary, ` +
-                `or install a cached Chromium via @puppeteer/browsers.`);
+                `(${BROWSER_MISSING_ENV}=skip). Install one, download one with ` +
+                `'npx puppeteer browsers install chromium' (auto-detected), point --browser / ` +
+                `MAGIC_TEST_BROWSER at a binary, or enable --browser-download.`);
             return { ...empty, skipped: true };
         }
+        // Opt-in auto-download (browser-less CI): cached, happens once.
+        if (downloadEnabled(process.env)) {
+            try {
+                resolved = await installChromium(createDefaultInstallDeps());
+                log.info(`[browser] no system browser found — downloaded ${resolved.name} ` +
+                    `(${resolved.executable})`);
+            }
+            catch (e) {
+                return { ...empty, error: is.error(e) ? e.message : String(e) };
+            }
+        }
+    }
+    if (!resolved) {
         return {
             ...empty,
             error: `no usable browser found for ${fileKeys.length} browser test file(s) ` +
-                `(looked for Chromium, Chrome, Edge). Install one, set --browser <path> / ` +
-                `MAGIC_TEST_BROWSER, or opt into skipping with ${BROWSER_MISSING_ENV}=skip.`,
+                `(looked for Chromium, Chrome, Edge and downloaded caches). Fix any one of: ` +
+                `install a system browser; \`npx puppeteer browsers install chromium\` ` +
+                `(auto-detected from ~/.cache/puppeteer); enable the opt-in auto-download with ` +
+                `--browser-download (MAGIC_TEST_BROWSER_DOWNLOAD=1); set --browser <path> / ` +
+                `MAGIC_TEST_BROWSER; or skip with ${BROWSER_MISSING_ENV}=skip.`,
         };
     }
     // 2. Resolve + graph the shared runtime/filter modules ONCE.

@@ -14,10 +14,12 @@ import { type ServedTranspilation } from './server.js';
  *   5. convert them to node-shaped `TestResult`s + a `Suite` so they merge,
  *      print, and count exactly like node results.
  *
- * The browser is resolved via resolveBrowser (Chromium → Chrome → Edge). When
- * none is found: `MAGIC_TEST_BROWSER_MISSING=skip` skips (node results still
- * stand), the default fails loudly — the summary always accounts for the
- * browser tests either way (a synthetic failure per file).
+ * The browser is resolved via resolveBrowser (Chromium → Chrome → Edge, then
+ * already-downloaded caches). When none is found: `MAGIC_TEST_BROWSER_MISSING=skip`
+ * skips (node results still stand), `MAGIC_TEST_BROWSER_DOWNLOAD=1` / `--browser-download`
+ * downloads a cached Chromium via @puppeteer/browsers, the default fails loudly
+ * — the summary always accounts for the browser tests either way (a synthetic
+ * failure per file).
  *
  * Never throws: harness-level problems come back as `outcome.error` (or
  * `outcome.skipped`) so run() can fold them into the exit code.

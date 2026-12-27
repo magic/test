@@ -12,6 +12,12 @@
  * — a broken binary is skipped, not selected. An explicit override
  * (`--browser <path>` / `MAGIC_TEST_BROWSER`) is honoured and still validated.
  *
+ * After system discovery, **browser caches** are scanned: `~/.cache/puppeteer`
+ * (or `$PUPPETEER_CACHE_DIR`) and the magic-test cache
+ * (`~/.cache/magic-test-browsers` / `$MAGIC_TEST_BROWSER_CACHE`) — so a
+ * previously downloaded `npx puppeteer browsers install chromium` (or the
+ * runner's own --browser-download) is found without re-downloading.
+ *
  * Returns `null` when nothing usable is found; the caller (browser strategy)
  * decides whether to download one or fail/skip.
  *
@@ -22,6 +28,11 @@ export interface ResolvedBrowser {
     executable: string;
     name: 'chrome' | 'chromium' | 'edge';
     source: 'system' | 'downloaded';
+}
+/** A browser already present in a download cache (puppeteer or magic-test). */
+export interface CachedBrowser {
+    executable: string;
+    name: 'chrome' | 'chromium';
 }
 export interface ResolveBrowserDeps {
     /** `process.platform`. */
@@ -36,6 +47,8 @@ export interface ResolveBrowserDeps {
     registryAppPath: (exe: string) => string | null;
     /** Does `<bin> --version` exit 0 within a short timeout? */
     validate: (executable: string) => Promise<boolean>;
+    /** Already-downloaded browsers in the puppeteer / magic-test caches. */
+    cachedBrowsers: () => CachedBrowser[];
 }
 export interface ResolveBrowserOptions {
     /** Explicit binary (`--browser <path>`); overrides discovery, still validated. */
@@ -53,9 +66,23 @@ interface Candidate {
 /** Preference-ordered candidates for the platform: Chromium → Chrome → Edge. */
 export declare const candidates: (platform: string, env: Record<string, string | undefined>) => Candidate[];
 /**
+ * Cache roots scanned for already-downloaded browsers (deduplicated):
+ * the puppeteer cache (where `npx puppeteer browsers install <browser>`
+ * puts it) and the magic-test download cache.
+ */
+export declare const cacheRoots: (env: Record<string, string | undefined>) => string[];
+/**
+ * Find browsers already downloaded into the puppeteer / magic-test caches.
+ * Layout is `<root>/<browser>/<buildId>/<platform>/[.../]chrome` — walked,
+ * not hardcoded per buildId (the hash varies). Best-effort: unreadable dirs
+ * are skipped; callers still validate with `--version` before use.
+ */
+export declare const findCachedBrowsers: (env?: Record<string, string | undefined>) => CachedBrowser[];
+/**
  * Resolve a usable CDP browser, or `null` if none is available.
  *
- * Order: explicit override → Chromium → Chrome → Edge, each validated.
+ * Order: explicit override → Chromium → Chrome → Edge → downloaded caches,
+ * each validated.
  */
 export declare const resolveBrowser: (deps: ResolveBrowserDeps, options?: ResolveBrowserOptions) => Promise<ResolvedBrowser | null>;
 /**

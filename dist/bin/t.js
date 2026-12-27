@@ -40,6 +40,7 @@ const res = cli({
         ['--cache'],
         ['--browser'],
         ['--browser-missing'],
+        ['--browser-download'],
     ],
     // env: [[['--production', '--prod', '--p', '-p'], 'NODE_ENV', 'production']],
     help: {
@@ -63,6 +64,7 @@ const res = cli({
             '--cache': 'print what is in the compile cache after the run (size, entries, stamps, cap)',
             '--browser': 'path to a Chrome/Chromium/Edge binary for browser: true tests (default: auto-discover; env: MAGIC_TEST_BROWSER)',
             '--browser-missing': 'what to do when no browser is found for browser: true tests: fail (default) or skip',
+            '--browser-download': 'auto-download a cached Chromium via @puppeteer/browsers when no browser is found (env: MAGIC_TEST_BROWSER_DOWNLOAD=1)',
         },
         header: `
 simple unit testing. runs all tests found in {cwd}/test/
@@ -326,7 +328,7 @@ const run = async () => {
         process.env.MAGIC_TEST_EXCLUDE = JSON.stringify(exclude);
     }
     // Browser-mode options (consumed by the unit runner's browser phase):
-    // --browser <path> and --browser-missing fail|skip.
+    // --browser <path>, --browser-missing fail|skip and --browser-download.
     if (res.args.browser) {
         process.env.MAGIC_TEST_BROWSER = String((is.array(res.args.browser) ? res.args.browser : [res.args.browser])[0]);
     }
@@ -337,6 +339,9 @@ const run = async () => {
             process.exit(1);
         }
         process.env.MAGIC_TEST_BROWSER_MISSING = mode;
+    }
+    if (res.args.browserDownload) {
+        process.env.MAGIC_TEST_BROWSER_DOWNLOAD = '1';
     }
     // Enable Node.js source map capture for coverage remapping: Node caches
     // the source map of every loaded script in the V8 coverage data, which

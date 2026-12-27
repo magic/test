@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import is from '@magic/types';
@@ -110,9 +111,81 @@ const findCandidate = (deps, candidate) => {
     return null;
 };
 /**
+ * Cache roots scanned for already-downloaded browsers (deduplicated):
+ * the puppeteer cache (where `npx puppeteer browsers install <browser>`
+ * puts it) and the magic-test download cache.
+ */
+export const cacheRoots = (env) => {
+    const roots = [
+        env.PUPPETEER_CACHE_DIR || path.join(os.homedir(), '.cache', 'puppeteer'),
+        env.MAGIC_TEST_BROWSER_CACHE || path.join(os.homedir(), '.cache', 'magic-test-browsers'),
+    ];
+    return [...new Set(roots)];
+};
+/** Executable file names worth probing inside a cache (validated later anyway). */
+const CACHE_EXE = /^(chrome|chromium|chromium-browser|headless_shell|msedge|google chrome( for testing)?)(\.exe)?$/i;
+/** The `<browser>` dir under a cache root decides the browser name. */
+const cacheBrowserName = (dir) => /chromium/i.test(dir) ? 'chromium' : 'chrome';
+const isExecutable = (file) => {
+    try {
+        fs.accessSync(file, fs.constants.X_OK);
+        return true;
+    }
+    catch {
+        return false;
+    }
+};
+/** Recurse a cache browser dir (buildId → platform → possibly .app bundle). */
+const walkCacheDir = (dir, depth, name, out) => {
+    if (depth > 7) {
+        return;
+    }
+    let entries;
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    }
+    catch {
+        return;
+    }
+    for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+            walkCacheDir(full, depth + 1, name, out);
+        }
+        else if (CACHE_EXE.test(entry.name) && isExecutable(full)) {
+            out.push({ executable: full, name });
+        }
+    }
+};
+/**
+ * Find browsers already downloaded into the puppeteer / magic-test caches.
+ * Layout is `<root>/<browser>/<buildId>/<platform>/[.../]chrome` — walked,
+ * not hardcoded per buildId (the hash varies). Best-effort: unreadable dirs
+ * are skipped; callers still validate with `--version` before use.
+ */
+export const findCachedBrowsers = (env = process.env) => {
+    const out = [];
+    for (const root of cacheRoots(env)) {
+        let browserDirs;
+        try {
+            browserDirs = fs.readdirSync(root, { withFileTypes: true });
+        }
+        catch {
+            continue;
+        }
+        for (const dir of browserDirs) {
+            if (dir.isDirectory()) {
+                walkCacheDir(path.join(root, dir.name), 0, cacheBrowserName(dir.name), out);
+            }
+        }
+    }
+    return out;
+};
+/**
  * Resolve a usable CDP browser, or `null` if none is available.
  *
- * Order: explicit override → Chromium → Chrome → Edge, each validated.
+ * Order: explicit override → Chromium → Chrome → Edge → downloaded caches,
+ * each validated.
  */
 export const resolveBrowser = async (deps, options = {}) => {
     // Explicit override wins, but is still validated.
@@ -129,6 +202,13 @@ export const resolveBrowser = async (deps, options = {}) => {
         const found = findCandidate(deps, candidate);
         if (found && (await deps.validate(found))) {
             return { executable: found, name: candidate.name, source: 'system' };
+        }
+    }
+    // Already-downloaded caches (puppeteer / magic-test) — no system browser
+    // needed, but still validated before use.
+    for (const cached of deps.cachedBrowsers()) {
+        if (await deps.validate(cached.executable)) {
+            return { executable: cached.executable, name: cached.name, source: 'downloaded' };
         }
     }
     return null;
@@ -194,6 +274,7 @@ export const createDefaultDeps = () => {
             }
         },
         validate: validateVersion,
+        cachedBrowsers: () => findCachedBrowsers(env),
     };
 };
 //# sourceMappingURL=resolveBrowser.js.map
