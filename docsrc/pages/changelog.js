@@ -1,6 +1,22 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.75'),
+  ul([
+    li(
+      'fix(browser): the import graph walk skips type-only declarations - getImportSpecifiers collected every module-source node without checking importKind/exportKind, so `import type { Test } from "@magic/test"` followed the package index into node builtins ("node builtin node:fs cannot run in a browser") and EVERY test file with a type import (the documented format) failed the browser phase; declaration-level type marks are now skipped in the browser resolver (same rule the svelte compile extractors already applied in 0.3.73)',
+    ),
+    li(
+      "fix(browser): specifier resolution is genuinely importer-relative - the old resolveSpecifier used import.meta.resolve(spec, parent), but synchronous Node IGNORES the parent argument (the package context is always the calling module's), so every consumer's own `#` aliases and dependency versions misresolved through @magic/test's package; the resolver now implements the walk itself: `#` aliases match the importer's nearest package.json imports, bare specifiers walk node_modules up from the importer with exports conditions (browser/import/module/default) - pinned by fixture tests from outside the package",
+    ),
+    li(
+      "feat(browser): MAGIC_TEST_BROWSER_ALIAS - ;-separated from=to specifier aliases for browser graphs (exact or * prefix; target = path or bare specifier resolved from the cwd), checked before every other rule; the escape hatch for virtual modules like SvelteKit's $app/state that have no file on disk",
+    ),
+    li(
+      'feat(browser): MAGIC_TEST_BROWSER_ARGS - whitespace-separated extra Chromium launch flags for browser: true tests (programmatic options.args still wins); headless WebGPU now works: MAGIC_TEST_BROWSER_ARGS="--enable-unsafe-webgpu --use-angle=swiftshader"',
+    ),
+  ]),
+
   h2({}, '0.3.74'),
   ul([
     li(
