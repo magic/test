@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from '@magic/fs';
+import is from '@magic/types';
 import { CACHE_DIR, getCwd } from '../../constants.js';
 import { traceStart, traceEnd } from '../../lib/trace/timing.js';
 /**
@@ -129,7 +130,7 @@ export const cachedTranspile = async (code) => {
         return js;
     }
     catch (e) {
-        traceEnd(id, `ERROR: ${e instanceof Error ? e.message : String(e)}`);
+        traceEnd(id, `ERROR: ${is.error(e) ? e.message : String(e)}`);
         throw e;
     }
 };

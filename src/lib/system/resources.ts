@@ -18,6 +18,7 @@
 import os from 'node:os'
 
 import fs from '@magic/fs'
+import is from '@magic/types'
 
 import {
   type Reader,
@@ -93,7 +94,7 @@ const resolveCgroupRoot = (read: Reader, mount = DEFAULT_ROOT): string | null =>
   const candidates: string[] = [mount]
 
   const procSelf = read('/proc/self/cgroup')
-  if (typeof procSelf === 'string') {
+  if (is.str(procSelf)) {
     // v2: "0::/some/path"   v1: "N:cpu,cpuacct:/some/path"
     for (const line of procSelf.split('\n')) {
       const parts = line.split(':')
@@ -185,7 +186,7 @@ export const detectResources = (read: Reader = readFileOrUndefined): SystemResou
   // it (never over-subscribe a quota we cannot honour), import concurrency
   // ceils it (queueing an import is cheaper than stalling the suite).
   const candidates = [affinity, quota, cpuset].filter(
-    (v): v is number => typeof v === 'number' && v > 0,
+    (v): v is number => is.number(v) && v > 0,
   )
   const raw = candidates.length > 0 ? Math.min(...candidates) : affinity
 

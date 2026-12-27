@@ -11,6 +11,8 @@
  * callers can tell "unlimited" from "zero" without sentinel arithmetic.
  */
 
+import is from '@magic/types'
+
 /**
  * Minimal file reader: returns the file content or undefined when the file is
  * missing/unreadable. Injected so every consumer can be driven by fixtures.
@@ -26,7 +28,7 @@ const V1_MEMORY_UNLIMITED = 9223372036854771712
  * core) or undefined when unlimited/unparsable.
  */
 export const parseCpuMaxV2 = (raw: string | undefined): number | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const [quota, periodRaw] = raw.trim().split(/\s+/)
@@ -52,7 +54,7 @@ export const parseCfsQuotaV1 = (
   quota: string | undefined,
   period: string | undefined,
 ): number | undefined => {
-  if (typeof quota !== 'string' || typeof period !== 'string') {
+  if (!is.str(quota) || !is.str(period)) {
     return undefined
   }
   const quotaValue = Number(quota.trim())
@@ -72,7 +74,7 @@ export const parseCfsQuotaV1 = (
  * Returns undefined for empty/`max`/malformed input.
  */
 export const parseCpusetMask = (raw: string | undefined): number | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const value = raw.trim()
@@ -104,7 +106,7 @@ export const parseCpusetMask = (raw: string | undefined): number | undefined => 
  * cgroup v2 `memory.max`: bytes, or `max` when unlimited.
  */
 export const parseMemoryMaxV2 = (raw: string | undefined): number | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const value = raw.trim()
@@ -121,7 +123,7 @@ export const parseMemoryMaxV2 = (raw: string | undefined): number | undefined =>
  * unlimited so a misparsed sentinel can never become a 8-EB limit.
  */
 export const parseMemoryLimitV1 = (raw: string | undefined): number | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const bytes = Number(raw.trim())
@@ -141,7 +143,7 @@ export const parseMemoryLimitV1 = (raw: string | undefined): number | undefined 
  * after an install or a few thousand compile writes.
  */
 export const parseMemoryStat = (raw: string | undefined, key: string): number | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const match = new RegExp(`^${key}\\s+(\\d+)`, 'm').exec(raw)
@@ -168,7 +170,7 @@ export const parsePsiLine = (
   raw: string | undefined,
   level: 'some' | 'full',
 ): PsiValues | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const line = raw
@@ -196,7 +198,7 @@ export const parseCpuStat = (
   raw: string | undefined,
   key: 'nr_throttled' | 'throttled_usec',
 ): number | undefined => {
-  if (typeof raw !== 'string') {
+  if (!is.str(raw)) {
     return undefined
   }
   const match = new RegExp(`^${key}\\s+(\\d+)`, 'm').exec(raw)

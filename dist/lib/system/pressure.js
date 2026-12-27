@@ -17,6 +17,7 @@
  */
 import os from 'node:os';
 import fs from '@magic/fs';
+import is from '@magic/types';
 import { parseCpuStat, parsePsiLine } from './cgroup.js';
 const readFileOrUndefined = p => {
     try {
@@ -60,7 +61,7 @@ export const samplePressure = (read = readFileOrUndefined) => {
     }
     const throttledUsec = parseCpuStat(read(`${root}/cpu.stat`), 'throttled_usec');
     const [load1] = os.loadavg();
-    if (typeof load1 === 'number') {
+    if (is.number(load1)) {
         sample.load1 = load1;
     }
     if (sample.source === 'none' && sample.load1 !== undefined) {
@@ -72,7 +73,7 @@ export const samplePressure = (read = readFileOrUndefined) => {
     // CUMULATIVE throttled seconds. Decision code must use createThrottleSampler()
     // (per-interval delta) instead: on a long-running container the cumulative
     // value only ever grows and would read as permanent starvation.
-    if (typeof throttledUsec === 'number') {
+    if (is.number(throttledUsec)) {
         sample.throttledRatio = throttledUsec / 1_000_000;
     }
     return sample;
@@ -98,8 +99,8 @@ export const createThrottleSampler = (read = readFileOrUndefined) => {
             const now = Date.now();
             const elapsedMs = Math.max(1, now - lastAt);
             lastAt = now;
-            if (typeof usec === 'number') {
-                if (typeof lastUsec === 'number' && usec >= lastUsec) {
+            if (is.number(usec)) {
+                if (is.number(lastUsec) && usec >= lastUsec) {
                     base.throttledRatio = Math.min(1, (usec - lastUsec) / 1_000 / elapsedMs);
                 }
                 lastUsec = usec;
@@ -116,7 +117,7 @@ export const pressureVerdict = (sample) => {
     const reasons = [];
     let severe = false;
     const check = (label, value, warn, crit) => {
-        if (typeof value !== 'number') {
+        if (!is.number(value)) {
             return;
         }
         if (value >= crit) {
@@ -130,7 +131,7 @@ export const pressureVerdict = (sample) => {
     check('cpu stall', sample.cpuSome10, PSI_HOT, PSI_SEVERE);
     check('memory stall', sample.memSome10, PSI_HOT, PSI_SEVERE);
     check('io stall', sample.ioSome10, PSI_HOT, PSI_SEVERE);
-    if (typeof sample.throttledRatio === 'number') {
+    if (is.number(sample.throttledRatio)) {
         const pct = sample.throttledRatio * 100;
         if (sample.throttledRatio >= THROTTLE_RATIO_CRITICAL) {
             severe = true;
@@ -140,7 +141,7 @@ export const pressureVerdict = (sample) => {
             reasons.push(`cpu throttled ${pct.toFixed(0)}% of wall time`);
         }
     }
-    if (typeof sample.memAnonRatio === 'number') {
+    if (is.number(sample.memAnonRatio)) {
         if (sample.memAnonRatio >= MEM_ANON_RATIO_CRITICAL) {
             severe = true;
             reasons.push(`memory ${(sample.memAnonRatio * 100).toFixed(0)}% of limit`);
@@ -167,7 +168,7 @@ export const computeLimitFromPressure = (configured, sample) => {
         return configured;
     }
     const sev = (value, warn, crit) => {
-        if (typeof value !== 'number') {
+        if (!is.number(value)) {
             return undefined;
         }
         if (value >= crit) {
@@ -188,7 +189,7 @@ export const computeLimitFromPressure = (configured, sample) => {
             : sample.memAnonRatio !== undefined && sample.memAnonRatio >= MEM_ANON_RATIO_WARN
                 ? Math.max(1, Math.ceil(configured / 2))
                 : undefined,
-    ].filter((v) => typeof v === 'number');
+    ].filter(is.number);
     if (candidates.length === 0) {
         return configured;
     }

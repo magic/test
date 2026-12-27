@@ -1,6 +1,6 @@
-import type { TestCollection, TestObject, WrappedTest } from '../../types.js'
-
 import is from '@magic/types'
+
+import { isArr, isObj } from '../guards.js'
 
 interface WalkableTest {
   before?: unknown
@@ -20,7 +20,10 @@ interface WalkableTest {
  * Return true from visitor to stop walking (early exit).
  */
 export const walkTests = (
-  tests: TestCollection | TestObject | WrappedTest[],
+  // `unknown` on purpose: the walker recurses into arbitrary nested values
+  // of a collection (suite keys, `tests`, `nested`) — malformed ones simply
+  // match neither branch.
+  tests: unknown,
   visitor: (test: WalkableTest) => boolean | void,
 ): boolean => {
   if (!tests) {
@@ -28,13 +31,15 @@ export const walkTests = (
   }
 
   // Handle arrays
-  if (is.array(tests)) {
-    return (tests as WrappedTest[]).some(test => {
+  if (isArr(tests)) {
+    return tests.some(test => {
+      // Visitor contract: a loose node. Primitives pass through as-is
+      // (visitors guard their field reads), hence the claim.
       if (visitor(test as WalkableTest) === true) {
         return true
       }
-      if ((test as WalkableTest).tests) {
-        return walkTests((test as WalkableTest).tests as TestCollection, visitor)
+      if (isObj(test) && test.tests) {
+        return walkTests(test.tests, visitor)
       }
       return false
     })
@@ -42,7 +47,7 @@ export const walkTests = (
 
   // Handle objects
   if (is.objectNative(tests)) {
-    const obj = tests as WalkableTest
+    const obj: WalkableTest = tests
 
     // Visit top-level hooks
     if (visitor(obj) === true) {
@@ -51,12 +56,12 @@ export const walkTests = (
 
     // Recurse into nested collections
     if (obj.tests) {
-      if (walkTests(obj.tests as TestCollection, visitor)) {
+      if (walkTests(obj.tests, visitor)) {
         return true
       }
     }
     if (obj.nested) {
-      if (walkTests(obj.nested as TestCollection, visitor)) {
+      if (walkTests(obj.nested, visitor)) {
         return true
       }
     }
@@ -76,7 +81,7 @@ export const walkTests = (
       if (is.function(value)) {
         continue // hooks handled by visitor
       }
-      if (walkTests(value as TestCollection, visitor)) {
+      if (walkTests(value, visitor)) {
         return true
       }
     }

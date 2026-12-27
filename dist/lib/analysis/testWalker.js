@@ -1,19 +1,26 @@
 import is from '@magic/types';
+import { isArr, isObj } from '../guards.js';
 /**
  * Walk test structure recursively, calling visitor on each test.
  * Return true from visitor to stop walking (early exit).
  */
-export const walkTests = (tests, visitor) => {
+export const walkTests = (
+// `unknown` on purpose: the walker recurses into arbitrary nested values
+// of a collection (suite keys, `tests`, `nested`) — malformed ones simply
+// match neither branch.
+tests, visitor) => {
     if (!tests) {
         return false;
     }
     // Handle arrays
-    if (is.array(tests)) {
+    if (isArr(tests)) {
         return tests.some(test => {
+            // Visitor contract: a loose node. Primitives pass through as-is
+            // (visitors guard their field reads), hence the claim.
             if (visitor(test) === true) {
                 return true;
             }
-            if (test.tests) {
+            if (isObj(test) && test.tests) {
                 return walkTests(test.tests, visitor);
             }
             return false;

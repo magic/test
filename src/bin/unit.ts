@@ -2,12 +2,11 @@
 
 // Register TypeScript loader before other imports
 import './lib/registerLoader.js'
-import type { TestSuites, TestObject } from '../types.js'
+import type { TestSuites } from '../types.js'
 import type { LoadError } from './lib/readRecursive.js'
 
 import { fileURLToPath } from 'node:url'
 
-import type { CustomError } from '@magic/error'
 import fs from '@magic/fs'
 import log from '@magic/log'
 import is from '@magic/types'
@@ -264,13 +263,13 @@ const init = async () => {
         if (is.array(obj)) {
           let sum = 0
           for (const entry of obj) {
-            if (entry && is.object(entry)) {
+            if (entry && is.objectNative(entry)) {
               if ('fn' in entry) {
                 // Plain test (fn may be a literal value).
                 sum += 1
-              } else if (is.object((entry as TestObject).tests)) {
+              } else if (is.object(entry.tests)) {
                 // Nested suite object: runTest delegates it to runSuite.
-                sum += countTests((entry as TestObject).tests)
+                sum += countTests(entry.tests)
               }
               // Entries without fn/tests: runTest skips them (E_TEST_NO_FN).
             }
@@ -279,13 +278,13 @@ const init = async () => {
         }
         if (is.objectNative(obj)) {
           // Single-test object suite: runs only when the FN env names it.
-          if ('fn' in obj && is.function((obj as TestObject).fn)) {
+          if ('fn' in obj && is.function(obj.fn)) {
             return key !== undefined && getFNS().includes(key) ? 1 : 0
           }
           // Object suite with a tests array: runTestObject runs that array
           // and nothing else.
-          if (is.array((obj as TestObject).tests)) {
-            return countTests((obj as TestObject).tests)
+          if (is.array(obj.tests)) {
+            return countTests(obj.tests)
           }
           // Suite object / file record: every non-hook key is a nested suite.
           let sum = 0
@@ -360,7 +359,10 @@ const init = async () => {
       process.exit(process.exitCode ?? 0)
     }, 30_000).unref()
   } catch (e) {
-    const err = e as CustomError
+    // Node convention: errors carry a `code`. ErrnoException's extra fields
+    // are all optional, so a plain Error assigns to it without a lie
+    // (CustomError would require type/msg the catch never produces).
+    const err: NodeJS.ErrnoException = is.error(e) ? e : new Error(String(e))
     err.code = 'E_MAGIC_TEST'
     if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
       console.error('Import/runtime error:', err)

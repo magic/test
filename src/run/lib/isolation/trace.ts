@@ -16,6 +16,8 @@
  * Zero overhead when the env var is unset (every hook short-circuits).
  */
 
+import is from '@magic/types'
+
 export type WorkerTraceOutcome = 'ok' | 'error' | 'timeout'
 
 export interface WorkerTraceOp {
@@ -118,7 +120,7 @@ export const mergeSpawnToBoot = (
     return undefined
   }
   const merged: Record<string, number> = { ...(report.phases ?? {}) }
-  if (typeof report.bootAt === 'number') {
+  if (is.number(report.bootAt)) {
     merged['spawn→boot'] = Math.max(0, Math.round(report.bootAt - started))
   }
   return Object.keys(merged).length > 0 ? merged : undefined
@@ -190,7 +192,7 @@ const formatPhases = (rs: WorkerTraceOp[]): string => {
   for (const name of [...names].sort()) {
     const values = rs
       .map(r => r.phases?.[name])
-      .filter((v): v is number => typeof v === 'number')
+      .filter(is.number)
       .sort((a, b) => a - b)
     if (values.length === 0) {
       continue

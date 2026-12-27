@@ -15,6 +15,7 @@
  *    absorbed by the collection stall watchdog) while under-subscribing would
  *    serialize the single biggest phase of a cold run.
  */
+import is from '@magic/types';
 const MB = 1024 * 1024;
 /** Default per-worker memory budget until measured per package (see docs). */
 export const DEFAULT_WORKER_MEM_BYTES = 512 * MB;
@@ -42,7 +43,7 @@ export const deriveWorkerLimit = ({ cpus, memoryLimit, cap, workerMemBytes = DEF
     const whole = Math.max(1, Math.floor(cpus));
     const byCpu = Math.max(1, whole - (whole >= 4 ? 2 : 0));
     let byMemory = Infinity;
-    if (typeof memoryLimit === 'number' && memoryLimit > 0 && workerMemBytes > 0) {
+    if (is.number(memoryLimit) && memoryLimit > 0 && workerMemBytes > 0) {
         byMemory = Math.floor((memoryLimit * MEMORY_HEADROOM) / workerMemBytes);
     }
     return Math.max(1, Math.min(byCpu, byMemory, Math.max(1, cap)));
@@ -65,7 +66,7 @@ export const deriveParallelMapConcurrency = (cpus, max = 5) => Math.min(max, Mat
  * because the flag applies per isolate, not per process.
  */
 export const deriveMaxOldSpaceMb = ({ memoryLimit, isolates, nodeDefaultMb, floorMb = 256, headroom = MEMORY_HEADROOM, }) => {
-    if (typeof memoryLimit !== 'number' || memoryLimit <= 0) {
+    if (!is.number(memoryLimit) || memoryLimit <= 0) {
         return undefined;
     }
     const perIsolateMb = Math.floor((memoryLimit * headroom) / Math.max(1, isolates) / MB);

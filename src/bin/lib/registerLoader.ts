@@ -1,5 +1,7 @@
 import mod from 'node:module'
 
+import is from '@magic/types'
+
 import { armDomLazy } from '../../lib/dom/globals.js'
 import { markPhase } from '../../lib/trace/phases.js'
 import { warmSyncAliases } from './sync/syncAliases.js'
@@ -66,6 +68,6 @@ try {
 try {
   mod.registerHooks({ resolve, load })
 } catch (err) {
-  const msg = err instanceof Error ? err.message : String(err)
+  const msg = is.error(err) ? err.message : String(err)
   process.stderr.write(`[registerLoader] ERROR: ${msg}\n`)
 }

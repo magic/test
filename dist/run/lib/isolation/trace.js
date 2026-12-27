@@ -15,6 +15,7 @@
  *
  * Zero overhead when the env var is unset (every hook short-circuits).
  */
+import is from '@magic/types';
 const enabled = () => process.env.MAGIC_TEST_WORKER_TRACE === '1';
 const ops = [];
 let spawnCount = 0;
@@ -76,7 +77,7 @@ export const mergeSpawnToBoot = (report, started) => {
         return undefined;
     }
     const merged = { ...(report.phases ?? {}) };
-    if (typeof report.bootAt === 'number') {
+    if (is.number(report.bootAt)) {
         merged['spawn→boot'] = Math.max(0, Math.round(report.bootAt - started));
     }
     return Object.keys(merged).length > 0 ? merged : undefined;
@@ -139,7 +140,7 @@ const formatPhases = (rs) => {
     for (const name of [...names].sort()) {
         const values = rs
             .map(r => r.phases?.[name])
-            .filter((v) => typeof v === 'number')
+            .filter(is.number)
             .sort((a, b) => a - b);
         if (values.length === 0) {
             continue;

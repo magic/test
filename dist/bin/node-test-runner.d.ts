@@ -22,7 +22,7 @@
  *
  * Use it for semantic cross-validation, not as a drop-in for normal runs.
  */
-import type { WrappedTest, TestHooks, TestItem, TestObject } from '../types.js';
+import type { WrappedTest, TestItem, TestObject } from '../types.js';
 /**
  * A nested suite entry: an object with `tests` and no `fn` — the unit
  * runner's runTest delegates these to runSuite. The native runner registers
@@ -45,7 +45,9 @@ export interface RunnerTestItem extends TestItem {
 export interface RunnerSuite {
     name: string;
     tests: RunnerTestItem[];
-    hooks: TestHooks | Record<string, unknown>;
+    /** Suite-object hooks (beforeAll/afterAll/beforeEach/afterEach); validated
+     *  at wire-up time (see wireSuiteHooks) — module exports are untyped. */
+    hooks: unknown;
 }
 declare const discoveredFiles: string[];
 /**

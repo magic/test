@@ -10,6 +10,8 @@ import type { Snapshot, TestResult } from '../../../types.js'
 
 import { Worker } from 'node:worker_threads'
 
+import is from '@magic/types'
+
 import { rawStdoutWrite } from '../../../lib/outputCapture.js'
 import {
   mergeSpawnToBoot,
@@ -86,7 +88,7 @@ export const DEFAULT_WORKER_TIMEOUT_MS = 120_000
  * budget instead of mutating the environment.
  */
 export const resolveWorkerTimeoutMs = (timeoutMs?: number): number => {
-  if (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+  if (is.number(timeoutMs) && Number.isFinite(timeoutMs) && timeoutMs > 0) {
     return Math.floor(timeoutMs)
   }
   const fromEnv = parseInt(process.env.MAGIC_TEST_WORKER_TIMEOUT_MS || '', 10)
@@ -104,10 +106,9 @@ export const resolveWorkerTimeoutMs = (timeoutMs?: number): number => {
  */
 const unwrapCapturedOutput = (message: unknown, label: string): unknown => {
   if (
-    message &&
-    typeof message === 'object' &&
+    is.objectNative(message) &&
     '__mtCapturedOutput' in message &&
-    'results' in (message as Record<string, unknown>)
+    'results' in message
   ) {
     const envelope = message as { __mtCapturedOutput: string; results: unknown }
     rawStdoutWrite(`\n[captured output of failing tests: ${label}]\n${envelope.__mtCapturedOutput}`)
@@ -164,8 +165,7 @@ const createWorkerPromise = <T>(
       // against this worker for the round-trip trace, then wait for the
       // actual result message.
       if (
-        result &&
-        typeof result === 'object' &&
+        is.objectNative(result) &&
         '__mtWorkerPhases' in result &&
         !('results' in result) &&
         !('__mtCapturedOutput' in result)
@@ -177,7 +177,7 @@ const createWorkerPromise = <T>(
         recordWorkerPhases(
           worker,
           envelope.__mtWorkerPhases,
-          typeof envelope.__mtBootAt === 'number' ? envelope.__mtBootAt : undefined,
+          is.number(envelope.__mtBootAt) ? envelope.__mtBootAt : undefined,
         )
         return
       }
@@ -238,7 +238,7 @@ const spawnWorker = (data: Record<string, unknown>): Worker => {
  * error (worker death, DataCloneError, rejection).
  */
 const classifyWorkerOpError = (error: unknown): 'error' | 'timeout' => {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = is.error(error) ? error.message : String(error)
   return message.includes('timed out') ? 'timeout' : 'error'
 }
 

@@ -16,6 +16,7 @@
  */
 import os from 'node:os';
 import fs from '@magic/fs';
+import is from '@magic/types';
 import { parseCfsQuotaV1, parseCpuMaxV2, parseCpusetMask, parseMemoryLimitV1, parseMemoryMaxV2, parseMemoryStat, } from './cgroup.js';
 /** Read a file, swallowing every error: a missing cgroup file is normal. */
 const readFileOrUndefined = p => {
@@ -45,7 +46,7 @@ const resolveCgroupRoot = (read, mount = DEFAULT_ROOT) => {
     }
     const candidates = [mount];
     const procSelf = read('/proc/self/cgroup');
-    if (typeof procSelf === 'string') {
+    if (is.str(procSelf)) {
         // v2: "0::/some/path"   v1: "N:cpu,cpuacct:/some/path"
         for (const line of procSelf.split('\n')) {
             const parts = line.split(':');
@@ -123,7 +124,7 @@ export const detectResources = (read = readFileOrUndefined) => {
     // The binding constraint wins. Keep the fractional value: worker counts floor
     // it (never over-subscribe a quota we cannot honour), import concurrency
     // ceils it (queueing an import is cheaper than stalling the suite).
-    const candidates = [affinity, quota, cpuset].filter((v) => typeof v === 'number' && v > 0);
+    const candidates = [affinity, quota, cpuset].filter((v) => is.number(v) && v > 0);
     const raw = candidates.length > 0 ? Math.min(...candidates) : affinity;
     return {
         cgroupVersion: version,

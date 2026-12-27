@@ -13,6 +13,7 @@
  * loader thread, the collector and every worker.
  */
 import v8 from 'node:v8';
+import is from '@magic/types';
 import {} from './cgroup.js';
 import { deriveCollectionConcurrency, deriveMaxOldSpaceMb, deriveParallelMapConcurrency, derivePrewarmWorkers, DEFAULT_WORKER_MEM_BYTES, } from './derive.js';
 import { createThrottleSampler, pressureVerdict } from './pressure.js';
@@ -125,7 +126,7 @@ const throttleSampler = createThrottleSampler();
 export const getPressureSample = () => {
     const base = throttleSampler.sample();
     const { memory } = getSystem();
-    if (typeof memory.anon === 'number' && typeof memory.limit === 'number' && memory.limit > 0) {
+    if (is.number(memory.anon) && is.number(memory.limit) && memory.limit > 0) {
         base.memAnonRatio = memory.anon / memory.limit;
     }
     return base;
@@ -154,7 +155,7 @@ export const describeSystem = () => {
     }
     parts.push(cpuBits.join(', '));
     const memBits = [memory.limit ? formatBytes(memory.limit) : formatBytes(memory.total)];
-    if (memory.limit && typeof memory.anon === 'number') {
+    if (memory.limit && is.number(memory.anon)) {
         memBits.push(`anon ${formatBytes(memory.anon)}`);
     }
     parts.push(`mem ${memBits.join(', ')}`);

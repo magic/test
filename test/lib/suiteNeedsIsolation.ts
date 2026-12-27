@@ -125,11 +125,10 @@ export default [
   },
 
   // --- walkTests tests ---
-  // walkTests with null
+  // walkTests with null (valid input since the walker takes `unknown`)
   {
     fn: () => {
       let visited = 0
-      // @ts-expect-error null is not a valid Test
       walkTests(null, () => {
         visited++
       })

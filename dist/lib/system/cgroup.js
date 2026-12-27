@@ -10,6 +10,7 @@
  * `-1`, or the kernel's page-counter sentinel) rather than 0 or Infinity, so
  * callers can tell "unlimited" from "zero" without sentinel arithmetic.
  */
+import is from '@magic/types';
 /** Kernel sentinel for "no memory limit" in cgroup v1 (PAGE_COUNTER_MAX). */
 const V1_MEMORY_UNLIMITED = 9223372036854771712;
 /**
@@ -18,7 +19,7 @@ const V1_MEMORY_UNLIMITED = 9223372036854771712;
  * core) or undefined when unlimited/unparsable.
  */
 export const parseCpuMaxV2 = (raw) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const [quota, periodRaw] = raw.trim().split(/\s+/);
@@ -40,7 +41,7 @@ export const parseCpuMaxV2 = (raw) => {
  * common "unlimited" value) yields undefined.
  */
 export const parseCfsQuotaV1 = (quota, period) => {
-    if (typeof quota !== 'string' || typeof period !== 'string') {
+    if (!is.str(quota) || !is.str(period)) {
         return undefined;
     }
     const quotaValue = Number(quota.trim());
@@ -59,7 +60,7 @@ export const parseCfsQuotaV1 = (quota, period) => {
  * Returns undefined for empty/`max`/malformed input.
  */
 export const parseCpusetMask = (raw) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const value = raw.trim();
@@ -90,7 +91,7 @@ export const parseCpusetMask = (raw) => {
  * cgroup v2 `memory.max`: bytes, or `max` when unlimited.
  */
 export const parseMemoryMaxV2 = (raw) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const value = raw.trim();
@@ -106,7 +107,7 @@ export const parseMemoryMaxV2 = (raw) => {
  * unlimited so a misparsed sentinel can never become a 8-EB limit.
  */
 export const parseMemoryLimitV1 = (raw) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const bytes = Number(raw.trim());
@@ -125,7 +126,7 @@ export const parseMemoryLimitV1 = (raw) => {
  * after an install or a few thousand compile writes.
  */
 export const parseMemoryStat = (raw, key) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const match = new RegExp(`^${key}\\s+(\\d+)`, 'm').exec(raw);
@@ -142,7 +143,7 @@ export const parseMemoryStat = (raw, key) => {
  * replacement for loadavg, which inside a container reports the HOST's load.
  */
 export const parsePsiLine = (raw, level) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const line = raw
@@ -166,7 +167,7 @@ export const parsePsiLine = (raw, level) => {
  * generous enough that PSI stays quiet.
  */
 export const parseCpuStat = (raw, key) => {
-    if (typeof raw !== 'string') {
+    if (!is.str(raw)) {
         return undefined;
     }
     const match = new RegExp(`^${key}\\s+(\\d+)`, 'm').exec(raw);

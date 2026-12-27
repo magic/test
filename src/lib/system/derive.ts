@@ -16,6 +16,8 @@
  *    serialize the single biggest phase of a cold run.
  */
 
+import is from '@magic/types'
+
 const MB = 1024 * 1024
 
 /** Default per-worker memory budget until measured per package (see docs). */
@@ -72,7 +74,7 @@ export const deriveWorkerLimit = ({
   const byCpu = Math.max(1, whole - (whole >= 4 ? 2 : 0))
 
   let byMemory = Infinity
-  if (typeof memoryLimit === 'number' && memoryLimit > 0 && workerMemBytes > 0) {
+  if (is.number(memoryLimit) && memoryLimit > 0 && workerMemBytes > 0) {
     byMemory = Math.floor((memoryLimit * MEMORY_HEADROOM) / workerMemBytes)
   }
 
@@ -126,7 +128,7 @@ export const deriveMaxOldSpaceMb = ({
   floorMb = 256,
   headroom = MEMORY_HEADROOM,
 }: MaxOldSpaceInput): number | undefined => {
-  if (typeof memoryLimit !== 'number' || memoryLimit <= 0) {
+  if (!is.number(memoryLimit) || memoryLimit <= 0) {
     return undefined
   }
   const perIsolateMb = Math.floor((memoryLimit * headroom) / Math.max(1, isolates) / MB)

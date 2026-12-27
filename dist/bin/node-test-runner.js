@@ -57,10 +57,11 @@ import { beginTimerScope } from '../lib/dom/globals.js';
 import { writeDtsCoverageResults } from '../lib/dts/coverageResults.js';
 import { buildDtsTestSuites } from '../lib/dts/index.js';
 import { getFNS } from '../lib/getFNS.js';
+import { isFn, isObj } from '../lib/guards.js';
 import { isBeforeAllFile, isAfterAllFile, beforeAllFileNames, afterAllFileNames, } from '../lib/hookFiles.js';
 import { stats, warnLazySuite, lazySuiteWarning } from '../lib/index.js';
-import { evaluateTestResult, getTestTimeout } from '../run/lib/index.js';
 import { partitionCollection } from '../run/browser/partition.js';
+import { evaluateTestResult, getTestTimeout } from '../run/lib/index.js';
 import { maybeInjectMagic } from './lib/index.js';
 import { getDtsExcludes } from './unit.js';
 const cwd = process.cwd();
@@ -137,7 +138,7 @@ export const registerCollectionErrors = () => {
     const allowPartial = process.env.MAGIC_TEST_ALLOW_PARTIAL === '1';
     console.error(`${collectionErrors.length} test file(s) failed to load${allowPartial ? ' (MAGIC_TEST_ALLOW_PARTIAL=1)' : ''}:`);
     for (const { file, error } of collectionErrors) {
-        console.error(`  ${file}: ${error instanceof Error ? error.message : String(error)}`);
+        console.error(`  ${file}: ${is.error(error) ? error.message : String(error)}`);
     }
     if (allowPartial) {
         return;
@@ -145,12 +146,14 @@ export const registerCollectionErrors = () => {
     describe('collection', () => {
         for (const { file, error } of collectionErrors) {
             it(`failed to load ${file}`, () => {
-                throw error instanceof Error ? error : new Error(String(error));
+                throw is.error(error) ? error : new Error(String(error));
             });
         }
     });
 };
-// Collect all beforeAll and afterAll hooks with their filenames
+// Collect all beforeAll and afterAll hooks with their filenames. `fn` returns
+// unknown: a beforeAll file may return a cleanup function (collected by the
+// caller), an afterAll file nothing — the hook files are user modules.
 const beforeAllHooks = [];
 const afterAllHooks = [];
 const beforeAllCleanup = [];
@@ -161,22 +164,16 @@ const processHookFiles = async () => {
         // Check if this is a beforeAll variant (case-sensitive matching)
         if (isBeforeAllFile(fileName)) {
             const mod = await extractExport(filePath);
-            if (mod && is.function(mod.default)) {
-                beforeAllHooks.push({
-                    file: fileName,
-                    fn: mod.default,
-                });
+            if (mod && isFn(mod.default)) {
+                beforeAllHooks.push({ file: fileName, fn: mod.default });
             }
             discoveredFiles.splice(discoveredFiles.indexOf(filePath), 1);
         }
         // Check if this is an afterAll variant (case-sensitive matching)
         else if (isAfterAllFile(fileName)) {
             const mod = await extractExport(filePath);
-            if (mod && is.function(mod.default)) {
-                afterAllHooks.push({
-                    file: fileName,
-                    fn: mod.default,
-                });
+            if (mod && isFn(mod.default)) {
+                afterAllHooks.push({ file: fileName, fn: mod.default });
             }
             discoveredFiles.splice(discoveredFiles.indexOf(filePath), 1);
         }
@@ -229,10 +226,12 @@ export const convertTest = async (testObj, filePath, index) => {
             const { runWithContext } = await import(__rewriteRelativeImportExtension(path.join(__dirname, '..', 'lib', 'svelte', 'shims', '$app', 'state.js')));
             let componentFile, componentProps;
             if (is.string(testObj.component)) {
-                componentFile = String(testObj.component);
+                componentFile = testObj.component;
                 componentProps = testObj.props || {};
             }
-            else if (is.array(testObj.component)) {
+            else if (Array.isArray(testObj.component)) {
+                // Array.isArray keeps the tuple type ([string, props?]) — the generic
+                // is.array would widen it to any[] and force element casts.
                 componentFile = testObj.component[0];
                 componentProps = testObj.component[1] || {};
             }
@@ -490,11 +489,10 @@ const runTestItem = async (testObj) => {
     try {
         await scope.run(async () => {
             let testAfter;
-            if (testObj.before && (is.function(testObj.before) || is.promise(testObj.before))) {
-                const result = is.function(testObj.before)
-                    ? await testObj.before(testObj)
-                    : await testObj.before;
-                if (is.function(result)) {
+            const before = testObj.before;
+            if (before && (isFn(before) || is.promise(before))) {
+                const result = isFn(before) ? await before(testObj) : await before;
+                if (isFn(result)) {
                     testAfter = result;
                 }
             }
@@ -541,35 +539,40 @@ const registerTestItems = (items) => {
  * runner passes the suite list / test list depending on the hook).
  */
 const wireSuiteHooks = (hooks, suiteArg) => {
-    const h = hooks;
+    const h = isObj(hooks) ? hooks : {};
     let beforeAllCleanup = null;
-    if (h.beforeAll && is.function(h.beforeAll)) {
+    const beforeAll = h.beforeAll;
+    if (isFn(beforeAll)) {
         before(async () => {
-            const result = await h.beforeAll(suiteArg);
-            if (result && is.function(result)) {
+            const result = await beforeAll(suiteArg);
+            if (isFn(result)) {
                 beforeAllCleanup = result;
             }
             return undefined;
         });
         after(async () => {
-            if (beforeAllCleanup && is.function(beforeAllCleanup)) {
+            if (beforeAllCleanup) {
                 await beforeAllCleanup();
             }
         });
     }
-    if (h.afterAll && is.function(h.afterAll)) {
+    const afterAll = h.afterAll;
+    if (isFn(afterAll)) {
         after(async () => {
-            await h.afterAll(suiteArg);
+            await afterAll(suiteArg);
         });
     }
-    if (h.beforeEach && is.function(h.beforeEach)) {
+    // (not named beforeEach/afterEach — those are the node:test registrars)
+    const eachBefore = h.beforeEach;
+    if (isFn(eachBefore)) {
         beforeEach(async () => {
-            await h.beforeEach();
+            await eachBefore();
         });
     }
-    if (h.afterEach && is.function(h.afterEach)) {
+    const eachAfter = h.afterEach;
+    if (isFn(eachAfter)) {
         afterEach(async () => {
-            await h.afterEach();
+            await eachAfter();
         });
     }
 };
@@ -627,9 +630,11 @@ const collectBrowserSuites = async (fileKeys) => {
         // describe name is the basename without extension, matching the node
         // suites' naming.
         name: path.basename(suite.name, path.extname(suite.name)),
-        // runBrowserFiles builds flat result suites (toSuite puts TestResult[]
-        // in `tests`), so the TestResult|Suite union narrows cleanly here.
-        tests: suite.tests.map(browserResultToTestItem),
+        // toSuite builds FLAT result suites; TestResult.pass is a boolean while
+        // Suite.pass is a number — a sound discriminator for the union.
+        tests: suite.tests
+            .filter((t) => is.boolean(t.pass))
+            .map(browserResultToTestItem),
         hooks: {},
     }));
 };
@@ -678,7 +683,7 @@ const registerTests = async () => {
         // but the first match; OPEN_ISSUES §7 P1.5).
         for (const hook of beforeAllHooks.filter(h => h.file === fileName)) {
             const result = await hook.fn();
-            if (is.function(result)) {
+            if (isFn(result)) {
                 beforeAllCleanup.push(result);
             }
         }
@@ -750,7 +755,7 @@ const runCoverage = async () => {
             resolve();
         });
         child.on('error', err => {
-            log.error(err);
+            log.error(is.error(err) ? err : new Error(String(err)));
             code = 1;
             resolve();
         });
@@ -767,7 +772,7 @@ const runCoverage = async () => {
         });
     }
     catch (err) {
-        log.error(err);
+        log.error(is.error(err) ? err : new Error(String(err)));
     }
     process.exitCode = code;
 };

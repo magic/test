@@ -1,4 +1,3 @@
-import type { TestCollection, TestObject, WrappedTest } from '../../types.js';
 interface WalkableTest {
     before?: unknown;
     after?: unknown;
@@ -15,5 +14,5 @@ interface WalkableTest {
  * Walk test structure recursively, calling visitor on each test.
  * Return true from visitor to stop walking (early exit).
  */
-export declare const walkTests: (tests: TestCollection | TestObject | WrappedTest[], visitor: (test: WalkableTest) => boolean | void) => boolean;
+export declare const walkTests: (tests: unknown, visitor: (test: WalkableTest) => boolean | void) => boolean;
 export {};

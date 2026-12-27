@@ -37,11 +37,8 @@ await import(path.join(__dirname, 'lib/registerLoader.js'))
 
 import type {
   WrappedTest,
-  TestHooks,
   TestItem,
   CleanupFunction,
-  SuiteHookWithArg,
-  ComponentProps,
   TestContext,
   TestObject,
   TestResult,
@@ -61,6 +58,7 @@ import { beginTimerScope } from '../lib/dom/globals.js'
 import { writeDtsCoverageResults } from '../lib/dts/coverageResults.js'
 import { buildDtsTestSuites } from '../lib/dts/index.js'
 import { getFNS } from '../lib/getFNS.js'
+import { isFn, isObj } from '../lib/guards.js'
 import {
   isBeforeAllFile,
   isAfterAllFile,
@@ -97,7 +95,9 @@ export interface RunnerTestItem extends TestItem {
 export interface RunnerSuite {
   name: string
   tests: RunnerTestItem[]
-  hooks: TestHooks | Record<string, unknown>
+  /** Suite-object hooks (beforeAll/afterAll/beforeEach/afterEach); validated
+   *  at wire-up time (see wireSuiteHooks) — module exports are untyped. */
+  hooks: unknown
 }
 
 const cwd = process.cwd()
@@ -191,7 +191,7 @@ export const registerCollectionErrors = (): void => {
     }:`,
   )
   for (const { file, error } of collectionErrors) {
-    console.error(`  ${file}: ${error instanceof Error ? error.message : String(error)}`)
+    console.error(`  ${file}: ${is.error(error) ? error.message : String(error)}`)
   }
 
   if (allowPartial) {
@@ -201,15 +201,17 @@ export const registerCollectionErrors = (): void => {
   describe('collection', () => {
     for (const { file, error } of collectionErrors) {
       it(`failed to load ${file}`, () => {
-        throw error instanceof Error ? error : new Error(String(error))
+        throw is.error(error) ? error : new Error(String(error))
       })
     }
   })
 }
 
-// Collect all beforeAll and afterAll hooks with their filenames
-const beforeAllHooks: Array<{ file: string; fn: () => Promise<void | CleanupFunction> }> = []
-const afterAllHooks: Array<{ file: string; fn: () => Promise<void | CleanupFunction> }> = []
+// Collect all beforeAll and afterAll hooks with their filenames. `fn` returns
+// unknown: a beforeAll file may return a cleanup function (collected by the
+// caller), an afterAll file nothing — the hook files are user modules.
+const beforeAllHooks: Array<{ file: string; fn: () => unknown }> = []
+const afterAllHooks: Array<{ file: string; fn: () => unknown }> = []
 const beforeAllCleanup: CleanupFunction[] = []
 
 const processHookFiles = async () => {
@@ -220,22 +222,16 @@ const processHookFiles = async () => {
     // Check if this is a beforeAll variant (case-sensitive matching)
     if (isBeforeAllFile(fileName)) {
       const mod = await extractExport(filePath)
-      if (mod && is.function(mod.default)) {
-        beforeAllHooks.push({
-          file: fileName,
-          fn: mod.default as () => Promise<void | CleanupFunction>,
-        })
+      if (mod && isFn(mod.default)) {
+        beforeAllHooks.push({ file: fileName, fn: mod.default })
       }
       discoveredFiles.splice(discoveredFiles.indexOf(filePath), 1)
     }
     // Check if this is an afterAll variant (case-sensitive matching)
     else if (isAfterAllFile(fileName)) {
       const mod = await extractExport(filePath)
-      if (mod && is.function(mod.default)) {
-        afterAllHooks.push({
-          file: fileName,
-          fn: mod.default as () => Promise<void | CleanupFunction>,
-        })
+      if (mod && isFn(mod.default)) {
+        afterAllHooks.push({ file: fileName, fn: mod.default })
       }
       discoveredFiles.splice(discoveredFiles.indexOf(filePath), 1)
     }
@@ -303,11 +299,13 @@ export const convertTest = async (
       let componentFile, componentProps
 
       if (is.string(testObj.component)) {
-        componentFile = String(testObj.component)
+        componentFile = testObj.component
         componentProps = testObj.props || {}
-      } else if (is.array(testObj.component)) {
-        componentFile = testObj.component[0] as string
-        componentProps = (testObj.component[1] as ComponentProps) || {}
+      } else if (Array.isArray(testObj.component)) {
+        // Array.isArray keeps the tuple type ([string, props?]) — the generic
+        // is.array would widen it to any[] and force element casts.
+        componentFile = testObj.component[0]
+        componentProps = testObj.component[1] || {}
       }
 
       const { target, component, unmount, css, ctx } = await mount(componentFile, {
@@ -558,7 +556,7 @@ export const processFile = async (filePath: string): Promise<RunnerSuite[]> => {
     }
 
     if (tests.length > 0) {
-      suites.push({ name: suiteName, tests, hooks: nodeCollection as Record<string, unknown> })
+      suites.push({ name: suiteName, tests, hooks: nodeCollection })
     }
   }
 
@@ -580,7 +578,7 @@ export const processFile = async (filePath: string): Promise<RunnerSuite[]> => {
       suites.push({
         name: `${fileName.replace(/\.(js|ts|mjs)$/, '')}_${exportName}`,
         tests,
-        hooks: exportValue as TestHooks,
+        hooks: exportValue,
       })
     }
   }
@@ -598,14 +596,13 @@ const runTestItem = async (testObj: TestItem): Promise<void> => {
   const scope = beginTimerScope()
   try {
     await scope.run(async () => {
-      let testAfter
+      let testAfter: CleanupFunction | undefined
 
-      if (testObj.before && (is.function(testObj.before) || is.promise(testObj.before))) {
-        const result = is.function(testObj.before)
-          ? await testObj.before(testObj as never)
-          : await testObj.before
-        if (is.function(result)) {
-          testAfter = result as CleanupFunction
+      const before = testObj.before
+      if (before && (isFn(before) || is.promise(before))) {
+        const result = isFn(before) ? await before(testObj) : await before
+        if (isFn(result)) {
+          testAfter = result
         }
       }
 
@@ -652,41 +649,46 @@ const registerTestItems = (items: RunnerTestItem[]): void => {
  * get their own wiring). `suiteArg` is what the hooks receive (the unit
  * runner passes the suite list / test list depending on the hook).
  */
-const wireSuiteHooks = (hooks: TestHooks | Record<string, unknown>, suiteArg: unknown): void => {
-  const h = hooks as TestHooks
+const wireSuiteHooks = (hooks: unknown, suiteArg: unknown): void => {
+  const h = isObj(hooks) ? hooks : {}
   let beforeAllCleanup: CleanupFunction | null = null
 
-  if (h.beforeAll && is.function(h.beforeAll)) {
+  const beforeAll = h.beforeAll
+  if (isFn(beforeAll)) {
     before(async () => {
-      const result = await (h.beforeAll as SuiteHookWithArg)(suiteArg)
-      if (result && is.function(result)) {
-        beforeAllCleanup = result as CleanupFunction
+      const result = await beforeAll(suiteArg)
+      if (isFn(result)) {
+        beforeAllCleanup = result
       }
       return undefined
     })
 
     after(async () => {
-      if (beforeAllCleanup && is.function(beforeAllCleanup)) {
+      if (beforeAllCleanup) {
         await beforeAllCleanup()
       }
     })
   }
 
-  if (h.afterAll && is.function(h.afterAll)) {
+  const afterAll = h.afterAll
+  if (isFn(afterAll)) {
     after(async () => {
-      await (h.afterAll as SuiteHookWithArg)(suiteArg)
+      await afterAll(suiteArg)
     })
   }
 
-  if (h.beforeEach && is.function(h.beforeEach)) {
+  // (not named beforeEach/afterEach — those are the node:test registrars)
+  const eachBefore = h.beforeEach
+  if (isFn(eachBefore)) {
     beforeEach(async () => {
-      await (h.beforeEach as CleanupFunction)()
+      await eachBefore()
     })
   }
 
-  if (h.afterEach && is.function(h.afterEach)) {
+  const eachAfter = h.afterEach
+  if (isFn(eachAfter)) {
     afterEach(async () => {
-      await (h.afterEach as CleanupFunction)()
+      await eachAfter()
     })
   }
 }
@@ -749,9 +751,11 @@ const collectBrowserSuites = async (fileKeys: string[]): Promise<RunnerSuite[]> 
     // describe name is the basename without extension, matching the node
     // suites' naming.
     name: path.basename(suite.name, path.extname(suite.name)),
-    // runBrowserFiles builds flat result suites (toSuite puts TestResult[]
-    // in `tests`), so the TestResult|Suite union narrows cleanly here.
-    tests: (suite.tests as TestResult[]).map(browserResultToTestItem),
+    // toSuite builds FLAT result suites; TestResult.pass is a boolean while
+    // Suite.pass is a number — a sound discriminator for the union.
+    tests: suite.tests
+      .filter((t): t is TestResult => is.boolean(t.pass))
+      .map(browserResultToTestItem),
     hooks: {},
   }))
 }
@@ -807,8 +811,8 @@ const registerTests = async () => {
     // but the first match; OPEN_ISSUES §7 P1.5).
     for (const hook of beforeAllHooks.filter(h => h.file === fileName)) {
       const result = await hook.fn()
-      if (is.function(result)) {
-        beforeAllCleanup.push(result as CleanupFunction)
+      if (isFn(result)) {
+        beforeAllCleanup.push(result)
       }
     }
   }
@@ -864,7 +868,7 @@ const runCoverage = async (): Promise<void> => {
   const tempDir = path.join(reportsDir, 'tmp')
   await fs.mkdirp(tempDir)
 
-  const env = { ...process.env, NODE_V8_COVERAGE: tempDir } as Record<string, string>
+  const env: NodeJS.ProcessEnv = { ...process.env, NODE_V8_COVERAGE: tempDir }
   env.NODE_OPTIONS = (process.env.NODE_OPTIONS || '')
     .split(' ')
     .filter(Boolean)
@@ -888,7 +892,7 @@ const runCoverage = async (): Promise<void> => {
       resolve()
     })
     child.on('error', err => {
-      log.error(err as Error)
+      log.error(is.error(err) ? err : new Error(String(err)))
       code = 1
       resolve()
     })
@@ -905,7 +909,7 @@ const runCoverage = async (): Promise<void> => {
       excludeAfterRemap: true,
     })
   } catch (err) {
-    log.error(err as Error)
+    log.error(is.error(err) ? err : new Error(String(err)))
   }
 
   process.exitCode = code

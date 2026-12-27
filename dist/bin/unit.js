@@ -235,7 +235,7 @@ const init = async () => {
                 if (is.array(obj)) {
                     let sum = 0;
                     for (const entry of obj) {
-                        if (entry && is.object(entry)) {
+                        if (entry && is.objectNative(entry)) {
                             if ('fn' in entry) {
                                 // Plain test (fn may be a literal value).
                                 sum += 1;
@@ -322,7 +322,10 @@ const init = async () => {
         }, 30_000).unref();
     }
     catch (e) {
-        const err = e;
+        // Node convention: errors carry a `code`. ErrnoException's extra fields
+        // are all optional, so a plain Error assigns to it without a lie
+        // (CustomError would require type/msg the catch never produces).
+        const err = is.error(e) ? e : new Error(String(e));
         err.code = 'E_MAGIC_TEST';
         if (process.env.MAGIC_TEST_VERBOSE_ERRORS) {
             console.error('Import/runtime error:', err);

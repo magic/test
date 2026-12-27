@@ -1,6 +1,7 @@
 import log from '@magic/log';
 import is from '@magic/types';
 import { clearCache as clearPersistentCache } from './lib/caches/persistentCache.js';
+import { isFn } from './lib/guards.js';
 import { BEFORE_ALL_KEYS, AFTER_ALL_KEYS } from './lib/hookFiles.js';
 import { stats, createStore, ERRORS, Store } from './lib/index.js';
 import { warmComponentCompiles } from './lib/svelte/compile/warmComponentCompiles.js';
@@ -128,10 +129,12 @@ export const run = async (tests, options = {}) => {
     // Collect beforeAll functions and their cleanup handlers
     const beforeAllCleanup = [];
     for (const file of beforeAllFiles) {
+        // Dynamic hook-file key: the value is only known to be a function by the
+        // isFn check below (TestSuites' index signature types it as a collection).
         const beforeAll = testsObj[file];
-        if (is.fn(beforeAll)) {
+        if (isFn(beforeAll)) {
             const cleanup = await beforeAll(testsObj);
-            if (is.fn(cleanup)) {
+            if (isFn(cleanup)) {
                 beforeAllCleanup.push(cleanup);
             }
         }
@@ -141,7 +144,7 @@ export const run = async (tests, options = {}) => {
     const afterAllFns = [];
     for (const file of afterAllFiles) {
         const afterAll = testsObj[file];
-        if (is.fn(afterAll)) {
+        if (isFn(afterAll)) {
             afterAllFns.push(() => afterAll(testsObj));
         }
         delete testsObj[file];
