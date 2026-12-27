@@ -87,7 +87,19 @@ export default {
         const file = await makeFixture('Ok2.svelte', OK)
         const result = await mount(file)
         // the failed mounts above must not leak into the next mount
-        return [result.target.innerHTML.includes('hello'), typeof result.unmount === 'function']
+        const healthy = [
+          result.target.innerHTML.includes('hello'),
+          typeof result.unmount === 'function',
+        ]
+        // Always unmount: the svelte mutex is held from mount() until
+        // unmount(), so a direct mount() that never unmounts LEAKS the mutex
+        // and deadlocks every later component test at acquireMutex() (the
+        // safety timeout is set after acquire, so it never fires for a stuck
+        // holder). The unit runner's __isolate workers mask this with fresh
+        // module state per test; the native runner shares one main thread,
+        // where the leak would hang the whole run.
+        await result.unmount()
+        return healthy
       },
       expect: (v: unknown[]) => v[0] === true && v[1] === true,
       info: 'a failed mount leaves the next mount healthy (mutex released, state clean)',
