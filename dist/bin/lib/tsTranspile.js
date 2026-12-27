@@ -1,5 +1,5 @@
-import { ModuleKind, ScriptTarget } from 'typescript/sync';
 import is from '@magic/types';
+import { ModuleKind, ScriptTarget } from 'typescript/sync';
 import { getTsApi } from '../../lib/tsApi.js';
 /**
  * Transpile TypeScript source to ES modules.

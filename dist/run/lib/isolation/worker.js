@@ -86,9 +86,7 @@ export const resolveWorkerTimeoutMs = (timeoutMs) => {
  * capture session) and resolve with the bare results.
  */
 const unwrapCapturedOutput = (message, label) => {
-    if (is.objectNative(message) &&
-        '__mtCapturedOutput' in message &&
-        'results' in message) {
+    if (is.objectNative(message) && '__mtCapturedOutput' in message && 'results' in message) {
         const envelope = message;
         rawStdoutWrite(`\n[captured output of failing tests: ${label}]\n${envelope.__mtCapturedOutput}`);
         return envelope.results;

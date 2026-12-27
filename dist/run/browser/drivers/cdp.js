@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import is from '@magic/types';
 import { getPristineGlobal } from '../../../lib/dom/globals.js';
 import { isArr, isObj } from '../../../lib/guards.js';
-import is from '@magic/types';
 /** A non-empty string, or undefined (wire values are `unknown` until proven). */
 const wireStr = (v) => (is.string(v) && v ? v : undefined);
 /** Validate a decoded V8 script-coverage entry (only the fields we consume). */

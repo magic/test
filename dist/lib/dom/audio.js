@@ -11,9 +11,9 @@
  * Opt-in: initFakeAudio replaces the AudioContext globals; it is never
  * installed automatically by initGlobals.
  */
-import { initGlobals } from './globals.js';
-import { isObj } from '../guards.js';
 import is from '@magic/types';
+import { isObj } from '../guards.js';
+import { initGlobals } from './globals.js';
 // State lives on globalThis under a Symbol.for key — same convention as the
 // timer registry in globals.ts: two copies of this module (src + dist) can
 // coexist in one process and must see the same installed state.

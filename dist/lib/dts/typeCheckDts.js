@@ -3,8 +3,8 @@ import { Worker } from 'node:worker_threads';
 import fs from '@magic/fs';
 import is from '@magic/types';
 import { createFileSystemLayer } from 'typescript/fs';
-import { isObj } from '../guards.js';
 import { ModuleKind, ModuleResolutionKind, ScriptTarget, flattenDiagnosticMessage, } from 'typescript/sync';
+import { isObj } from '../guards.js';
 import { getTsApi } from '../tsApi.js';
 import { analyzeDts } from './analyzeDts.js';
 /**

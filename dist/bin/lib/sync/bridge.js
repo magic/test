@@ -1,6 +1,6 @@
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
-import { isObj } from '../../../lib/guards.js';
 import is from '@magic/types';
+import { isObj } from '../../../lib/guards.js';
 /** Shallow shape validation for a response crossing the worker boundary. */
 const isBridgeResponse = (v) => isObj(v) && is.number(v.id) && (v.error === undefined || is.str(v.error));
 let worker = null;
@@ -48,9 +48,7 @@ const spawnBridgeWorker = (channel, sab, execArgv) => {
         };
     }
     catch (error) {
-        if (execArgv.length > 0 &&
-            isObj(error) &&
-            error.code === 'ERR_WORKER_INVALID_EXEC_ARGV') {
+        if (execArgv.length > 0 && isObj(error) && error.code === 'ERR_WORKER_INVALID_EXEC_ARGV') {
             // A fresh channel per attempt: the failed spawn may have consumed the
             // transferred port2.
             const retryChannel = new MessageChannel();

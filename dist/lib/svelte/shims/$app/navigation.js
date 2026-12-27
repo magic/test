@@ -3,7 +3,7 @@
 // Context-aware: resolves to current AsyncLocalStorage context
 import is from '@magic/types';
 import { get } from 'svelte/store';
-import { getContext, getDefaultContext, } from './state.js';
+import { getContext, getDefaultContext } from './state.js';
 // OnNavigate extends AfterNavigate for type compatibility
 const getCtx = () => getContext() ?? getDefaultContext();
 export const goto = async (url, opts = {}) => {
