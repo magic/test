@@ -448,10 +448,14 @@ const run = async () => {
   // Browser-mode options (consumed by the unit runner's browser phase):
   // --browser <path> and --browser-missing fail|skip.
   if (res.args.browser) {
-    process.env.MAGIC_TEST_BROWSER = String((is.array(res.args.browser) ? res.args.browser : [res.args.browser])[0])
+    process.env.MAGIC_TEST_BROWSER = String(
+      (is.array(res.args.browser) ? res.args.browser : [res.args.browser])[0],
+    )
   }
   if (res.args.browserMissing) {
-    const mode = String((is.array(res.args.browserMissing) ? res.args.browserMissing : [res.args.browserMissing])[0])
+    const mode = String(
+      (is.array(res.args.browserMissing) ? res.args.browserMissing : [res.args.browserMissing])[0],
+    )
     if (mode !== 'fail' && mode !== 'skip') {
       log.error(`--browser-missing expects "fail" or "skip", got: ${mode}`)
       process.exit(1)

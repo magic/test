@@ -28,7 +28,9 @@ export default [
       // must still carry EVERY TestResult key (reporting guards on `in`).
       const raw = JSON.parse('[{"msg":"m","pass":false,"name":"n","key":"k"}]')
       const [r] = normalizeResults(raw, FILE)
-      if (!r) return false
+      if (!r) {
+        return false
+      }
       return (
         'expString' in r &&
         'expect' in r &&
@@ -45,11 +47,9 @@ export default [
   },
   {
     fn: () => {
-      const results = [
-        { pass: true },
-        { pass: false },
-        { pass: true },
-      ].map(r => ({ ...r }) as never)
+      const results = [{ pass: true }, { pass: false }, { pass: true }].map(
+        r => ({ ...r }) as never,
+      )
       const suite = toSuite(FILE, results, 42)
       return (
         suite.name === FILE &&

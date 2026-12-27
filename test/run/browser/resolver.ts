@@ -2,10 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import {
-  buildGraph,
-  getImportSpecifiers,
-} from '#src/run/browser/resolver/index.js'
+import { buildGraph, getImportSpecifiers } from '#src/run/browser/resolver/index.js'
 import { resolveSpecifier } from '#src/run/browser/resolver/resolveSpecifier.js'
 
 /** An importer path inside THIS repo (its package.json owns #src/#lib). */
@@ -72,7 +69,7 @@ export default [
         "export * from './c.js'",
         "const lazy = async () => await import('./dyn.js')",
         "function f() { if (x) { return import('./cond.js') } }",
-        "import(`./template.js`)",
+        'import(`./template.js`)',
         'import(maybeVar)',
       ].join('\n')
       const specs = getImportSpecifiers(code, 'f.ts')
@@ -127,9 +124,11 @@ export default [
         const entry = path.join(dir, 'entry.ts')
         fs.writeFileSync(
           entry,
-          ["import is from '@magic/types'", 'export default [{ fn: () => is.string("x"), expect: true, browser: true }]', ''].join(
-            '\n',
-          ),
+          [
+            "import is from '@magic/types'",
+            'export default [{ fn: () => is.string("x"), expect: true, browser: true }]',
+            '',
+          ].join('\n'),
         )
         const graph = buildGraph(entry)
         const url = graph.importMap['@magic/types']

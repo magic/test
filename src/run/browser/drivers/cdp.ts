@@ -90,7 +90,10 @@ const cdpEventToPageEvent = (msg: {
     return { type: 'console', text }
   }
   if (msg.method === 'Runtime.exceptionThrown') {
-    const d = msg.params?.exceptionDetails as { text?: string; exception?: { description?: string } }
+    const d = msg.params?.exceptionDetails as {
+      text?: string
+      exception?: { description?: string }
+    }
     const text = d?.exception?.description || d?.text || 'exception'
     return { type: 'exception', text }
   }
@@ -243,14 +246,22 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
         () => reject(new Error('CdpDriver: websocket connect timed out')),
         10_000,
       )
-      ws!.addEventListener('open', () => {
-        clearTimeout(fail)
-        resolve()
-      }, { once: true })
-      ws!.addEventListener('error', () => {
-        clearTimeout(fail)
-        reject(new Error('CdpDriver: websocket failed'))
-      }, { once: true })
+      ws!.addEventListener(
+        'open',
+        () => {
+          clearTimeout(fail)
+          resolve()
+        },
+        { once: true },
+      )
+      ws!.addEventListener(
+        'error',
+        () => {
+          clearTimeout(fail)
+          reject(new Error('CdpDriver: websocket failed'))
+        },
+        { once: true },
+      )
     })
 
     ws.addEventListener('message', (ev: MessageEvent) => {

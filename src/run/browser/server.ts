@@ -1,5 +1,4 @@
 import type { AddressInfo } from 'node:net'
-
 import type { RawSourceMap } from '../../lib/coverage/types.js'
 
 import fs from 'node:fs'
@@ -252,8 +251,7 @@ export const startFileServer = (options: FileServerOptions): Promise<FileServer>
 const listenFileServer = (
   server: http.Server,
   served: Map<string, ServedTranspilation>,
-): Promise<FileServer> =>
-  listen(server).then(base => ({ ...base, served }))
+): Promise<FileServer> => listen(server).then(base => ({ ...base, served }))
 
 const listen = (server: http.Server): Promise<ModuleServer> =>
   new Promise<ModuleServer>((resolve, reject) => {

@@ -41,12 +41,13 @@ export default [
     browser: true,
   },
   {
-    // Regression for the browser Buffer shim: is.deep.equal must be
-    // CONTENT-SENSITIVE on typed arrays (Uint8Array/Buffer). The shim's
-    // isBuffer reports ArrayBuffer views as buffer-like so the helper takes
-    // its real byte-compare branch; a naive `() => false` shim would let
-    // different views fall through to the typeof check and compare EQUAL.
-    // This test passes only when different views -> false, identical -> true.
+    // is.deep.equal must be CONTENT-SENSITIVE on typed arrays (Uint8Array)
+    // in the browser — no `Buffer` global there. @magic/types >= 0.1.44 does
+    // this via isArrayBufferView (ArrayBuffer.isView); an older unguarded
+    // isBuffer would throw ReferenceError, and a loose typeof fall-through
+    // would compare different views EQUAL. This test passes only when
+    // different views -> false and identical -> true, so it guards both the
+    // behavior and the dependency version.
     name: 'browser-live: typed-array deep equal is content-sensitive',
     fn: () => {
       const a = new Uint8Array([1, 2])

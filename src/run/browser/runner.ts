@@ -158,14 +158,22 @@ export const buildBrowserCoverageDoc = (
   const sourceMapCache: SourceMapCache = {}
 
   for (const script of scripts) {
-    if (!script || typeof script.url !== 'string') continue
-    if (!script.url.startsWith(origin)) continue
+    if (!script || typeof script.url !== 'string') {
+      continue
+    }
+    if (!script.url.startsWith(origin)) {
+      continue
+    }
     const urlPath = script.url.slice(origin.length)
-    if (!urlPath.startsWith('/@fs')) continue
+    if (!urlPath.startsWith('/@fs')) {
+      continue
+    }
 
     const requested = decodeURIComponent(urlPath.slice('/@fs'.length))
     const entry = served.get(requested)
-    if (!entry) continue
+    if (!entry) {
+      continue
+    }
 
     result.push({
       scriptId: script.scriptId,
@@ -253,7 +261,9 @@ const runFile = async (
     if (!done) {
       const detail = events.length > 0 ? `; page events: ${JSON.stringify(events.slice(0, 5))}` : ''
       return {
-        results: [synthesizeFailure(fileKey, `browser page timed out after ${pageTimeout}ms${detail}`)],
+        results: [
+          synthesizeFailure(fileKey, `browser page timed out after ${pageTimeout}ms${detail}`),
+        ],
         durationMs: Date.now() - startTime,
       }
     }
@@ -269,13 +279,13 @@ const runFile = async (
           log.info(`[browser] ${fileKey}: captured coverage for ${doc.result.length} script(s)`)
         }
       } catch (e) {
-        log.warn(`[browser] ${fileKey}: coverage capture failed: ${e instanceof Error ? e.message : String(e)}`)
+        log.warn(
+          `[browser] ${fileKey}: coverage capture failed: ${e instanceof Error ? e.message : String(e)}`,
+        )
       }
     }
 
-    const pageError = await page.evaluate<string | null>(
-      'globalThis.__MAGIC_TEST_ERROR__ ?? null',
-    )
+    const pageError = await page.evaluate<string | null>('globalThis.__MAGIC_TEST_ERROR__ ?? null')
     const json = await page.evaluate<string>('globalThis.__MAGIC_TEST_RESULTS_JSON__ ?? "[]"')
 
     let results: TestResult[]
@@ -413,7 +423,10 @@ export const runBrowserFiles = async (
   let filterAbs: string
   let shared: { importMap: Record<string, string>; runtimeUrl: string; filterUrl: string }
   try {
-    runtimeAbs = resolveModulePath('./runtime/index.js', '../../../src/run/browser/runtime/index.ts')
+    runtimeAbs = resolveModulePath(
+      './runtime/index.js',
+      '../../../src/run/browser/runtime/index.ts',
+    )
     filterAbs = resolveModulePath('./filter.js', '../../../src/run/browser/filter.ts')
 
     const runtimeGraph: BrowserGraph = buildGraph(runtimeAbs)
@@ -442,7 +455,10 @@ export const runBrowserFiles = async (
     await driver.launch()
   } catch (e) {
     await driver.close().catch(() => {})
-    return { ...empty, error: `browser launch failed: ${e instanceof Error ? e.message : String(e)}` }
+    return {
+      ...empty,
+      error: `browser launch failed: ${e instanceof Error ? e.message : String(e)}`,
+    }
   }
 
   log.info(

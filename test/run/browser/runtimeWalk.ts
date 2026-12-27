@@ -1,7 +1,7 @@
 import type { BrowserTestResult } from '#src/run/browser/runtime/index.js'
 
-import { runPage } from '#src/run/browser/runtime/index.js'
 import { browserOnly } from '#src/run/browser/filter.js'
+import { runPage } from '#src/run/browser/runtime/index.js'
 
 const FILE = '/fake/file.ts'
 
@@ -69,14 +69,16 @@ export default [
         },
         tests: [{ fn: () => true, expect: true }],
         afterAll: () => {
-          ;(
-            (globalThis as Record<string, unknown>).hookOrder as string[]
-          ).push('afterAll')
+          ;((globalThis as Record<string, unknown>).hookOrder as string[]).push('afterAll')
         },
       })
       const order = (globalThis as Record<string, unknown>).hookOrder as string[]
       delete (globalThis as Record<string, unknown>).hookOrder
-      return results.length === 1 && results[0]!.pass === true && order.join(',') === 'beforeAll,afterAll'
+      return (
+        results.length === 1 &&
+        results[0]!.pass === true &&
+        order.join(',') === 'beforeAll,afterAll'
+      )
     },
     expect: true,
     info: 'suite object: beforeAll/afterAll run around the tests',
@@ -91,12 +93,12 @@ export default [
         afterEach: () => {
           order.push('afterEach')
         },
-        tests: [{ fn: () => true, expect: true }, { fn: () => true, expect: true }],
+        tests: [
+          { fn: () => true, expect: true },
+          { fn: () => true, expect: true },
+        ],
       })
-      return (
-        results.length === 2 &&
-        order.join(',') === 'beforeEach,afterEach,beforeEach,afterEach'
-      )
+      return results.length === 2 && order.join(',') === 'beforeEach,afterEach,beforeEach,afterEach'
     },
     expect: true,
     info: 'suite beforeEach/afterEach run around EVERY test',
@@ -160,10 +162,7 @@ export default [
           },
         },
       ])
-      return (
-        results[0]!.pass === true &&
-        cleaned.join(',') === 'before,after,cleanup'
-      )
+      return results[0]!.pass === true && cleaned.join(',') === 'before,after,cleanup'
     },
     expect: true,
     info: 'per-test before (with cleanup) / after: node ordering',
@@ -175,9 +174,7 @@ export default [
         mySuite: [{ fn: () => 'x', expect: 'x' }],
       })
       return (
-        results.length === 1 &&
-        results[0]!.pass === true &&
-        results[0]!.key === `${FILE}/mySuite`
+        results.length === 1 && results[0]!.pass === true && results[0]!.key === `${FILE}/mySuite`
       )
     },
     expect: true,

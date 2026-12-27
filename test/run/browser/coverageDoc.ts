@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { buildBrowserCoverageDoc, writeBrowserCoverage } from '#src/run/browser/runner.js'
 import { transpileWithSourceMap } from '#src/bin/lib/tsTranspile.js'
+import { buildBrowserCoverageDoc, writeBrowserCoverage } from '#src/run/browser/runner.js'
 
 const ORIGIN = 'http://127.0.0.1:9999'
 
@@ -93,7 +93,12 @@ export default [
         })
         const files = fs.readdirSync(dir)
         const wroteEmpty = writeBrowserCoverage({ result: [], 'source-map-cache': {} })
-        return wrote === true && files.length === 1 && files[0]?.startsWith('coverage-browser-') === true && wroteEmpty === false
+        return (
+          wrote === true &&
+          files.length === 1 &&
+          files[0]?.startsWith('coverage-browser-') === true &&
+          wroteEmpty === false
+        )
       } finally {
         if (prev === undefined) {
           delete process.env.NODE_V8_COVERAGE
