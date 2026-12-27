@@ -190,6 +190,43 @@ export default [
     expect: (v: string[]) => v.length === 0,
     info: "V8's synthetic member-initialiser name is ignored",
   },
+  // ---- V8 call-site inferred names never match ------------------------------
+  {
+    fn: () => {
+      // the exact pair that produced a false "stale dist" warning on a fresh
+      // build: V8 inferred one name for two different WebSocket listeners
+      const map = new Map<string, FileCoverage>([
+        [
+          '/cdp.ts',
+          fileCoverage([
+            ['ws.addEventListener.once', 279, 1],
+            ['ws.addEventListener.once', 287, 0],
+          ]),
+        ],
+      ])
+      return findStaleBuildFiles(map)
+    },
+    expect: (v: string[]) => v.length === 0,
+    info: 'an inferred listener name (open/error) is not a stale build',
+  },
+  {
+    fn: () => {
+      // V8 joins inferred call-site names with dots; a real identifier can
+      // never contain one, so these are inference artefacts, not twins
+      const map = new Map<string, FileCoverage>([
+        [
+          '/worker.ts',
+          fileCoverage([
+            ['createWorkerPromise.then.traceWorkerOp.kind', 274, 5],
+            ['createWorkerPromise.then.traceWorkerOp.kind', 331, 20],
+          ]),
+        ],
+      ])
+      return findStaleBuildFiles(map)
+    },
+    expect: (v: string[]) => v.length === 0,
+    info: 'a dotted V8-inferred name is never a stale-build twin',
+  },
   // ---- outside the drift window -------------------------------------------
   {
     fn: () => {

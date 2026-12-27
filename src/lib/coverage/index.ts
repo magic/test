@@ -251,12 +251,14 @@ export const findStaleBuildFiles = (files: Map<string, FileCoverage>): string[] 
   const isSynthetic = (name: string): boolean =>
     name.startsWith('<') ||
     name.includes('anonymous') ||
-    // V8 ALSO infers names for anonymous callbacks from the call site
-    // (`ws.addEventListener.once`) — the same inferred name repeats across
-    // every listener registered the same way (an `open` and an `error`
-    // handler are different functions, hits differ, positions are close).
-    // Those are not stale-build twins either.
-    name.includes('addEventListener') ||
+    // V8 infers names for anonymous callbacks from the call site, joining
+    // each step with dots (`ws.addEventListener.once`,
+    // `createWorkerPromise.then.traceWorkerOp.kind`). The same inferred name
+    // repeats across every callback registered the same way — an `open` and
+    // an `error` handler are different functions, hits differ, positions are
+    // close — so they look exactly like stale-build twins. A real source
+    // identifier can never contain a dot, so any dotted name is inference.
+    name.includes('.') ||
     name === ''
 
   for (const [filePath, fc] of files) {
