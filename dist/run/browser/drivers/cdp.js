@@ -4,6 +4,15 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { getPristineGlobal } from '../../../lib/dom/globals.js';
+import { isArr, isObj } from '../../../lib/guards.js';
+import is from '@magic/types';
+/** A non-empty string, or undefined (wire values are `unknown` until proven). */
+const wireStr = (v) => (is.string(v) && v ? v : undefined);
+/** Validate a decoded V8 script-coverage entry (only the fields we consume). */
+const isScriptCoverage = (v) => isObj(v) &&
+    (is.str(v.scriptId) || is.number(v.scriptId)) &&
+    is.str(v.url) &&
+    Array.isArray(v.functions);
 /**
  * Map one CDP event message onto the surfaced page-event shape, or null when
  * the event is not one we surface. Pure — events arrive tagged with their
@@ -11,19 +20,23 @@ import { getPristineGlobal } from '../../../lib/dom/globals.js';
  */
 const cdpEventToPageEvent = (msg) => {
     if (msg.method === 'Runtime.consoleAPICalled') {
-        const args = msg.params?.args || [];
-        const text = args.map(a => String(a.value ?? '')).join(' ');
+        const rawArgs = msg.params?.args;
+        const args = isArr(rawArgs) ? rawArgs : [];
+        const text = args.map(a => (isObj(a) ? String(a.value ?? '') : '')).join(' ');
         return { type: 'console', text };
     }
     if (msg.method === 'Runtime.exceptionThrown') {
-        const d = msg.params?.exceptionDetails;
-        const text = d?.exception?.description || d?.text || 'exception';
+        const details = msg.params?.exceptionDetails;
+        const exception = isObj(details) ? details.exception : undefined;
+        const text = wireStr(isObj(exception) ? exception.description : undefined) ??
+            wireStr(isObj(details) ? details.text : undefined) ??
+            'exception';
         return { type: 'exception', text };
     }
     if (msg.method === 'Log.entryAdded') {
-        const e = msg.params?.entry;
-        if (e?.level === 'error') {
-            return { type: 'error', text: e.text || '' };
+        const entry = msg.params?.entry;
+        if (isObj(entry) && entry.level === 'error') {
+            return { type: 'error', text: wireStr(entry.text) ?? '' };
         }
     }
     return null;
@@ -149,9 +162,12 @@ export const createCdpDriver = (options = {}) => {
             })
                 .on('error', reject);
         });
-        const { webSocketDebuggerUrl } = version;
+        const wsUrl = wireStr(version.webSocketDebuggerUrl);
+        if (!wsUrl) {
+            throw new Error('CdpDriver: /json/version did not report a webSocketDebuggerUrl');
+        }
         const WS = realWebSocket();
-        ws = new WS(webSocketDebuggerUrl);
+        ws = new WS(wsUrl);
         await new Promise((resolve, reject) => {
             const fail = setTimeout(() => reject(new Error('CdpDriver: websocket connect timed out')), 10_000);
             ws.addEventListener('open', () => {
@@ -165,14 +181,16 @@ export const createCdpDriver = (options = {}) => {
         });
         ws.addEventListener('message', (ev) => {
             const msg = JSON.parse(String(ev.data));
-            if (msg.id !== undefined && pending.has(msg.id)) {
-                const { resolve, reject } = pending.get(msg.id);
-                pending.delete(msg.id);
-                if (msg.error) {
-                    reject(new Error(msg.error.message));
-                }
-                else {
-                    resolve((msg.result || {}));
+            if (msg.id !== undefined) {
+                const entry = pending.get(msg.id);
+                if (entry) {
+                    pending.delete(msg.id);
+                    if (msg.error) {
+                        entry.reject(new Error(msg.error.message));
+                    }
+                    else {
+                        entry.resolve(isObj(msg.result) ? msg.result : {});
+                    }
                 }
             }
             // Events (console/exception/log) are surfaced per-page via onEvent,
@@ -206,9 +224,15 @@ export const createCdpDriver = (options = {}) => {
         const created = await send('Target.createTarget', {
             url: options.coverage ? 'about:blank' : url,
         });
-        const targetId = created.targetId;
+        const targetId = wireStr(created.targetId);
+        if (!targetId) {
+            throw new Error('CdpDriver: Target.createTarget returned no targetId');
+        }
         const attached = await send('Target.attachToTarget', { targetId, flatten: true });
-        const sessionId = attached.sessionId;
+        const sessionId = wireStr(attached.sessionId);
+        if (!sessionId) {
+            throw new Error('CdpDriver: Target.attachToTarget returned no sessionId');
+        }
         if (options.coverage) {
             await send('Profiler.enable', {}, sessionId);
             await send('Profiler.startPreciseCoverage', { detailed: true }, sessionId);
@@ -222,11 +246,13 @@ export const createCdpDriver = (options = {}) => {
         return {
             evaluate: async (expr) => {
                 const res = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, sessionId);
+                // returnByValue: the protocol's `value` IS the JSON value — the `as T`
+                // is the generic boundary the caller declares for its expression.
                 const result = res.result;
-                if (result && 'value' in result) {
+                if (isObj(result) && 'value' in result) {
                     return result.value;
                 }
-                throw new Error(result?.description || 'evaluate returned no value');
+                throw new Error((isObj(result) ? wireStr(result.description) : undefined) ?? 'evaluate returned no value');
             },
             onEvent: cb => {
                 listeners.push(cb);
@@ -239,7 +265,7 @@ export const createCdpDriver = (options = {}) => {
                 // command IS `{ result: [scripts] }` — take its `.result` once.
                 const res = await send('Profiler.takePreciseCoverage', {}, sessionId);
                 const scripts = res.result;
-                return Array.isArray(scripts) ? scripts : [];
+                return isArr(scripts) ? scripts.filter(isScriptCoverage) : [];
             },
             close: async () => {
                 pageListeners.delete(sessionId);

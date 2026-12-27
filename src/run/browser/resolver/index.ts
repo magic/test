@@ -1,6 +1,9 @@
 import fs from 'node:fs'
 
+import is from '@magic/types'
+
 import { parseAst } from '../../../lib/analysis/parseAst.js'
+import { isArr, isObj } from '../../../lib/guards.js'
 import { resolveSpecifier } from './resolveSpecifier.js'
 
 /**
@@ -55,27 +58,26 @@ export const getImportSpecifiers = (code: string, filename: string): string[] =>
   const sources: string[] = []
 
   const walk = (node: unknown): void => {
-    if (Array.isArray(node)) {
+    if (isArr(node)) {
       for (const item of node) {
         walk(item)
       }
       return
     }
-    if (!node || typeof node !== 'object') {
+    if (!isObj(node)) {
       return
     }
-    const obj = node as Record<string, unknown>
+    const source = node.source
     if (
-      typeof obj.type === 'string' &&
-      MODULE_SOURCE_TYPES.has(obj.type) &&
-      obj.source &&
-      typeof obj.source === 'object' &&
-      (obj.source as Record<string, unknown>).type === 'Literal' &&
-      typeof (obj.source as Record<string, unknown>).value === 'string'
+      is.str(node.type) &&
+      MODULE_SOURCE_TYPES.has(node.type) &&
+      isObj(source) &&
+      source.type === 'Literal' &&
+      is.str(source.value)
     ) {
-      sources.push((obj.source as { value: string }).value)
+      sources.push(source.value)
     }
-    for (const value of Object.values(obj)) {
+    for (const value of Object.values(node)) {
       walk(value)
     }
   }
@@ -95,7 +97,10 @@ export const buildGraph = (entry: string): BrowserGraph => {
   const queue: string[] = [entry]
 
   while (queue.length > 0) {
-    const file = queue.shift() as string
+    const file = queue.shift()
+    if (file === undefined) {
+      break
+    }
     if (visited.has(file)) {
       continue
     }

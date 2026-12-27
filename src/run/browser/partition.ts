@@ -51,9 +51,9 @@ export interface PartitionResult {
 }
 
 /** Effective `browser` flag for a node: its own value, else the inherited one. */
-const resolveBrowser = (node: object, inherited: boolean): boolean => {
-  const flag = (node as { browser?: unknown }).browser
-  return typeof flag === 'boolean' ? flag : inherited
+const resolveBrowser = (node: Record<string, unknown>, inherited: boolean): boolean => {
+  const flag = node.browser
+  return is.boolean(flag) ? flag : inherited
 }
 
 /** A value worth recursing into as a nested suite (array, or object with tests/fn). */
@@ -87,7 +87,7 @@ export const partitionCollection = (collection: TestCollection): PartitionResult
     const resolved = resolveBrowser(node, inherited)
 
     // Leaf: has its own `fn`. Keep it for node, or count + drop it for browser.
-    if (is.ownProp(node, 'fn')) {
+    if ('fn' in node) {
       if (resolved) {
         browserCount++
         return null
@@ -96,7 +96,7 @@ export const partitionCollection = (collection: TestCollection): PartitionResult
     }
 
     // Suite: preserve hooks/meta, recurse into children, drop if nothing kept.
-    const result = { ...(node as Record<string, unknown>) }
+    const result = { ...node }
     let kept = false
 
     if (result.tests != null) {

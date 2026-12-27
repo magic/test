@@ -7,6 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { getPristineGlobal } from '../../../lib/dom/globals.js'
+import { isArr, isObj } from '../../../lib/guards.js'
+
+import is from '@magic/types'
 
 /**
  * CDP driver — the only driver (Chrome/Chromium/Edge all speak CDP).
@@ -75,6 +78,26 @@ interface Pending {
   reject: (e: Error) => void
 }
 
+/** One CDP wire message (response or event); fields are all optional. */
+interface CdpMessage {
+  id?: number
+  error?: { message: string }
+  result?: unknown
+  method?: string
+  sessionId?: string
+  params?: Record<string, unknown>
+}
+
+/** A non-empty string, or undefined (wire values are `unknown` until proven). */
+const wireStr = (v: unknown): string | undefined => (is.string(v) && v ? v : undefined)
+
+/** Validate a decoded V8 script-coverage entry (only the fields we consume). */
+const isScriptCoverage = (v: unknown): v is V8ScriptCoverage =>
+  isObj(v) &&
+  (is.str(v.scriptId) || is.number(v.scriptId)) &&
+  is.str(v.url) &&
+  Array.isArray(v.functions)
+
 /**
  * Map one CDP event message onto the surfaced page-event shape, or null when
  * the event is not one we surface. Pure — events arrive tagged with their
@@ -85,22 +108,24 @@ const cdpEventToPageEvent = (msg: {
   params?: Record<string, unknown>
 }): CdpPageEvent | null => {
   if (msg.method === 'Runtime.consoleAPICalled') {
-    const args = (msg.params?.args as Array<{ value?: unknown }>) || []
-    const text = args.map(a => String(a.value ?? '')).join(' ')
+    const rawArgs = msg.params?.args
+    const args = isArr(rawArgs) ? rawArgs : []
+    const text = args.map(a => (isObj(a) ? String(a.value ?? '') : '')).join(' ')
     return { type: 'console', text }
   }
   if (msg.method === 'Runtime.exceptionThrown') {
-    const d = msg.params?.exceptionDetails as {
-      text?: string
-      exception?: { description?: string }
-    }
-    const text = d?.exception?.description || d?.text || 'exception'
+    const details = msg.params?.exceptionDetails
+    const exception = isObj(details) ? details.exception : undefined
+    const text =
+      wireStr(isObj(exception) ? exception.description : undefined) ??
+      wireStr(isObj(details) ? details.text : undefined) ??
+      'exception'
     return { type: 'exception', text }
   }
   if (msg.method === 'Log.entryAdded') {
-    const e = msg.params?.entry as { text?: string; level?: string }
-    if (e?.level === 'error') {
-      return { type: 'error', text: e.text || '' }
+    const entry = msg.params?.entry
+    if (isObj(entry) && entry.level === 'error') {
+      return { type: 'error', text: wireStr(entry.text) ?? '' }
     }
   }
   return null
@@ -237,10 +262,13 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
         })
         .on('error', reject)
     })
-    const { webSocketDebuggerUrl } = version as { webSocketDebuggerUrl: string }
+    const wsUrl = wireStr(version.webSocketDebuggerUrl)
+    if (!wsUrl) {
+      throw new Error('CdpDriver: /json/version did not report a webSocketDebuggerUrl')
+    }
 
     const WS = realWebSocket()
-    ws = new WS(webSocketDebuggerUrl)
+    ws = new WS(wsUrl)
     await new Promise<void>((resolve, reject) => {
       const fail = setTimeout(
         () => reject(new Error('CdpDriver: websocket connect timed out')),
@@ -265,21 +293,16 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
     })
 
     ws.addEventListener('message', (ev: MessageEvent) => {
-      const msg = JSON.parse(String(ev.data)) as {
-        id?: number
-        error?: { message: string }
-        result?: unknown
-        method?: string
-        sessionId?: string
-        params?: Record<string, unknown>
-      }
-      if (msg.id !== undefined && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id)!
-        pending.delete(msg.id)
-        if (msg.error) {
-          reject(new Error(msg.error.message))
-        } else {
-          resolve((msg.result || {}) as Record<string, unknown>)
+      const msg: CdpMessage = JSON.parse(String(ev.data))
+      if (msg.id !== undefined) {
+        const entry = pending.get(msg.id)
+        if (entry) {
+          pending.delete(msg.id)
+          if (msg.error) {
+            entry.reject(new Error(msg.error.message))
+          } else {
+            entry.resolve(isObj(msg.result) ? msg.result : {})
+          }
         }
       }
       // Events (console/exception/log) are surfaced per-page via onEvent,
@@ -315,9 +338,15 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
     const created = await send('Target.createTarget', {
       url: options.coverage ? 'about:blank' : url,
     })
-    const targetId = created.targetId as string
+    const targetId = wireStr(created.targetId)
+    if (!targetId) {
+      throw new Error('CdpDriver: Target.createTarget returned no targetId')
+    }
     const attached = await send('Target.attachToTarget', { targetId, flatten: true })
-    const sessionId = attached.sessionId as string
+    const sessionId = wireStr(attached.sessionId)
+    if (!sessionId) {
+      throw new Error('CdpDriver: Target.attachToTarget returned no sessionId')
+    }
 
     if (options.coverage) {
       await send('Profiler.enable', {}, sessionId)
@@ -339,11 +368,15 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
           { expression: expr, returnByValue: true, awaitPromise: true },
           sessionId,
         )
-        const result = res.result as { value?: T; description?: string } | undefined
-        if (result && 'value' in (result as object)) {
+        // returnByValue: the protocol's `value` IS the JSON value — the `as T`
+        // is the generic boundary the caller declares for its expression.
+        const result = res.result
+        if (isObj(result) && 'value' in result) {
           return result.value as T
         }
-        throw new Error(result?.description || 'evaluate returned no value')
+        throw new Error(
+          (isObj(result) ? wireStr(result.description) : undefined) ?? 'evaluate returned no value',
+        )
       },
       onEvent: cb => {
         listeners.push(cb)
@@ -356,7 +389,7 @@ export const createCdpDriver = (options: CdpDriverOptions = {}): CdpDriver => {
         // command IS `{ result: [scripts] }` — take its `.result` once.
         const res = await send('Profiler.takePreciseCoverage', {}, sessionId)
         const scripts = res.result
-        return Array.isArray(scripts) ? (scripts as V8ScriptCoverage[]) : []
+        return isArr(scripts) ? scripts.filter(isScriptCoverage) : []
       },
       close: async () => {
         pageListeners.delete(sessionId)

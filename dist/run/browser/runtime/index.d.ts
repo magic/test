@@ -40,30 +40,13 @@
  *   - `__isolate` — isolation is a node-worker concern; browser tests already
  *     run in a real browser. Warns once and runs.
  */
-export interface BrowserTestResult {
-    /** The actual output of the test. */
-    result: unknown;
-    /** Cleaned stringified version of the test function. */
-    msg: string;
-    /** Whether the test passed. */
-    pass: boolean;
-    /** The parent suite/group name. */
-    parent: string;
-    /** The test name. */
-    name: string;
-    /** The expected value (evaluated). */
-    expect: unknown;
-    /** Stringified expectation (or raw value if not a function). */
-    expString: unknown;
-    /** Unique test key. */
-    key: string;
-    /** package.json name field (the test file key). */
-    pkg?: string;
-    /** Extra metadata or documentation. */
-    info?: string;
-    /** Duration of the test in milliseconds. */
-    duration?: number;
-}
+import type { TestResult } from '../../../types.js';
+/**
+ * The node-side `TestResult` shape — the runner JSON-parses these back and
+ * types them as `TestResult`, so the two MUST stay identical. Type-only
+ * import: erased at transpile time, so the runtime stays browser-safe.
+ */
+export type BrowserTestResult = TestResult;
 export interface RunPageOptions {
     /** Test file key (pkg at the top level — mirrors run()'s `pkg: name`). */
     pkg?: string;

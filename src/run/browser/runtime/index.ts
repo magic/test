@@ -41,34 +41,21 @@
  *     run in a real browser. Warns once and runs.
  */
 
+import type { TestResult } from '../../../types.js'
+
+import is from '@magic/types'
+
 import { cleanFunctionString } from '../../../lib/cleanFunctionString.js'
 import { getTestKey } from '../../../lib/getTestKey.js'
+import { isArr, isFn, isObj } from '../../../lib/guards.js'
 import { evaluateTestResult } from '../../lib/evaluateTestResult.js'
 
-export interface BrowserTestResult {
-  /** The actual output of the test. */
-  result: unknown
-  /** Cleaned stringified version of the test function. */
-  msg: string
-  /** Whether the test passed. */
-  pass: boolean
-  /** The parent suite/group name. */
-  parent: string
-  /** The test name. */
-  name: string
-  /** The expected value (evaluated). */
-  expect: unknown
-  /** Stringified expectation (or raw value if not a function). */
-  expString: unknown
-  /** Unique test key. */
-  key: string
-  /** package.json name field (the test file key). */
-  pkg?: string
-  /** Extra metadata or documentation. */
-  info?: string
-  /** Duration of the test in milliseconds. */
-  duration?: number
-}
+/**
+ * The node-side `TestResult` shape — the runner JSON-parses these back and
+ * types them as `TestResult`, so the two MUST stay identical. Type-only
+ * import: erased at transpile time, so the runtime stays browser-safe.
+ */
+export type BrowserTestResult = TestResult
 
 export interface RunPageOptions {
   /** Test file key (pkg at the top level — mirrors run()'s `pkg: name`). */
@@ -86,7 +73,7 @@ interface BrowserGlobals {
   __MAGIC_TEST_ERROR__?: string
 }
 
-const globals = (): BrowserGlobals => globalThis as unknown as BrowserGlobals
+const globals = (): BrowserGlobals => globalThis as typeof globalThis & BrowserGlobals
 
 // No `Buffer` shim here on purpose: binary/deep comparison is environment-safe
 // inside @magic/types (>= 0.1.44) — `is.deep.equal` compares binary data via
@@ -107,17 +94,11 @@ interface SuiteCtx {
   timeout?: number
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
-
-// eslint-disable-next-line @typescript-eslint/ban-types
-const isFn = (v: unknown): v is Function => typeof v === 'function'
-
 /** A value worth recursing into as a named nested suite. */
 const isSuiteLike = (v: unknown): boolean =>
-  Array.isArray(v) || (isObj(v) && ('tests' in v || 'fn' in v))
+  isArr(v) || (isObj(v) && ('tests' in v || 'fn' in v))
 
-const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const errMessage = (e: unknown): string => (is.error(e) ? e.message : String(e))
 
 const withTimeout = async <T>(p: Promise<T>, ms: number | undefined, label: string): Promise<T> => {
   if (!ms || ms <= 0) {
@@ -147,7 +128,7 @@ const withTimeout = async <T>(p: Promise<T>, ms: number | undefined, label: stri
  * a cycle and must serialize both times.
  */
 const toJsonSafe = (value: unknown, ancestors: WeakSet<object> = new WeakSet()): unknown => {
-  if (typeof value === 'function') {
+  if (isFn(value)) {
     return cleanFunctionString(value)
   }
   if (typeof value === 'bigint') {
@@ -183,14 +164,14 @@ const runLeaf = async (
 ): Promise<BrowserTestResult> => {
   const fn = test.fn
   const expect = test.expect ?? test.is
-  const runs = typeof test.runs === 'number' && test.runs > 0 ? test.runs : 1
-  const timeout = typeof test.timeout === 'number' ? test.timeout : ctx.timeout
+  const runs = is.number(test.runs) && test.runs > 0 ? test.runs : 1
+  const timeout = is.number(test.timeout) ? test.timeout : ctx.timeout
   const before = test.before
   const after = test.after
-  const info = typeof test.info === 'string' ? test.info : undefined
+  const info = is.str(test.info) ? test.info : undefined
 
   const { pkg, parent, name } = ctx
-  const key = (typeof test.key === 'string' && test.key) || getTestKey(pkg, parent, name)
+  const key = (is.str(test.key) && test.key) || getTestKey(pkg, parent, name)
   const msg = cleanFunctionString(fn)
   const startTime = Date.now()
 
@@ -231,9 +212,9 @@ const runLeaf = async (
   // throwing hook is logged, not fatal — the test still runs.
   let beforeCleanup: (() => unknown) | undefined
   try {
-    const cleanup = isFn(before) ? await (before as (t: unknown) => unknown)(test) : await before
+    const cleanup = isFn(before) ? await before(test) : await before
     if (isFn(cleanup)) {
-      beforeCleanup = cleanup as () => unknown
+      beforeCleanup = cleanup
     }
   } catch (e) {
     console.error(`[browser] before hook failed (${key}): ${errMessage(e)}`)
@@ -247,10 +228,10 @@ const runLeaf = async (
       // executeTest semantics (run/lib/executeTest.ts): a function is CALLED,
       // a promise is awaited, anything else is the value itself.
       const invoke = async (): Promise<unknown> => {
-        if (typeof fn === 'function') {
-          return await (fn as () => unknown)()
+        if (isFn(fn)) {
+          return await fn()
         }
-        if (fn instanceof Promise) {
+        if (is.promise(fn)) {
           return await fn
         }
         return fn
@@ -292,7 +273,7 @@ const runLeaf = async (
   // after hook (node: once, after the runs loop; errors logged, not fatal)
   if (isFn(after)) {
     try {
-      await (after as () => unknown)()
+      await after()
     } catch (e) {
       console.error(`[browser] after hook failed (${key}): ${errMessage(e)}`)
     }
@@ -301,7 +282,7 @@ const runLeaf = async (
   // before cleanup (node: runs after everything else)
   if (isFn(beforeCleanup)) {
     try {
-      await beforeCleanup!()
+      await beforeCleanup()
     } catch {
       // cleanup errors must not mask the result
     }
@@ -321,9 +302,8 @@ const runLeaf = async (
 const runItem = async (
   item: unknown,
   ctx: SuiteCtx,
-  suiteObj?: Record<string, unknown>,
 ): Promise<BrowserTestResult[]> => {
-  if (Array.isArray(item)) {
+  if (isArr(item)) {
     return runArray(item, ctx)
   }
   if (!isObj(item)) {
@@ -356,15 +336,15 @@ const runArray = async (
     for (const item of items) {
       if (isFn(beforeEach)) {
         try {
-          await (beforeEach as () => unknown)()
+          await beforeEach()
         } catch (e) {
           console.error(`[browser] beforeEach failed (${ctx.name}): ${errMessage(e)}`)
         }
       }
-      out.push(...(await runItem(item, ctx, suiteObj)))
+      out.push(...(await runItem(item, ctx)))
       if (isFn(afterEach)) {
         try {
-          await (afterEach as () => unknown)()
+          await afterEach()
         } catch (e) {
           console.error(`[browser] afterEach failed (${ctx.name}): ${errMessage(e)}`)
         }
@@ -373,13 +353,13 @@ const runArray = async (
     return out
   }
 
-  const nested = await Promise.all(items.map(item => runItem(item, ctx, suiteObj)))
+  const nested = await Promise.all(items.map(item => runItem(item, ctx)))
   return nested.flat()
 }
 
 /** Run a suite node (array, suite object, or named-suite object). */
 const runSuiteNode = async (node: unknown, ctx: SuiteCtx): Promise<BrowserTestResult[]> => {
-  if (Array.isArray(node)) {
+  if (isArr(node)) {
     return runArray(node, ctx)
   }
 
@@ -398,9 +378,9 @@ const runSuiteNode = async (node: unknown, ctx: SuiteCtx): Promise<BrowserTestRe
 
   if (isFn(beforeAll)) {
     try {
-      const cleanup = await (beforeAll as () => unknown)()
+      const cleanup = await beforeAll()
       if (isFn(cleanup)) {
-        beforeAllCleanup = cleanup as () => unknown
+        beforeAllCleanup = cleanup
       }
     } catch (e) {
       console.error(`[browser] beforeAll failed (${ctx.name}): ${errMessage(e)}`)
@@ -409,10 +389,10 @@ const runSuiteNode = async (node: unknown, ctx: SuiteCtx): Promise<BrowserTestRe
 
   let out: BrowserTestResult[] = []
 
-  if (Array.isArray(tests)) {
+  if (isArr(tests)) {
     // runTestObject passes the suite object through so its beforeEach /
     // afterEach are visible to the array strategy (run/lib/arrayStrategies.ts).
-    out = await runArray(tests as unknown[], ctx, node)
+    out = await runArray(tests, ctx, node)
   } else if (tests !== undefined && tests !== null) {
     out = await runSuiteNode(tests, ctx)
   } else {
@@ -421,10 +401,10 @@ const runSuiteNode = async (node: unknown, ctx: SuiteCtx): Promise<BrowserTestRe
     const nested = await Promise.all(
       Object.entries(node)
         .filter(([k]) => !META_KEYS.has(k) && k !== 'browser')
-        .map(([k, value]) =>
+        .map(([k, value]): Promise<BrowserTestResult[]> =>
           isSuiteLike(value)
             ? runSuiteNode(value, { ...ctx, parent: ctx.name, name: k })
-            : Promise.resolve([] as BrowserTestResult[]),
+            : Promise.resolve([]),
         ),
     )
     out = nested.flat()
@@ -432,7 +412,7 @@ const runSuiteNode = async (node: unknown, ctx: SuiteCtx): Promise<BrowserTestRe
 
   if (isFn(beforeAllCleanup)) {
     try {
-      await beforeAllCleanup!()
+      await beforeAllCleanup()
     } catch {
       // cleanup errors must not mask results
     }
@@ -440,7 +420,7 @@ const runSuiteNode = async (node: unknown, ctx: SuiteCtx): Promise<BrowserTestRe
 
   if (isFn(afterAll)) {
     try {
-      await (afterAll as () => unknown)()
+      await afterAll()
     } catch (e) {
       console.error(`[browser] afterAll failed (${ctx.name}): ${errMessage(e)}`)
     }

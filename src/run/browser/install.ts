@@ -96,6 +96,6 @@ export const loadPuppeteerBrowsers = async (): Promise<PuppeteerBrowsers | null>
 
 /** Default deps for real use. */
 export const createDefaultInstallDeps = (): InstallDeps => ({
-  env: process.env as Record<string, string | undefined>,
+  env: process.env,
   load: loadPuppeteerBrowsers,
 })

@@ -22,14 +22,17 @@
 /** Keys that are suite metadata / structure, never named nested suites. */
 const META_KEYS = new Set(['beforeAll', 'afterAll', 'fn', 'tests', 'browser'])
 
+/** A non-array, non-null object (local copy — this module stays self-contained). */
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
 const resolveBrowser = (node: Record<string, unknown>, inherited: boolean): boolean => {
   const flag = node.browser
   return typeof flag === 'boolean' ? flag : inherited
 }
 
 const isSuiteLike = (value: unknown): boolean =>
-  Array.isArray(value) ||
-  (typeof value === 'object' && value !== null && ('tests' in value || 'fn' in value))
+  Array.isArray(value) || (isObj(value) && ('tests' in value || 'fn' in value))
 
 /**
  * Filter a collection down to browser leaves only.
@@ -50,24 +53,23 @@ export const browserOnly = (collection: unknown): unknown => {
       return kept.length > 0 ? kept : null
     }
 
-    if (typeof node !== 'object' || node === null) {
+    if (!isObj(node)) {
       return null
     }
 
-    const obj = node as Record<string, unknown>
-    const resolved = resolveBrowser(obj, inherited)
+    const resolved = resolveBrowser(node, inherited)
 
     // Leaf: has its own `fn`. Keep only when it resolved to browser.
-    if ('fn' in obj) {
-      return resolved ? obj : null
+    if ('fn' in node) {
+      return resolved ? node : null
     }
 
     // Suite: preserve hooks/meta, recurse, drop when nothing browser remains.
-    const result = { ...obj }
+    const result = { ...node }
     let kept = false
 
-    if (obj.tests != null) {
-      const filtered = filter(obj.tests, resolved)
+    if (node.tests != null) {
+      const filtered = filter(node.tests, resolved)
       if (filtered !== null) {
         result.tests = filtered
         kept = true

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import is from '@magic/types';
 import { transpileWithSourceMap } from '../../bin/lib/tsTranspile.js';
 const RUNNER_HTML = `<!doctype html>
 <html>
@@ -163,6 +164,10 @@ const listen = (server) => new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
         const address = server.address();
+        if (address === null || is.str(address)) {
+            reject(new Error('server.address() unavailable after listen'));
+            return;
+        }
         resolve({
             url: `http://127.0.0.1:${address.port}/`,
             close: () => new Promise(done => {

@@ -10,9 +10,16 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import log from '@magic/log'
+import is from '@magic/types'
 
 import { getTestTimeout } from '../lib/getTestTimeout.js'
-import { createCdpDriver, type CdpDriver, type CdpPageEvent } from './drivers/cdp.js'
+import { isArr, isObj } from '../../lib/guards.js'
+import {
+  createCdpDriver,
+  type CdpDriver,
+  type CdpPage,
+  type CdpPageEvent,
+} from './drivers/cdp.js'
 import { createDefaultDeps, resolveBrowser } from './resolveBrowser.js'
 import { buildGraph, urlFor, type BrowserGraph } from './resolver/index.js'
 import { startFileServer, type FileServer, type ServedTranspilation } from './server.js'
@@ -158,7 +165,7 @@ export const buildBrowserCoverageDoc = (
   const sourceMapCache: SourceMapCache = {}
 
   for (const script of scripts) {
-    if (!script || typeof script.url !== 'string') {
+    if (!script || !is.str(script.url)) {
       continue
     }
     if (!script.url.startsWith(origin)) {
@@ -211,7 +218,7 @@ export const writeBrowserCoverage = (doc: V8ProcessCoverage): boolean => {
     )
     return true
   } catch (e) {
-    log.warn(`[browser] coverage write failed: ${e instanceof Error ? e.message : String(e)}`)
+    log.warn(`[browser] coverage write failed: ${is.error(e) ? e.message : String(e)}`)
     return false
   }
 }
@@ -222,14 +229,13 @@ const runFile = async (
   fileKey: string,
   entryAbs: string,
   shared: { importMap: Record<string, string>; runtimeUrl: string; filterUrl: string },
-  options: BrowserRunOptions,
   pageTimeout: number,
   testTimeout: number,
 ): Promise<FileOutcome> => {
   const startTime = Date.now()
   const coverageEnabled = Boolean(process.env.NODE_V8_COVERAGE)
   let server: FileServer | null = null
-  let page: Awaited<ReturnType<CdpDriver['newPage']>> | null = null
+  let page: CdpPage | null = null
 
   try {
     const graph = buildGraph(entryAbs)
@@ -280,7 +286,7 @@ const runFile = async (
         }
       } catch (e) {
         log.warn(
-          `[browser] ${fileKey}: coverage capture failed: ${e instanceof Error ? e.message : String(e)}`,
+          `[browser] ${fileKey}: coverage capture failed: ${is.error(e) ? e.message : String(e)}`,
         )
       }
     }
@@ -288,15 +294,15 @@ const runFile = async (
     const pageError = await page.evaluate<string | null>('globalThis.__MAGIC_TEST_ERROR__ ?? null')
     const json = await page.evaluate<string>('globalThis.__MAGIC_TEST_RESULTS_JSON__ ?? "[]"')
 
-    let results: TestResult[]
+    let parsedResults: unknown[] = []
     try {
-      const parsed = JSON.parse(json) as TestResult[]
-      results = Array.isArray(parsed) ? parsed : []
+      const parsed: unknown = JSON.parse(json)
+      parsedResults = isArr(parsed) ? parsed : []
     } catch {
-      results = []
+      parsedResults = []
     }
 
-    results = normalizeResults(results, fileKey)
+    const results = normalizeResults(parsedResults, fileKey)
 
     if (pageError) {
       // The runtime threw mid-walk: keep the results it produced, but add a
@@ -316,7 +322,7 @@ const runFile = async (
     return { results, durationMs: Date.now() - startTime }
   } catch (e) {
     return {
-      results: [synthesizeFailure(fileKey, e instanceof Error ? e.message : String(e))],
+      results: [synthesizeFailure(fileKey, is.error(e) ? e.message : String(e))],
       durationMs: Date.now() - startTime,
     }
   } finally {
@@ -332,26 +338,30 @@ const runFile = async (
 /**
  * Normalize parsed browser results to the node TestResult shape.
  *
- * JSON.stringify DROPS undefined values, so a key like `expString` can be
- * MISSING after the round-trip — and reporting guards test `'expString' in
- * obj` (isDetailedTestResult). Re-materialize every key explicitly; pkg and
- * parent default to the file key (the runtime sets them from the context, but
- * never trust a hand-rolled collection).
+ * The input is `unknown[]` (raw `JSON.parse` output): every field is
+ * re-validated, never trusted. JSON.stringify DROPS undefined values, so a
+ * key like `expString` can be MISSING after the round-trip — and reporting
+ * guards test `'expString' in obj` (isDetailedTestResult). Re-materialize
+ * every key explicitly; pkg and parent default to the file key (the runtime
+ * sets them from the context, but never trust a hand-rolled collection).
  */
-export const normalizeResults = (results: TestResult[], fileKey: string): TestResult[] =>
-  results.map(r => ({
-    result: 'result' in r ? r.result : undefined,
-    msg: 'msg' in r ? r.msg : '',
-    pass: Boolean(r.pass),
-    parent: r.parent || fileKey,
-    name: 'name' in r ? r.name : '',
-    expect: 'expect' in r ? r.expect : undefined,
-    expString: 'expString' in r ? r.expString : undefined,
-    key: r.key || fileKey,
-    pkg: r.pkg || fileKey,
-    info: 'info' in r ? r.info : undefined,
-    duration: 'duration' in r ? r.duration : undefined,
-  }))
+export const normalizeResults = (results: unknown[], fileKey: string): TestResult[] =>
+  results.map(raw => {
+    const r = isObj(raw) ? raw : {}
+    return {
+      result: 'result' in r ? r.result : undefined,
+      msg: is.str(r.msg) ? r.msg : '',
+      pass: Boolean(r.pass),
+      parent: (is.str(r.parent) && r.parent) || fileKey,
+      name: is.str(r.name) ? r.name : '',
+      expect: 'expect' in r ? r.expect : undefined,
+      expString: 'expString' in r ? r.expString : undefined,
+      key: (is.str(r.key) && r.key) || fileKey,
+      pkg: (is.str(r.pkg) && r.pkg) || fileKey,
+      info: is.str(r.info) ? r.info : undefined,
+      duration: is.number(r.duration) ? r.duration : undefined,
+    }
+  })
 
 export const toSuite = (fileKey: string, results: TestResult[], durationMs: number): Suite => {
   let pass = 0
@@ -396,7 +406,7 @@ export const runBrowserFiles = async (
   try {
     resolved = await resolveBrowser(createDefaultDeps(), { browserPath: options.browserPath })
   } catch (e) {
-    return { ...empty, error: e instanceof Error ? e.message : String(e) }
+    return { ...empty, error: is.error(e) ? e.message : String(e) }
   }
 
   if (!resolved) {
@@ -437,14 +447,14 @@ export const runBrowserFiles = async (
       filterUrl: urlFor(filterAbs),
     }
   } catch (e) {
-    return { ...empty, error: e instanceof Error ? e.message : String(e) }
+    return { ...empty, error: is.error(e) ? e.message : String(e) }
   }
 
   // 3. Launch the browser ONCE for the whole run.
   // Chromium refuses to sandbox as root (containers/CI); add --no-sandbox
   // there, nowhere else.
   const defaultArgs =
-    typeof process.getuid === 'function' && process.getuid() === 0 ? ['--no-sandbox'] : []
+    is.fn(process.getuid) && process.getuid() === 0 ? ['--no-sandbox'] : []
   const driver = createCdpDriver({
     executable: resolved.executable,
     headed: options.headed,
@@ -457,7 +467,7 @@ export const runBrowserFiles = async (
     await driver.close().catch(() => {})
     return {
       ...empty,
-      error: `browser launch failed: ${e instanceof Error ? e.message : String(e)}`,
+      error: `browser launch failed: ${is.error(e) ? e.message : String(e)}`,
     }
   }
 
@@ -489,7 +499,7 @@ export const runBrowserFiles = async (
         durationMs: 0,
       }
     }
-    return runFile(driver, fileKey, entryAbs, shared, options, pageTimeout, testTimeout)
+    return runFile(driver, fileKey, entryAbs, shared, pageTimeout, testTimeout)
   }
 
   try {

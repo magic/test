@@ -40,8 +40,10 @@
  *   - `__isolate` — isolation is a node-worker concern; browser tests already
  *     run in a real browser. Warns once and runs.
  */
+import is from '@magic/types';
 import { cleanFunctionString } from '../../../lib/cleanFunctionString.js';
 import { getTestKey } from '../../../lib/getTestKey.js';
+import { isArr, isFn, isObj } from '../../../lib/guards.js';
 import { evaluateTestResult } from '../../lib/evaluateTestResult.js';
 const globals = () => globalThis;
 // No `Buffer` shim here on purpose: binary/deep comparison is environment-safe
@@ -52,12 +54,9 @@ const globals = () => globalThis;
 // that fix; the browserLive typed-array test guards the behavior.)
 /** Keys that are suite metadata / structure, never named nested suites. */
 const META_KEYS = new Set(['beforeAll', 'afterAll', 'beforeEach', 'afterEach', 'fn', 'tests']);
-const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-// eslint-disable-next-line @typescript-eslint/ban-types
-const isFn = (v) => typeof v === 'function';
 /** A value worth recursing into as a named nested suite. */
-const isSuiteLike = (v) => Array.isArray(v) || (isObj(v) && ('tests' in v || 'fn' in v));
-const errMessage = (e) => (e instanceof Error ? e.message : String(e));
+const isSuiteLike = (v) => isArr(v) || (isObj(v) && ('tests' in v || 'fn' in v));
+const errMessage = (e) => (is.error(e) ? e.message : String(e));
 const withTimeout = async (p, ms, label) => {
     if (!ms || ms <= 0) {
         return await p;
@@ -86,7 +85,7 @@ const withTimeout = async (p, ms, label) => {
  * a cycle and must serialize both times.
  */
 const toJsonSafe = (value, ancestors = new WeakSet()) => {
-    if (typeof value === 'function') {
+    if (isFn(value)) {
         return cleanFunctionString(value);
     }
     if (typeof value === 'bigint') {
@@ -118,13 +117,13 @@ let isolateWarned = false;
 const runLeaf = async (test, ctx) => {
     const fn = test.fn;
     const expect = test.expect ?? test.is;
-    const runs = typeof test.runs === 'number' && test.runs > 0 ? test.runs : 1;
-    const timeout = typeof test.timeout === 'number' ? test.timeout : ctx.timeout;
+    const runs = is.number(test.runs) && test.runs > 0 ? test.runs : 1;
+    const timeout = is.number(test.timeout) ? test.timeout : ctx.timeout;
     const before = test.before;
     const after = test.after;
-    const info = typeof test.info === 'string' ? test.info : undefined;
+    const info = is.str(test.info) ? test.info : undefined;
     const { pkg, parent, name } = ctx;
-    const key = (typeof test.key === 'string' && test.key) || getTestKey(pkg, parent, name);
+    const key = (is.str(test.key) && test.key) || getTestKey(pkg, parent, name);
     const msg = cleanFunctionString(fn);
     const startTime = Date.now();
     const base = {
@@ -173,10 +172,10 @@ const runLeaf = async (test, ctx) => {
             // executeTest semantics (run/lib/executeTest.ts): a function is CALLED,
             // a promise is awaited, anything else is the value itself.
             const invoke = async () => {
-                if (typeof fn === 'function') {
+                if (isFn(fn)) {
                     return await fn();
                 }
-                if (fn instanceof Promise) {
+                if (is.promise(fn)) {
                     return await fn;
                 }
                 return fn;
@@ -243,8 +242,8 @@ const runLeaf = async (test, ctx) => {
     };
 };
 /** Run one array item: a leaf (`fn`), a nested suite, or a nested array. */
-const runItem = async (item, ctx, suiteObj) => {
-    if (Array.isArray(item)) {
+const runItem = async (item, ctx) => {
+    if (isArr(item)) {
         return runArray(item, ctx);
     }
     if (!isObj(item)) {
@@ -277,7 +276,7 @@ const runArray = async (items, ctx, suiteObj) => {
                     console.error(`[browser] beforeEach failed (${ctx.name}): ${errMessage(e)}`);
                 }
             }
-            out.push(...(await runItem(item, ctx, suiteObj)));
+            out.push(...(await runItem(item, ctx)));
             if (isFn(afterEach)) {
                 try {
                     await afterEach();
@@ -289,12 +288,12 @@ const runArray = async (items, ctx, suiteObj) => {
         }
         return out;
     }
-    const nested = await Promise.all(items.map(item => runItem(item, ctx, suiteObj)));
+    const nested = await Promise.all(items.map(item => runItem(item, ctx)));
     return nested.flat();
 };
 /** Run a suite node (array, suite object, or named-suite object). */
 const runSuiteNode = async (node, ctx) => {
-    if (Array.isArray(node)) {
+    if (isArr(node)) {
         return runArray(node, ctx);
     }
     if (!isObj(node)) {
@@ -318,7 +317,7 @@ const runSuiteNode = async (node, ctx) => {
         }
     }
     let out = [];
-    if (Array.isArray(tests)) {
+    if (isArr(tests)) {
         // runTestObject passes the suite object through so its beforeEach /
         // afterEach are visible to the array strategy (run/lib/arrayStrategies.ts).
         out = await runArray(tests, ctx, node);

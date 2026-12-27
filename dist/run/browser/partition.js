@@ -39,7 +39,7 @@ const META_KEYS = new Set(['beforeAll', 'afterAll', 'fn', 'tests']);
 /** Effective `browser` flag for a node: its own value, else the inherited one. */
 const resolveBrowser = (node, inherited) => {
     const flag = node.browser;
-    return typeof flag === 'boolean' ? flag : inherited;
+    return is.boolean(flag) ? flag : inherited;
 };
 /** A value worth recursing into as a nested suite (array, or object with tests/fn). */
 const isSuiteLike = (value) => is.array(value) || (is.objectNative(value) && ('tests' in value || 'fn' in value));
@@ -66,7 +66,7 @@ export const partitionCollection = (collection) => {
         }
         const resolved = resolveBrowser(node, inherited);
         // Leaf: has its own `fn`. Keep it for node, or count + drop it for browser.
-        if (is.ownProp(node, 'fn')) {
+        if ('fn' in node) {
             if (resolved) {
                 browserCount++;
                 return null;

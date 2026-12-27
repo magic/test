@@ -82,13 +82,14 @@ export declare const writeBrowserCoverage: (doc: V8ProcessCoverage) => boolean;
 /**
  * Normalize parsed browser results to the node TestResult shape.
  *
- * JSON.stringify DROPS undefined values, so a key like `expString` can be
- * MISSING after the round-trip — and reporting guards test `'expString' in
- * obj` (isDetailedTestResult). Re-materialize every key explicitly; pkg and
- * parent default to the file key (the runtime sets them from the context, but
- * never trust a hand-rolled collection).
+ * The input is `unknown[]` (raw `JSON.parse` output): every field is
+ * re-validated, never trusted. JSON.stringify DROPS undefined values, so a
+ * key like `expString` can be MISSING after the round-trip — and reporting
+ * guards test `'expString' in obj` (isDetailedTestResult). Re-materialize
+ * every key explicitly; pkg and parent default to the file key (the runtime
+ * sets them from the context, but never trust a hand-rolled collection).
  */
-export declare const normalizeResults: (results: TestResult[], fileKey: string) => TestResult[];
+export declare const normalizeResults: (results: unknown[], fileKey: string) => TestResult[];
 export declare const toSuite: (fileKey: string, results: TestResult[], durationMs: number) => Suite;
 /**
  * Run every file key (a `TestSuites` record key — a path relative to

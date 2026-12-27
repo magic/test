@@ -242,7 +242,7 @@ const findInPathReal = (name: string, env: Record<string, string | undefined>): 
  * `registryAppPath` is Windows-only and best-effort (spawns `reg query`).
  */
 export const createDefaultDeps = (): ResolveBrowserDeps => {
-  const env = process.env as Record<string, string | undefined>
+  const env = process.env
   return {
     platform: process.platform,
     env,
