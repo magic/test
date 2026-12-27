@@ -140,6 +140,37 @@ export default [
     info: 'importer-relative bare + # resolution from outside the resolver package',
   },
 
+  {
+    fn: () => {
+      // MAGIC_TEST_BROWSER_ALIAS: virtual modules map to a stub file
+      const dir = fs.mkdtempSync(path.join(process.cwd(), '.alias-fixture-'))
+      const prev = process.env.MAGIC_TEST_BROWSER_ALIAS
+      try {
+        fs.writeFileSync(path.join(dir, 'stub.js'), 'export const page = {}\n')
+        process.env.MAGIC_TEST_BROWSER_ALIAS = `$app/state=${dir}/stub.js;$app/*=${dir}/stub.js`
+        const importer = path.join(dir, 'entry.ts')
+        fs.writeFileSync(importer, '')
+        const a = resolveSpecifier('$app/state', importer)
+        const b = resolveSpecifier('$app/navigation', importer)
+        const ok =
+          'file' in a &&
+          a.file === path.join(dir, 'stub.js') &&
+          'file' in b &&
+          b.file === path.join(dir, 'stub.js')
+        return ok
+      } finally {
+        if (prev === undefined) {
+          delete process.env.MAGIC_TEST_BROWSER_ALIAS
+        } else {
+          process.env.MAGIC_TEST_BROWSER_ALIAS = prev
+        }
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'MAGIC_TEST_BROWSER_ALIAS maps virtual modules (exact + prefix) to stub files',
+  },
+
   // --- buildGraph ------------------------------------------------------------
   {
     fn: () => {

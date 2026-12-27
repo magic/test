@@ -9,6 +9,8 @@ import path from 'node:path'
  * GraphResolver: the graph walk calls it per import edge.
  *
  * Resolution rules:
+ *   - `MAGIC_TEST_BROWSER_ALIAS` pairs win over everything (escape hatch for
+ *     virtual modules like SvelteKit's `$app/state` — see below)
  *   - `node:` builtins      → rejected (cannot run in a browser)
  *   - non-JS assets (.css…) → rejected
  *   - relative (`./`, `../`) → resolved against the importer, trying the
@@ -203,6 +205,86 @@ const splitBare = (specifier: string): { name: string; subpath: string } => {
 }
 
 /**
+ * MAGIC_TEST_BROWSER_ALIAS — escape hatch for specifiers that have no file on
+ * disk (virtual modules: SvelteKit's `$app/state`, build-time defines).
+ *
+ * Format: `;`-separated `from=to` pairs. `from` matches exactly, or as a
+ * prefix when it ends in `*` (e.g. `$app/*=./stubs/app.js`). `to` is a path
+ * (absolute or relative to the cwd — TS candidates apply) or a bare specifier
+ * resolved from the cwd. Pairs are checked BEFORE every other rule, so an
+ * alias also overrides `node:` builtins when a stub is genuinely better.
+ *
+ * Example:
+ *   MAGIC_TEST_BROWSER_ALIAS='$app/state=./build/stubs/app-state.js'
+ */
+const ALIAS_ENV = 'MAGIC_TEST_BROWSER_ALIAS'
+
+let aliasCache: { raw: string; pairs: [from: string, to: string][] } | null = null
+
+const getAliases = (): [from: string, to: string][] => {
+  const raw = process.env[ALIAS_ENV] ?? ''
+  if (!aliasCache || aliasCache.raw !== raw) {
+    const pairs: [string, string][] = []
+    for (const pair of raw.split(';')) {
+      const trimmed = pair.trim()
+      if (!trimmed) {
+        continue
+      }
+      const eq = trimmed.indexOf('=')
+      if (eq === -1) {
+        continue
+      }
+      const from = trimmed.slice(0, eq).trim()
+      const to = trimmed.slice(eq + 1).trim()
+      if (from && to) {
+        pairs.push([from, to])
+      }
+    }
+    aliasCache = { raw, pairs }
+  }
+  return aliasCache.pairs
+}
+
+const resolveAlias = (specifier: string, importerFile: string): ResolveResult | null => {
+  const pairs = getAliases()
+  if (pairs.length === 0) {
+    return null
+  }
+  let target: string | null = null
+  for (const [from, to] of pairs) {
+    if (from.endsWith('*')) {
+      const prefix = from.slice(0, -1)
+      if (specifier.startsWith(prefix)) {
+        target = to.includes('*') ? to.split('*').join(specifier.slice(prefix.length)) : to
+        break
+      }
+    } else if (specifier === from) {
+      target = to
+      break
+    }
+  }
+  if (target === null) {
+    return null
+  }
+  // path target (absolute or cwd-relative, with or without ./) or a bare
+  // specifier resolved from the cwd — decided by disk presence
+  const asPath = path.resolve(process.cwd(), target)
+  const isPath = target.startsWith('/') || tryFile(asPath) !== null
+  if (isPath) {
+    const found = firstExisting(asPath)
+    if (!found) {
+      return { error: `${ALIAS_ENV} target for "${specifier}" not found on disk: ${target}` }
+    }
+    return { file: found }
+  }
+  const resolved = resolveBarePackage(target, path.join(process.cwd(), '_alias.js'))
+  if ('error' in resolved) {
+    return { error: `${ALIAS_ENV} target for "${specifier}" does not resolve: ${resolved.error}` }
+  }
+  return { file: resolved.file }
+}
+
+/**
  * Bare / scoped specifier: walk node_modules up from the IMPORTER (so the
  * consumer's own dependency versions win), honour `exports` (browser/import/
  * module conditions) or `main`, then apply the TS-ESM candidates.
@@ -293,6 +375,10 @@ const resolveHashAlias = (specifier: string, importerFile: string): ResolveResul
  * Resolve one specifier relative to `importerFile`.
  */
 export const resolveSpecifier = (specifier: string, importerFile: string): ResolveResult => {
+  const aliased = resolveAlias(specifier, importerFile)
+  if (aliased) {
+    return aliased
+  }
   if (specifier.startsWith('node:')) {
     return { error: `node builtin "${specifier}" cannot run in a browser` }
   }

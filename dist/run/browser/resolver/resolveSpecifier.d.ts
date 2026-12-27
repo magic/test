@@ -6,6 +6,8 @@
  * GraphResolver: the graph walk calls it per import edge.
  *
  * Resolution rules:
+ *   - `MAGIC_TEST_BROWSER_ALIAS` pairs win over everything (escape hatch for
+ *     virtual modules like SvelteKit's `$app/state` — see below)
  *   - `node:` builtins      → rejected (cannot run in a browser)
  *   - non-JS assets (.css…) → rejected
  *   - relative (`./`, `../`) → resolved against the importer, trying the
