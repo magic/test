@@ -261,6 +261,12 @@ export default [
     ),
     li('MAGIC_TEST_BROWSER_TIMEOUT — browser page timeout in ms (default 120000)'),
     li(
+      'MAGIC_TEST_BROWSER_ARGS — whitespace-separated extra Chromium launch flags for browser: true tests (e.g. WebGPU headless: --enable-unsafe-webgpu --use-angle=swiftshader)',
+    ),
+    li(
+      "MAGIC_TEST_BROWSER_ALIAS — ;-separated from=to specifier aliases for browser: true graphs (virtual modules like SvelteKit's $app/state → a stub file; * prefixes supported)",
+    ),
+    li(
       'MAGIC_TEST_BROWSER_DOWNLOAD — 1/true = auto-download a cached Chromium via @puppeteer/browsers when no browser is found (same as --browser-download; browser-less CI)',
     ),
     li(
