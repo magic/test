@@ -1,6 +1,13 @@
 export const View = () => [
   h1({ id: 'changelog' }, 'Changelog'),
 
+  h2({}, '0.3.76'),
+  ul([
+    li(
+      'feat(browser): remote http(s) modules in the browser graph - resolveSpecifier passes URL specifiers through as { url } (the browser fetches them directly, the graph walk never touches disk), and MAGIC_TEST_BROWSER_ALIAS accepts URL targets (exact or * prefix), so bare specifiers can be aliased to remote modules: MAGIC_TEST_BROWSER_ALIAS="three=http://localhost:8006/three.js;three/addons/*=http://localhost:8006/addons/*" gives browser tests the SAME module instance the app loads from a remote host (URL identity), instead of a second node_modules copy',
+    ),
+  ]),
+
   h2({}, '0.3.75'),
   ul([
     li(

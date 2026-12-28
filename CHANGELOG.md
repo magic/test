@@ -1,5 +1,9 @@
 ### Changelog
 
+#### 0.3.76
+
+- feat(browser): remote `http(s)://` modules in the browser graph — `resolveSpecifier` passes URL specifiers through as `{ url }` (the browser fetches them directly, the graph walk never touches disk), and `MAGIC_TEST_BROWSER_ALIAS` accepts URL targets (exact or `*` prefix), so bare specifiers can be aliased to remote modules: `MAGIC_TEST_BROWSER_ALIAS='three=http://localhost:8006/three.js;three/addons/*=http://localhost:8006/addons/*'` gives browser tests the SAME module instance the app loads from a remote host (URL identity), instead of a second node_modules copy
+
 #### 0.3.75
 
 - fix(browser): the import graph walk skips type-only declarations — `getImportSpecifiers` collected every module-source node without checking `importKind`/`exportKind`, so `import type { Test } from '@magic/test'` followed the package index into node builtins ("node builtin node:fs cannot run in a browser") and EVERY test file with a type import (the documented format) failed the browser phase; declaration-level type marks are now skipped in the browser resolver (same rule the svelte compile extractors already applied in 0.3.73)
