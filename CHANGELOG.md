@@ -1,5 +1,9 @@
 ### Changelog
 
+#### 0.3.77
+
+- feat(browser): browser tests read the project vite config's `resolve.alias` — the browser graph resolver seeds the SAME alias stack the node-side loader uses (`loadViteAliases` → `normalizeAlias`, RegExp + exact + `find/`-prefix finds, path/URL/bare targets) before building any graph, so workspace aliases and engine-host mappings (e.g. `three` → `http://localhost:8006/three.js`) work with no `MAGIC_TEST_BROWSER_ALIAS` plumbing; `MAGIC_TEST_BROWSER_ALIAS` pairs are still checked first and win (escape hatch); the runner sets `MAGIC_TEST_RUN=1` (thread-local) around the config import so configs can add test-only aliases without affecting `vite dev`/`vite build`
+
 #### 0.3.76
 
 - feat(browser): remote `http(s)://` modules in the browser graph — `resolveSpecifier` passes URL specifiers through as `{ url }` (the browser fetches them directly, the graph walk never touches disk), and `MAGIC_TEST_BROWSER_ALIAS` accepts URL targets (exact or `*` prefix), so bare specifiers can be aliased to remote modules: `MAGIC_TEST_BROWSER_ALIAS='three=http://localhost:8006/three.js;three/addons/*=http://localhost:8006/addons/*'` gives browser tests the SAME module instance the app loads from a remote host (URL identity), instead of a second node_modules copy

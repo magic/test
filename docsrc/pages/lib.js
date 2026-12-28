@@ -264,7 +264,10 @@ export default [
       'MAGIC_TEST_BROWSER_ARGS — whitespace-separated extra Chromium launch flags for browser: true tests (e.g. WebGPU headless: --enable-unsafe-webgpu --use-angle=swiftshader)',
     ),
     li(
-      "MAGIC_TEST_BROWSER_ALIAS — ;-separated from=to specifier aliases for browser: true graphs (virtual modules like SvelteKit's $app/state → a stub file; * prefixes supported)",
+      "MAGIC_TEST_BROWSER_ALIAS — ;-separated from=to specifier aliases for browser: true graphs (virtual modules like SvelteKit's $app/state → a stub file; * prefixes supported). Pairs win over the project vite config's resolve.alias, which browser tests read automatically (see MAGIC_TEST_RUN)",
+    ),
+    li(
+      'MAGIC_TEST_RUN — set by the runner (in the browser-test worker) while the project vite config is imported for browser: true alias seeding — configs can check it to add test-only resolve.alias entries (e.g. mapping three to an engine host) without affecting vite dev/vite build',
     ),
     li(
       'MAGIC_TEST_BROWSER_DOWNLOAD — 1/true = auto-download a cached Chromium via @puppeteer/browsers when no browser is found (same as --browser-download; browser-less CI)',
