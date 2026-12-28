@@ -8,6 +8,8 @@
  * Resolution rules:
  *   - `MAGIC_TEST_BROWSER_ALIAS` pairs win over everything (escape hatch for
  *     virtual modules like SvelteKit's `$app/state` — see below)
+ *   - `http(s)://` URLs     → passed through as remote modules (the browser
+ *                              fetches them directly; nothing is walked)
  *   - `node:` builtins      → rejected (cannot run in a browser)
  *   - non-JS assets (.css…) → rejected
  *   - relative (`./`, `../`) → resolved against the importer, trying the
@@ -24,12 +26,15 @@
  * versions would misresolve through it. The walk below mirrors Node's
  * algorithm for the subset a browser test graph needs.
  *
- * Returns `{ file }` on success or `{ error }` with an actionable message. The
- * graph walk fails loudly on any `{ error }` before the browser loads, so a
- * missing mapping is never a silent 404.
+ * Returns `{ file }` for disk-resolved modules, `{ url }` for remote
+ * `http(s)` modules, or `{ error }` with an actionable message. The graph walk
+ * fails loudly on any `{ error }` before the browser loads, so a missing
+ * mapping is never a silent 404.
  */
 export type ResolveResult = {
     file: string;
+} | {
+    url: string;
 } | {
     error: string;
 };

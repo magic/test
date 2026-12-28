@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+/** Remote module specifier — fetched by the browser, never resolved on disk. */
+const URL_RE = /^https?:\/\//;
 const ASSET_RE = /\.(css|scss|sass|less|styl|png|jpe?g|gif|webp|avif|bmp|tiff?|ico|svg|woff2?|ttf|eot|otf|mp[34]|wav|ogg|flac|aac|mov|mp4|webm|pdf|zip|gz|br)$/i;
 const RELATIVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs'];
 const JS_EXTENSIONS = ['.js', '.jsx', '.mjs', '.cjs'];
@@ -165,12 +167,15 @@ const splitBare = (specifier) => {
  *
  * Format: `;`-separated `from=to` pairs. `from` matches exactly, or as a
  * prefix when it ends in `*` (e.g. `$app/*=./stubs/app.js`). `to` is a path
- * (absolute or relative to the cwd — TS candidates apply) or a bare specifier
+ * (absolute or relative to the cwd — TS candidates apply), an `http(s)://`
+ * URL (passed through as a remote module — the import map entry points at
+ * the URL and the browser fetches it directly), or a bare specifier
  * resolved from the cwd. Pairs are checked BEFORE every other rule, so an
  * alias also overrides `node:` builtins when a stub is genuinely better.
  *
- * Example:
+ * Examples:
  *   MAGIC_TEST_BROWSER_ALIAS='$app/state=./build/stubs/app-state.js'
+ *   MAGIC_TEST_BROWSER_ALIAS='three=http://localhost:8006/three.js'
  */
 const ALIAS_ENV = 'MAGIC_TEST_BROWSER_ALIAS';
 let aliasCache = null;
@@ -218,6 +223,10 @@ const resolveAlias = (specifier) => {
     }
     if (target === null) {
         return null;
+    }
+    // URL target — remote module, passed straight through to the import map
+    if (URL_RE.test(target)) {
+        return { url: target };
     }
     // path target (absolute or cwd-relative, with or without ./) or a bare
     // specifier resolved from the cwd — decided by disk presence
@@ -327,6 +336,10 @@ export const resolveSpecifier = (specifier, importerFile) => {
     }
     if (specifier.startsWith('node:')) {
         return { error: `node builtin "${specifier}" cannot run in a browser` };
+    }
+    // remote module — the browser fetches it directly, nothing to resolve
+    if (URL_RE.test(specifier)) {
+        return { url: specifier };
     }
     if (ASSET_RE.test(specifier)) {
         return { error: `"${specifier}" is a non-JS asset and cannot be imported as a module` };
