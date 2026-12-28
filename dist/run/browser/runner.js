@@ -9,6 +9,7 @@ import { createCdpDriver } from './drivers/cdp.js';
 import { createDefaultInstallDeps, downloadEnabled, installChromium } from './install.js';
 import { createDefaultDeps, resolveBrowser } from './resolveBrowser.js';
 import { buildGraph, urlFor } from './resolver/index.js';
+import { seedProjectAliases } from './resolver/projectAliases.js';
 import { startFileServer } from './server.js';
 /**
  * Browser test runner — the node-side orchestrator for `browser: true` tests.
@@ -308,6 +309,19 @@ export const runBrowserFiles = async (fileKeys, options = {}) => {
     const empty = { suites: [], results: [], skipped: false };
     if (fileKeys.length === 0) {
         return empty;
+    }
+    // 0. Seed the graph resolver with the project vite config's resolve.alias
+    // (browser tests then resolve like the dev server; MAGIC_TEST_BROWSER_ALIAS
+    // pairs still win as the escape hatch). Best-effort: a broken config just
+    // means no project aliases, the env pairs and default resolution carry on.
+    try {
+        const seeded = await seedProjectAliases(process.cwd());
+        if (seeded > 0) {
+            log.info(`[browser] seeded ${seeded} alias(es) from the vite config resolve.alias`);
+        }
+    }
+    catch (e) {
+        log.warn(`[browser] vite config alias seeding failed: ${is.error(e) ? e.message : String(e)}`);
     }
     // 1. Resolve a browser (override → Chromium → Chrome → Edge, validated).
     let resolved;

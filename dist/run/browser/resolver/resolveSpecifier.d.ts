@@ -1,3 +1,4 @@
+import type { AliasEntry } from '../../../types.js';
 /**
  * Specifier resolution for the browser module graph.
  *
@@ -8,6 +9,9 @@
  * Resolution rules:
  *   - `MAGIC_TEST_BROWSER_ALIAS` pairs win over everything (escape hatch for
  *     virtual modules like SvelteKit's `$app/state` — see below)
+ *   - the project vite config's `resolve.alias` (seeded via
+ *     {@link setProjectAliases}) is consulted next — the browser graph then
+ *     resolves like the dev server, no env plumbing needed
  *   - `http(s)://` URLs     → passed through as remote modules (the browser
  *                              fetches them directly; nothing is walked)
  *   - `node:` builtins      → rejected (cannot run in a browser)
@@ -38,6 +42,7 @@ export type ResolveResult = {
 } | {
     error: string;
 };
+export declare const setProjectAliases: (entries: AliasEntry[]) => void;
 /**
  * Resolve one specifier relative to `importerFile`.
  */
