@@ -1,3 +1,5 @@
+import type { AliasEntry } from '../../../types.js'
+
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -11,6 +13,9 @@ import path from 'node:path'
  * Resolution rules:
  *   - `MAGIC_TEST_BROWSER_ALIAS` pairs win over everything (escape hatch for
  *     virtual modules like SvelteKit's `$app/state` — see below)
+ *   - the project vite config's `resolve.alias` (seeded via
+ *     {@link setProjectAliases}) is consulted next — the browser graph then
+ *     resolves like the dev server, no env plumbing needed
  *   - `http(s)://` URLs     → passed through as remote modules (the browser
  *                              fetches them directly; nothing is walked)
  *   - `node:` builtins      → rejected (cannot run in a browser)
@@ -254,6 +259,35 @@ const getAliases = (): [from: string, to: string][] => {
   return aliasCache.pairs
 }
 
+/**
+ * Shared target handling for both alias sources (env pairs and project
+ * vite-config entries): a URL passes through as a remote module; a path gets
+ * the TS candidate treatment; anything else is a bare specifier resolved from
+ * the cwd. `source` only names the origin in error messages.
+ */
+const aliasTarget = (target: string, specifier: string, source: string): ResolveResult => {
+  // URL target — remote module, passed straight through to the import map
+  if (URL_RE.test(target)) {
+    return { url: target }
+  }
+  // path target (absolute or cwd-relative, with or without ./) or a bare
+  // specifier resolved from the cwd — decided by disk presence
+  const asPath = path.resolve(process.cwd(), target)
+  const isPath = target.startsWith('/') || tryFile(asPath) !== null
+  if (isPath) {
+    const found = firstExisting(asPath)
+    if (!found) {
+      return { error: `${source} target for "${specifier}" not found on disk: ${target}` }
+    }
+    return { file: found }
+  }
+  const resolved = resolveBarePackage(target, path.join(process.cwd(), '_alias.js'))
+  if ('error' in resolved) {
+    return { error: `${source} target for "${specifier}" does not resolve: ${resolved.error}` }
+  }
+  return { file: resolved.file }
+}
+
 const resolveAlias = (specifier: string): ResolveResult | null => {
   const pairs = getAliases()
   if (pairs.length === 0) {
@@ -275,26 +309,51 @@ const resolveAlias = (specifier: string): ResolveResult | null => {
   if (target === null) {
     return null
   }
-  // URL target — remote module, passed straight through to the import map
-  if (URL_RE.test(target)) {
-    return { url: target }
+  return aliasTarget(target, specifier, ALIAS_ENV)
+}
+
+/**
+ * Project aliases — the project vite config's `resolve.alias`, seeded by the
+ * runner (see ./projectAliases.ts) BEFORE any graph is built. Match semantics
+ * mirror the node-side alias stack (bin/lib/sync/syncAliases.ts): exact
+ * string find, `find + '/'` prefix (subpath imports), or RegExp find with
+ * `$1`-style replacement substitution. `MAGIC_TEST_BROWSER_ALIAS` pairs are
+ * checked BEFORE these and still win — the env stays the escape hatch.
+ */
+let projectAliases: AliasEntry[] = []
+
+export const setProjectAliases = (entries: AliasEntry[]): void => {
+  projectAliases = entries
+}
+
+const PROJECT_ALIAS_SOURCE = 'vite config resolve.alias'
+
+const resolveProjectAlias = (specifier: string): ResolveResult | null => {
+  if (projectAliases.length === 0) {
+    return null
   }
-  // path target (absolute or cwd-relative, with or without ./) or a bare
-  // specifier resolved from the cwd — decided by disk presence
-  const asPath = path.resolve(process.cwd(), target)
-  const isPath = target.startsWith('/') || tryFile(asPath) !== null
-  if (isPath) {
-    const found = firstExisting(asPath)
-    if (!found) {
-      return { error: `${ALIAS_ENV} target for "${specifier}" not found on disk: ${target}` }
+  let target: string | null = null
+  for (const { find, replacement } of projectAliases) {
+    if (find instanceof RegExp) {
+      if (find.test(specifier)) {
+        target = specifier.replace(find, replacement)
+        break
+      }
+      continue
     }
-    return { file: found }
+    if (specifier === find) {
+      target = replacement
+      break
+    }
+    if (specifier.startsWith(`${find}/`)) {
+      target = specifier.replace(find, replacement)
+      break
+    }
   }
-  const resolved = resolveBarePackage(target, path.join(process.cwd(), '_alias.js'))
-  if ('error' in resolved) {
-    return { error: `${ALIAS_ENV} target for "${specifier}" does not resolve: ${resolved.error}` }
+  if (target === null) {
+    return null
   }
-  return { file: resolved.file }
+  return aliasTarget(target, specifier, PROJECT_ALIAS_SOURCE)
 }
 
 /**
@@ -394,6 +453,10 @@ export const resolveSpecifier = (specifier: string, importerFile: string): Resol
   const aliased = resolveAlias(specifier)
   if (aliased) {
     return aliased
+  }
+  const projectAliased = resolveProjectAlias(specifier)
+  if (projectAliased) {
+    return projectAliased
   }
   if (specifier.startsWith('node:')) {
     return { error: `node builtin "${specifier}" cannot run in a browser` }

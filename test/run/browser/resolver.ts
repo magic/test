@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { buildGraph, getImportSpecifiers } from '#src/run/browser/resolver/index.js'
-import { resolveSpecifier } from '#src/run/browser/resolver/resolveSpecifier.js'
+import { setProjectAliases, resolveSpecifier } from '#src/run/browser/resolver/resolveSpecifier.js'
 
 /** An importer path inside THIS repo (its package.json owns #src/#lib). */
 const repoImporter = path.join(process.cwd(), 'test', 'run', 'someFile.ts')
@@ -203,6 +203,63 @@ export default [
     },
     expect: true,
     info: 'http(s) alias targets (exact + prefix) resolve to remote urls; native http(s) specifiers pass through',
+  },
+
+  {
+    fn: () => {
+      // project aliases (the vite config resolve.alias, seeded by the runner):
+      // exact + subpath-prefix string finds and RegExp finds, file + url targets
+      const dir = fs.mkdtempSync(path.join(process.cwd(), '.project-alias-fixture-'))
+      try {
+        fs.writeFileSync(path.join(dir, 'stub.js'), 'export const demo = {}\n')
+        setProjectAliases([
+          { find: '$demo', replacement: path.join(dir, 'stub.js') },
+          { find: 'three/addons', replacement: 'http://localhost:8006/addons' },
+          { find: /^three$/, replacement: 'http://localhost:8006/three.js' },
+        ])
+        const importer = path.join(dir, 'entry.ts')
+        fs.writeFileSync(importer, '')
+        const a = resolveSpecifier('$demo', importer)
+        const b = resolveSpecifier('three/addons/loaders/GLTFLoader.js', importer)
+        const c = resolveSpecifier('three', importer)
+        const ok =
+          'file' in a &&
+          a.file === path.join(dir, 'stub.js') &&
+          'url' in b &&
+          b.url === 'http://localhost:8006/addons/loaders/GLTFLoader.js' &&
+          'url' in c &&
+          c.url === 'http://localhost:8006/three.js'
+        return ok
+      } finally {
+        setProjectAliases([])
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'project vite config aliases resolve (exact, subpath prefix, RegExp find)',
+  },
+
+  {
+    fn: () => {
+      // env pairs win over project aliases — MAGIC_TEST_BROWSER_ALIAS stays
+      // the escape hatch even when the vite config defines the same specifier
+      const prev = process.env.MAGIC_TEST_BROWSER_ALIAS
+      try {
+        process.env.MAGIC_TEST_BROWSER_ALIAS = 'three=http://example.com/other.js'
+        setProjectAliases([{ find: /^three$/, replacement: 'http://localhost:8006/three.js' }])
+        const r = resolveSpecifier('three', repoImporter)
+        return 'url' in r && r.url === 'http://example.com/other.js'
+      } finally {
+        if (prev === undefined) {
+          delete process.env.MAGIC_TEST_BROWSER_ALIAS
+        } else {
+          process.env.MAGIC_TEST_BROWSER_ALIAS = prev
+        }
+        setProjectAliases([])
+      }
+    },
+    expect: true,
+    info: 'MAGIC_TEST_BROWSER_ALIAS pairs win over project (vite config) aliases',
   },
 
   // --- buildGraph ------------------------------------------------------------
