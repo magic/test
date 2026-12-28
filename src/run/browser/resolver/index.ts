@@ -124,6 +124,14 @@ export const buildGraph = (entry: string): BrowserGraph => {
       if ('error' in result) {
         throw new Error(`[browser graph] ${result.error} (imported from ${file})`)
       }
+      // Remote modules: the URL goes straight into the import map — the
+      // browser fetches it, the graph walk never touches it.
+      if ('url' in result) {
+        if (!spec.startsWith('./') && !spec.startsWith('../')) {
+          importMap[spec] = result.url
+        }
+        continue
+      }
       // Bare / scoped / alias specifiers need an import-map entry; relative
       // ones resolve natively via the path-preserving /@fs/ URL scheme.
       if (!spec.startsWith('./') && !spec.startsWith('../')) {

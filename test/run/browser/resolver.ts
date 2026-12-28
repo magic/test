@@ -171,6 +171,40 @@ export default [
     info: 'MAGIC_TEST_BROWSER_ALIAS maps virtual modules (exact + prefix) to stub files',
   },
 
+  {
+    fn: () => {
+      // http(s) alias targets pass through as remote modules — no disk check
+      const dir = fs.mkdtempSync(path.join(process.cwd(), '.alias-url-fixture-'))
+      const prev = process.env.MAGIC_TEST_BROWSER_ALIAS
+      try {
+        process.env.MAGIC_TEST_BROWSER_ALIAS =
+          'three=http://localhost:8006/three.js;three/addons/*=http://localhost:8006/addons/*'
+        const importer = path.join(dir, 'entry.ts')
+        fs.writeFileSync(importer, '')
+        const a = resolveSpecifier('three', importer)
+        const b = resolveSpecifier('three/addons/loaders/GLTFLoader.js', importer)
+        const c = resolveSpecifier('https://cdn.example.com/mod.js', importer)
+        const ok =
+          'url' in a &&
+          a.url === 'http://localhost:8006/three.js' &&
+          'url' in b &&
+          b.url === 'http://localhost:8006/addons/loaders/GLTFLoader.js' &&
+          'url' in c &&
+          c.url === 'https://cdn.example.com/mod.js'
+        return ok
+      } finally {
+        if (prev === undefined) {
+          delete process.env.MAGIC_TEST_BROWSER_ALIAS
+        } else {
+          process.env.MAGIC_TEST_BROWSER_ALIAS = prev
+        }
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'http(s) alias targets (exact + prefix) resolve to remote urls; native http(s) specifiers pass through',
+  },
+
   // --- buildGraph ------------------------------------------------------------
   {
     fn: () => {
@@ -223,5 +257,36 @@ export default [
     },
     expect: true,
     info: 'buildGraph: bare specifier lands in the import map as an /@fs url',
+  },
+  {
+    fn: () => {
+      // URL-aliased specifier in the graph -> import map entry pointing at the
+      // remote url; the walk never fetches or resolves it on disk
+      const dir = fs.mkdtempSync(path.join(process.cwd(), '.graph-url-fixture-'))
+      const prev = process.env.MAGIC_TEST_BROWSER_ALIAS
+      try {
+        process.env.MAGIC_TEST_BROWSER_ALIAS = 'three=http://localhost:8006/three.js'
+        const entry = path.join(dir, 'entry.ts')
+        fs.writeFileSync(
+          entry,
+          [
+            "import { Mesh } from 'three'",
+            'export default [{ fn: () => typeof Mesh, expect: "function", browser: true }]',
+            '',
+          ].join('\n'),
+        )
+        const graph = buildGraph(entry)
+        return graph.importMap['three'] === 'http://localhost:8006/three.js'
+      } finally {
+        if (prev === undefined) {
+          delete process.env.MAGIC_TEST_BROWSER_ALIAS
+        } else {
+          process.env.MAGIC_TEST_BROWSER_ALIAS = prev
+        }
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    expect: true,
+    info: 'buildGraph: url-aliased specifier lands in the import map as the remote url (never walked)',
   },
 ]

@@ -11,6 +11,8 @@ import path from 'node:path'
  * Resolution rules:
  *   - `MAGIC_TEST_BROWSER_ALIAS` pairs win over everything (escape hatch for
  *     virtual modules like SvelteKit's `$app/state` — see below)
+ *   - `http(s)://` URLs     → passed through as remote modules (the browser
+ *                              fetches them directly; nothing is walked)
  *   - `node:` builtins      → rejected (cannot run in a browser)
  *   - non-JS assets (.css…) → rejected
  *   - relative (`./`, `../`) → resolved against the importer, trying the
@@ -27,12 +29,16 @@ import path from 'node:path'
  * versions would misresolve through it. The walk below mirrors Node's
  * algorithm for the subset a browser test graph needs.
  *
- * Returns `{ file }` on success or `{ error }` with an actionable message. The
- * graph walk fails loudly on any `{ error }` before the browser loads, so a
- * missing mapping is never a silent 404.
+ * Returns `{ file }` for disk-resolved modules, `{ url }` for remote
+ * `http(s)` modules, or `{ error }` with an actionable message. The graph walk
+ * fails loudly on any `{ error }` before the browser loads, so a missing
+ * mapping is never a silent 404.
  */
 
-export type ResolveResult = { file: string } | { error: string }
+export type ResolveResult = { file: string } | { url: string } | { error: string }
+
+/** Remote module specifier — fetched by the browser, never resolved on disk. */
+const URL_RE = /^https?:\/\//
 
 const ASSET_RE =
   /\.(css|scss|sass|less|styl|png|jpe?g|gif|webp|avif|bmp|tiff?|ico|svg|woff2?|ttf|eot|otf|mp[34]|wav|ogg|flac|aac|mov|mp4|webm|pdf|zip|gz|br)$/i
@@ -210,12 +216,15 @@ const splitBare = (specifier: string): { name: string; subpath: string } => {
  *
  * Format: `;`-separated `from=to` pairs. `from` matches exactly, or as a
  * prefix when it ends in `*` (e.g. `$app/*=./stubs/app.js`). `to` is a path
- * (absolute or relative to the cwd — TS candidates apply) or a bare specifier
+ * (absolute or relative to the cwd — TS candidates apply), an `http(s)://`
+ * URL (passed through as a remote module — the import map entry points at
+ * the URL and the browser fetches it directly), or a bare specifier
  * resolved from the cwd. Pairs are checked BEFORE every other rule, so an
  * alias also overrides `node:` builtins when a stub is genuinely better.
  *
- * Example:
+ * Examples:
  *   MAGIC_TEST_BROWSER_ALIAS='$app/state=./build/stubs/app-state.js'
+ *   MAGIC_TEST_BROWSER_ALIAS='three=http://localhost:8006/three.js'
  */
 const ALIAS_ENV = 'MAGIC_TEST_BROWSER_ALIAS'
 
@@ -266,6 +275,10 @@ const resolveAlias = (specifier: string): ResolveResult | null => {
   if (target === null) {
     return null
   }
+  // URL target — remote module, passed straight through to the import map
+  if (URL_RE.test(target)) {
+    return { url: target }
+  }
   // path target (absolute or cwd-relative, with or without ./) or a bare
   // specifier resolved from the cwd — decided by disk presence
   const asPath = path.resolve(process.cwd(), target)
@@ -289,9 +302,12 @@ const resolveAlias = (specifier: string): ResolveResult | null => {
  * consumer's own dependency versions win), honour `exports` (browser/import/
  * module conditions) or `main`, then apply the TS-ESM candidates.
  */
-const resolveBarePackage = (specifier: string, importerFile: string): ResolveResult => {
+const resolveBarePackage = (
+  specifier: string,
+  importerFile: string,
+): { file: string } | { error: string } => {
   const { name, subpath } = splitBare(specifier)
-  const fail = (): ResolveResult => ({
+  const fail = (): { error: string } => ({
     error: `cannot resolve import "${specifier}" from ${importerFile}`,
   })
 
@@ -381,6 +397,10 @@ export const resolveSpecifier = (specifier: string, importerFile: string): Resol
   }
   if (specifier.startsWith('node:')) {
     return { error: `node builtin "${specifier}" cannot run in a browser` }
+  }
+  // remote module — the browser fetches it directly, nothing to resolve
+  if (URL_RE.test(specifier)) {
+    return { url: specifier }
   }
   if (ASSET_RE.test(specifier)) {
     return { error: `"${specifier}" is a non-JS asset and cannot be imported as a module` }
